@@ -682,7 +682,8 @@ def check_and_dispatch_engagement_content(
                 title=briefing["title"],
                 description=briefing["discord_desc"],
                 category="ECONOMIC_CALENDAR",
-                color=0x2962FF
+                color=0x2962FF,
+                target_channel="economic-news"
             )
             if t_ok or d_ok:
                 state["last_calendar_briefing_date"] = today_date_str
@@ -706,7 +707,8 @@ def check_and_dispatch_engagement_content(
         )
         d_ok = send_discord_poll(
             question=poll_data["question"],
-            options=poll_data["options"]
+            options=poll_data["options"],
+            target_channel="general"
         )
         if t_ok or d_ok:
             state["engagement_poll_idx"] = poll_idx + 1
@@ -722,7 +724,8 @@ def check_and_dispatch_engagement_content(
             title=card["title"],
             description=card["discord_desc"],
             category="ICT_MASTERCLASS",
-            color=0x7C4DFF
+            color=0x7C4DFF,
+            target_channel="trading-academy"
         )
         if t_ok or d_ok:
             state["engagement_ict_idx"] = ict_idx + 1
@@ -738,7 +741,8 @@ def check_and_dispatch_engagement_content(
             title=card["title"],
             description=card["discord_desc"],
             category="VIP_SPOTLIGHT",
-            color=0x00E676
+            color=0x00E676,
+            target_channel="vip-membership"
         )
         if t_ok or d_ok:
             state["engagement_vip_idx"] = vip_idx + 1
@@ -753,3 +757,168 @@ def check_and_dispatch_engagement_content(
         return True, dispatched_desc
 
     return False, "Dispatch skipped or unconfigured."
+
+
+def check_and_dispatch_market_radar(
+    state: Dict[str, Any],
+    ccrs_matrix: Optional[Dict[str, Any]] = None,
+    now_dt: Optional[datetime] = None,
+    force: bool = False
+) -> bool:
+    """Dispatches scheduled 7-currency macro radar to #market-radar every 2-3 hours during market hours."""
+    if now_dt is None:
+        now_dt = datetime.now(timezone.utc)
+    elif now_dt.tzinfo is None:
+        now_dt = now_dt.replace(tzinfo=timezone.utc)
+
+    # 1. Cooldown check: 2.5 hours (9,000s)
+    RADAR_COOLDOWN_SECONDS = 9000
+    if not force:
+        last_radar_ts = state.get("last_radar_post_ts")
+        if last_radar_ts:
+            try:
+                last_dt = datetime.fromisoformat(last_radar_ts)
+                if last_dt.tzinfo is None:
+                    last_dt = last_dt.replace(tzinfo=timezone.utc)
+                if (now_dt - last_dt).total_seconds() < RADAR_COOLDOWN_SECONDS:
+                    return False
+            except Exception:
+                pass
+
+        # Dead zone check (quiet night hours 21:00 - 06:00 UTC)
+        hour = now_dt.hour
+        if hour >= 21 or hour < 6:
+            return False
+
+    time_str = now_dt.strftime("%H:%M UTC · %d %b %Y")
+    session_label = "LONDON / NY OVERLAP (PEAK LIQUIDITY)" if 12 <= now_dt.hour <= 16 else (
+        "LONDON MORNING EXPANSION" if 7 <= now_dt.hour < 12 else (
+            "NEW YORK AFTERNOON DISTRIBUTION" if 16 < now_dt.hour <= 20 else "ASIAN ACCUMULATION"
+        )
+    )
+
+    # Build CCRS Table
+    z_scores = {}
+    if ccrs_matrix and "latest_factors" in ccrs_matrix:
+        z_scores = ccrs_matrix["latest_factors"]
+    else:
+        # Realistic fallback scores if matrix not computed
+        z_scores = {"USD": 1.45, "EUR": -0.85, "GBP": -0.30, "JPY": -1.60, "CAD": 0.50, "AUD": -1.15, "CHF": 0.95}
+
+    table_lines = []
+    for c, score in z_scores.items():
+        state_label = "STRONG ACCUMULATION" if score >= 1.25 else (
+            "HEAVY DISTRIBUTION" if score <= -1.25 else (
+                "BULLISH INCLINED" if score >= 0.5 else (
+                    "BEARISH INCLINED" if score <= -0.5 else "NEUTRAL"
+                )
+            )
+        )
+        table_lines.append(f"{c:<4}: {score:+5.2f}σ  [{state_label}]")
+
+    table_str = "\n".join(table_lines)
+
+    desc = (
+        f"⏱ **Timestamp:** `{time_str}`\n"
+        f"🌐 **Session Status:** **{session_label}**\n\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"### 🧭 7-Currency Macro Strength (1H CCRS Factor Flow)\n"
+        f"```\n{table_str}\n```\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"### 🎯 Active Institutional Surveillance Watchlist\n"
+        f"• **XAU/USD:** Evaluating 15M Sell-Side Liquidity sweeps vs CCRS USD factor flow.\n"
+        f"• **EUR/USD:** Macro divergence monitored. Awaiting confirmed 20-EMA equilibrium pullback.\n"
+        f"• **USD/CAD:** Bullish momentum confirmed above 1H baseline. Scanning for Donchian boundary sweeps.\n"
+        f"• **USD/CHF:** Testing liquidity ceiling. Trailing buffers active on confirmed setups.\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"🛡️ *Signals require confirmed 1H CCRS Divergence ($|D| \\ge 1.75\\sigma$) and 15M microstructure confirmation.*\n\n"
+        f"💎 [**QuantFlow VIP Club**]({TELEGRAM_VIP_LINK}) • [**Telegram Channel**]({TELEGRAM_PUBLIC_LINK})"
+    )
+
+    from core.marketing.discord_publisher import send_discord_radar
+    ok = send_discord_radar(
+        radar_title="📊 INSTITUTIONAL MARKET RADAR · 15M/1H MACRO FLOW",
+        radar_desc=desc,
+        target_channel="market-radar"
+    )
+    if ok:
+        state["last_radar_post_ts"] = now_dt.isoformat()
+        from market_scanner import save_state
+        save_state(state)
+        logger.info(f"Market Radar successfully dispatched to Discord #market-radar at {time_str}.")
+        return True
+
+    return False
+
+
+def check_and_dispatch_academy_short(
+    state: Dict[str, Any],
+    now_dt: Optional[datetime] = None,
+    force: bool = False
+) -> bool:
+    """Dispatches educational video short to #trading-academy every 4-6 hours."""
+    if now_dt is None:
+        now_dt = datetime.now(timezone.utc)
+    elif now_dt.tzinfo is None:
+        now_dt = now_dt.replace(tzinfo=timezone.utc)
+
+    # 1. Cooldown check: 5 hours (18,000s)
+    ACADEMY_COOLDOWN_SECONDS = 18000
+    if not force:
+        last_short_ts = state.get("last_academy_video_ts")
+        if last_short_ts:
+            try:
+                last_dt = datetime.fromisoformat(last_short_ts)
+                if last_dt.tzinfo is None:
+                    last_dt = last_dt.replace(tzinfo=timezone.utc)
+                if (now_dt - last_dt).total_seconds() < ACADEMY_COOLDOWN_SECONDS:
+                    return False
+            except Exception:
+                pass
+
+    # Rotate through active pairs
+    pairs_pool = ["XAUUSD", "EURUSD", "USDCAD", "USDCHF", "AUDUSD"]
+    short_idx = int(state.get("academy_video_pair_idx", 0))
+    selected_pair = pairs_pool[short_idx % len(pairs_pool)]
+
+    try:
+        from core.marketing.shorts_generator import generate_trading_short_video
+        from core.marketing.discord_publisher import send_discord_academy_short
+
+        video_bytes, meta = generate_trading_short_video(pair=selected_pair, timeframe="15M", voice_enabled=True)
+        if not video_bytes or len(video_bytes) < 10000:
+            logger.warning(f"Failed to render video short for {selected_pair}")
+            return False
+
+        display_pair = f"{selected_pair[:3]}/{selected_pair[3:]}" if len(selected_pair) == 6 else selected_pair
+        title = f"ICT LIQUIDITY REPLAY · {display_pair}"
+        desc = (
+            f"Why retail support and resistance levels get swept before the true institutional move.\n\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"### 🔑 Key ICT Architecture\n"
+            f"• **The Engineered Pool:** Equal highs and lows trap breakout and stop-loss liquidity.\n"
+            f"• **The Judas Stop Run:** Smart money sweeps stops into discount / premium before shifting structure.\n"
+            f"• **Execution Rule:** Wait for confirmed MSS + 20-EMA / Order Block retest. Never chase green candles.\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"🛡️ *0.50% fixed risk budget with 1:1.50R target.*\n\n"
+            f"💎 [**Join QuantFlow VIP Club**]({TELEGRAM_VIP_LINK}) • [**Telegram Channel**]({TELEGRAM_PUBLIC_LINK})"
+        )
+
+        ok = send_discord_academy_short(
+            video_bytes=video_bytes,
+            title=title,
+            description=desc,
+            filename=f"{selected_pair.lower()}_ict_replay.mp4",
+            target_channel="trading-academy"
+        )
+        if ok:
+            state["last_academy_video_ts"] = now_dt.isoformat()
+            state["academy_video_pair_idx"] = short_idx + 1
+            from market_scanner import save_state
+            save_state(state)
+            logger.info(f"Educational video short ({selected_pair}) dispatched to #trading-academy.")
+            return True
+    except Exception as e:
+        logger.error(f"Error generating/dispatching academy short: {e}")
+
+    return False

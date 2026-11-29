@@ -4909,6 +4909,14 @@ def run_scan_cycle():
         except Exception as e:
             logger.warning(f"CCRS Matrix computation failed (fallback enabled): {e}")
 
+    # 0.3 Scheduled 2-3h Market Radar & 4-6h Educational Video Shorts (Discord & Telegram)
+    try:
+        from core.marketing.engagement_engine import check_and_dispatch_market_radar, check_and_dispatch_academy_short
+        check_and_dispatch_market_radar(state, ccrs_matrix=ccrs_matrix, now_dt=scan_start)
+        check_and_dispatch_academy_short(state, now_dt=scan_start)
+    except Exception as e:
+        logger.warning(f"Error checking scheduled radar/academy content: {e}")
+
     # 0.5 Broker Watchdog: Reconcile orphaned cTrader positions & guarantee missing exit alerts
     reconcile_and_close_orphaned_ctrader_positions(records)
 

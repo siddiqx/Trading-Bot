@@ -23,6 +23,9 @@ from core.marketing.discord_publisher import (
     send_discord_tp_celebration,
     send_discord_content,
     send_discord_poll,
+    send_discord_radar,
+    send_discord_academy_short,
+    send_discord_news,
 )
 from core.marketing.engagement_engine import (
     generate_daily_news_briefing,
@@ -49,6 +52,9 @@ __all__ = [
     "send_discord_tp_celebration",
     "send_discord_content",
     "send_discord_poll",
+    "send_discord_radar",
+    "send_discord_academy_short",
+    "send_discord_news",
     "generate_daily_news_briefing",
     "build_natural_community_poll",
     "get_ict_educational_card",

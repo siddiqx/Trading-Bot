@@ -2,46 +2,131 @@
 Discord Syndication & Marketing Publisher
 =========================================
 Dispatches real-time institutional trade signals, TradingView Pro charts,
-Take Profit celebrations, and weekly performance digests to Discord communities.
+Take Profit celebrations, Market Radar (every 2-3h), Educational Academy Shorts (every 4-6h),
+and weekly performance digests to Discord channels.
 
 Features:
+  - Multi-Channel Router: Automatically routes signals, radar, academy shorts, and audits
+    to their dedicated server channels via Discord REST API (Bot Token) or Webhook fallback.
   - Rich Discord Embeds with custom brand colors (#2962FF Royal Blue, #00E676 Emerald Green).
+  - High-Definition Video Short Streaming (MP4 attachments with native Discord player).
   - Embedded TradingView Chart Attachments (`attachment://chart.png`).
-  - Asynchronous / Non-blocking execution with automatic retry and timeout guards.
   - Funnels Discord traders directly to the free Telegram channel and Whop VIP checkout.
 """
 
 import os
 import json
 import logging
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 import httpx
 
 logger = logging.getLogger("DiscordPublisher")
+
+DISCORD_BOT_TOKEN = os.environ.get(
+    "DISCORD_BOT_TOKEN",
+    ""
+).strip()
 
 DISCORD_WEBHOOK_URL = os.environ.get(
     "DISCORD_WEBHOOK_URL",
     "https://discord.com/api/webhooks/1575940060841377852/qB9wjpzKjS4wvDPN99FG1tjev52mIL47tmk__NQI9IMtS_PHDNk0V5MKJK40NVcHZaAc"
 ).strip()
 
+# Target channel mapping for QuantFlow FX Discord Server
+DISCORD_CHANNELS = {
+    "announcements": "1576597419393548500",
+    "market-radar": "1576597640823705733",
+    "radar": "1576597640823705733",
+    "free-signals": "1576597803822743572",
+    "signals": "1576597803822743572",
+    "winning-trades-proof": "1576597886710448178",
+    "wins": "1576597886710448178",
+    "trading-academy": "1576597957052989610",
+    "academy": "1576597957052989610",
+    "economic-news": "1576598030268768276",
+    "news": "1576598030268768276",
+    "trade-journal": "1576598281503637704",
+    "journal": "1576598281503637704",
+    "vip-membership": "1576598472600191136",
+    "vip": "1576598472600191136",
+    "general": "1575939495277236357",
+}
+
 TELEGRAM_PUBLIC_LINK = os.environ.get("TELEGRAM_PUBLIC_INVITE_LINK", "https://t.me/ccrs_forex_signals")
 TELEGRAM_VIP_LINK = os.environ.get("TELEGRAM_VIP_INVITE_LINK", "https://whop.com/checkout/plan_AD4vSV9Uz7vyR")
 
 
 def _is_discord_configured() -> bool:
+    if DISCORD_BOT_TOKEN:
+        return True
     return bool(DISCORD_WEBHOOK_URL and DISCORD_WEBHOOK_URL.startswith("https://discord.com/api/webhooks/"))
+
+
+def _dispatch_payload(
+    channel_key: str,
+    payload: Dict[str, Any],
+    files: Optional[Dict[str, Any]] = None,
+    webhook_url: Optional[str] = None
+) -> bool:
+    """Dispatches payload via Bot REST API to target channel or via Webhook fallback."""
+    # 1. Explicit Webhook URL takes precedence (used in legacy or unit tests)
+    if webhook_url:
+        if not webhook_url.startswith("https://discord.com/api/webhooks/"):
+            return False
+        try:
+            with httpx.Client(timeout=15.0) as client:
+                if files:
+                    data = {"payload_json": json.dumps(payload)}
+                    resp = client.post(webhook_url, data=data, files=files)
+                else:
+                    resp = client.post(webhook_url, json=payload)
+                return resp.status_code in (200, 204)
+        except Exception as e:
+            logger.error(f"Error dispatching to Discord webhook: {e}")
+            return False
+
+    # 2. Bot REST API Mode (Multi-Channel routing)
+    if DISCORD_BOT_TOKEN:
+        channel_id = DISCORD_CHANNELS.get(channel_key, channel_key)
+        url = f"https://discord.com/api/v10/channels/{channel_id}/messages"
+        headers = {"Authorization": f"Bot {DISCORD_BOT_TOKEN}"}
+        try:
+            with httpx.Client(timeout=25.0) as client:
+                if files:
+                    data = {"payload_json": json.dumps(payload)}
+                    resp = client.post(url, headers=headers, data=data, files=files)
+                else:
+                    resp = client.post(url, headers=headers, json=payload)
+                if resp.status_code in (200, 201, 204):
+                    logger.info(f"Dispatched successfully to Discord channel #{channel_key} ({channel_id}).")
+                    return True
+                logger.warning(f"Discord Bot dispatch failed: HTTP {resp.status_code} - {resp.text}")
+        except Exception as e:
+            logger.error(f"Error dispatching via Bot API to #{channel_key}: {e}")
+
+    # 3. Default Webhook Fallback
+    if DISCORD_WEBHOOK_URL and DISCORD_WEBHOOK_URL.startswith("https://discord.com/api/webhooks/"):
+        try:
+            with httpx.Client(timeout=15.0) as client:
+                if files:
+                    data = {"payload_json": json.dumps(payload)}
+                    resp = client.post(DISCORD_WEBHOOK_URL, data=data, files=files)
+                else:
+                    resp = client.post(DISCORD_WEBHOOK_URL, json=payload)
+                return resp.status_code in (200, 204)
+        except Exception as e:
+            logger.error(f"Error dispatching to fallback Discord webhook: {e}")
+
+    return False
 
 
 def send_discord_signal(
     sig: Dict[str, Any],
     chart_bytes: Optional[bytes] = None,
-    webhook_url: Optional[str] = None
+    webhook_url: Optional[str] = None,
+    target_channel: str = "free-signals"
 ) -> bool:
     """Dispatches a new trade signal with TradingView chart attachment to Discord."""
-    url = webhook_url or DISCORD_WEBHOOK_URL
-    if not url or not url.startswith("https://discord.com/api/webhooks/"):
-        return False
-
     pair = sig.get("pair", "")
     display_pair = f"{pair[:3]}/{pair[3:]}" if len(pair) == 6 else pair
     is_long = sig.get("direction", "LONG").upper() == "LONG"
@@ -61,7 +146,6 @@ def send_discord_signal(
         zone_str = f"`{sig.get('entry', '')}`"
 
     rr_val = float(sig.get("rr") or sig.get("risk_reward", 1.75))
-
     sl_pips_clean = abs(float(sig.get("sl_pips", 20.0)))
     tp_pips_clean = abs(float(sig.get("tp_pips", 35.0)))
     target_pool = "Buy-Side Liquidity (BSL)" if is_long else "Sell-Side Liquidity (SSL)"
@@ -87,30 +171,17 @@ def send_discord_signal(
         "footer": {"text": "QuantFlow Autonomous Execution Engine • 24/7 Cloud Surveillance"}
     }
 
+    files = None
     if chart_bytes:
         embed["image"] = {"url": "attachment://chart.png"}
+        files = {"file": ("chart.png", chart_bytes, "image/png")}
 
     payload = {
         "username": "QuantFlow Institutional FX",
         "embeds": [embed]
     }
 
-    try:
-        with httpx.Client(timeout=15.0) as client:
-            if chart_bytes:
-                files = {"file": ("chart.png", chart_bytes, "image/png")}
-                data = {"payload_json": json.dumps(payload)}
-                resp = client.post(url, data=data, files=files)
-            else:
-                resp = client.post(url, json=payload)
-            if resp.status_code in (200, 204):
-                logger.info(f"Signal dispatched successfully to Discord ({display_pair}).")
-                return True
-            logger.warning(f"Discord signal dispatch failed: HTTP {resp.status_code} - {resp.text}")
-            return False
-    except Exception as e:
-        logger.error(f"Error dispatching signal to Discord: {e}")
-        return False
+    return _dispatch_payload(target_channel, payload, files=files, webhook_url=webhook_url)
 
 
 def send_discord_tp_celebration(
@@ -119,13 +190,10 @@ def send_discord_tp_celebration(
     realized_r: float,
     streak: int = 1,
     chart_bytes: Optional[bytes] = None,
-    webhook_url: Optional[str] = None
+    webhook_url: Optional[str] = None,
+    target_channel: str = "winning-trades-proof"
 ) -> bool:
     """Dispatches a Take Profit celebration card with chart attachment to Discord."""
-    url = webhook_url or DISCORD_WEBHOOK_URL
-    if not url or not url.startswith("https://discord.com/api/webhooks/"):
-        return False
-
     pair = trade.get("pair") or trade.get("symbol") or "FOREX"
     display_pair = f"{pair[:3]}/{pair[3:]}" if len(pair) == 6 else pair
     direction = trade.get("direction", "LONG").upper()
@@ -156,30 +224,74 @@ def send_discord_tp_celebration(
         "footer": {"text": "QuantFlow Trade Lifecycle Resolution • 24/7 Verified Ledger"}
     }
 
+    files = None
     if chart_bytes:
         embed["image"] = {"url": "attachment://chart.png"}
+        files = {"file": ("chart.png", chart_bytes, "image/png")}
 
     payload = {
         "username": "QuantFlow Institutional FX",
         "embeds": [embed]
     }
 
-    try:
-        with httpx.Client(timeout=15.0) as client:
-            if chart_bytes:
-                files = {"file": ("chart.png", chart_bytes, "image/png")}
-                data = {"payload_json": json.dumps(payload)}
-                resp = client.post(url, data=data, files=files)
-            else:
-                resp = client.post(url, json=payload)
-            if resp.status_code in (200, 204):
-                logger.info(f"TP celebration dispatched successfully to Discord ({display_pair}).")
-                return True
-            logger.warning(f"Discord TP celebration dispatch failed: HTTP {resp.status_code}")
-            return False
-    except Exception as e:
-        logger.error(f"Error dispatching TP celebration to Discord: {e}")
-        return False
+    return _dispatch_payload(target_channel, payload, files=files, webhook_url=webhook_url)
+
+
+def send_discord_radar(
+    radar_title: str,
+    radar_desc: str,
+    target_channel: str = "market-radar"
+) -> bool:
+    """Dispatches scheduled 2-3h Market Radar updates to #market-radar."""
+    payload = {
+        "username": "QuantFlow Macro Radar",
+        "embeds": [{
+            "title": radar_title,
+            "description": radar_desc,
+            "color": 0x2962FF,
+            "footer": {"text": "QuantFlow 7-Currency Macro Radar • Automated 2-3h Surveillance"}
+        }]
+    }
+    return _dispatch_payload(target_channel, payload)
+
+
+def send_discord_academy_short(
+    video_bytes: bytes,
+    title: str,
+    description: str,
+    filename: str = "ict_masterclass_short.mp4",
+    target_channel: str = "trading-academy"
+) -> bool:
+    """Dispatches educational video shorts with native Discord player to #trading-academy."""
+    payload = {
+        "content": f"🎬 **NEW ICT MASTERCLASS SHORT · {title}**",
+        "embeds": [{
+            "title": f"📚 {title}",
+            "description": description,
+            "color": 0x00E5FF,
+            "footer": {"text": "QuantFlow Trading Academy • Institutional ICT Mechanics"}
+        }]
+    }
+    files = {"files[0]": (filename, video_bytes, "video/mp4")}
+    return _dispatch_payload(target_channel, payload, files=files)
+
+
+def send_discord_news(
+    title: str,
+    description: str,
+    target_channel: str = "economic-news"
+) -> bool:
+    """Dispatches high-impact economic news warnings to #economic-news."""
+    payload = {
+        "username": "QuantFlow Economic Desk",
+        "embeds": [{
+            "title": f"📰 HIGH-IMPACT MACRO ALERT: {title}",
+            "description": description,
+            "color": 0xFF5252,
+            "footer": {"text": "QuantFlow Risk Management • Capital Protection First"}
+        }]
+    }
+    return _dispatch_payload(target_channel, payload)
 
 
 def send_discord_content(
@@ -187,13 +299,10 @@ def send_discord_content(
     description: str,
     category: str = "COMMUNITY",
     color: int = 0x2962FF,
-    webhook_url: Optional[str] = None
+    webhook_url: Optional[str] = None,
+    target_channel: str = "announcements"
 ) -> bool:
     """Dispatches educational cards, market news, or VIP value content to Discord."""
-    url = webhook_url or DISCORD_WEBHOOK_URL
-    if not url or not url.startswith("https://discord.com/api/webhooks/"):
-        return False
-
     embed = {
         "title": title,
         "description": description,
@@ -206,29 +315,16 @@ def send_discord_content(
         "embeds": [embed]
     }
 
-    try:
-        with httpx.Client(timeout=10.0) as client:
-            resp = client.post(url, json=payload)
-            if resp.status_code in (200, 204):
-                logger.info(f"Community content dispatched to Discord: {title[:40]}")
-                return True
-            logger.warning(f"Discord content dispatch failed: HTTP {resp.status_code}")
-            return False
-    except Exception as e:
-        logger.error(f"Error dispatching content to Discord: {e}")
-        return False
+    return _dispatch_payload(target_channel, payload, webhook_url=webhook_url)
 
 
 def send_discord_poll(
     question: str,
     options: list,
-    webhook_url: Optional[str] = None
+    webhook_url: Optional[str] = None,
+    target_channel: str = "general"
 ) -> bool:
     """Dispatches an interactive community poll embed with reaction options to Discord."""
-    url = webhook_url or DISCORD_WEBHOOK_URL
-    if not url or not url.startswith("https://discord.com/api/webhooks/"):
-        return False
-
     emojis = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣"]
     opt_lines = []
     for i, opt in enumerate(options[:len(emojis)]):
@@ -255,14 +351,4 @@ def send_discord_poll(
         "embeds": [embed]
     }
 
-    try:
-        with httpx.Client(timeout=10.0) as client:
-            resp = client.post(url, json=payload)
-            if resp.status_code in (200, 204):
-                logger.info(f"Poll dispatched to Discord: {question[:40]}")
-                return True
-            logger.warning(f"Discord poll dispatch failed: HTTP {resp.status_code}")
-            return False
-    except Exception as e:
-        logger.error(f"Error dispatching poll to Discord: {e}")
-        return False
+    return _dispatch_payload(target_channel, payload, webhook_url=webhook_url)
