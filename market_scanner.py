@@ -413,7 +413,8 @@ def load_state():
 def save_state(state):
     try:
         # Keep last 500 signal IDs to prevent file bloat while covering long-term dedup
-        state["alerted_signals"] = state["alerted_signals"][-500:]
+        if "alerted_signals" in state and isinstance(state["alerted_signals"], list):
+            state["alerted_signals"] = state["alerted_signals"][-500:]
         with open(STATE_FILE, "w") as f:
             json.dump(state, f, indent=2)
     except Exception as e:

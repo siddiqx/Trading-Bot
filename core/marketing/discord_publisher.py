@@ -27,6 +27,16 @@ DISCORD_BOT_TOKEN = os.environ.get(
     ""
 ).strip()
 
+if not DISCORD_BOT_TOKEN and os.path.exists(".env"):
+    try:
+        with open(".env") as f:
+            for line in f:
+                if line.startswith("DISCORD_BOT_TOKEN="):
+                    DISCORD_BOT_TOKEN = line.split("=", 1)[1].strip()
+                    break
+    except Exception:
+        pass
+
 DISCORD_WEBHOOK_URL = os.environ.get(
     "DISCORD_WEBHOOK_URL",
     "https://discord.com/api/webhooks/1575940060841377852/qB9wjpzKjS4wvDPN99FG1tjev52mIL47tmk__NQI9IMtS_PHDNk0V5MKJK40NVcHZaAc"
