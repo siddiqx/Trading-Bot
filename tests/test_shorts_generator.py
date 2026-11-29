@@ -18,7 +18,8 @@ from core.marketing.shorts_generator import (
     generate_trading_short_video,
     INCHART_SCRIPTS,
     _get_system_font,
-    render_inchart_replay_charts
+    render_inchart_replay_charts,
+    render_progressive_candle_charts,
 )
 from core.marketing.contents_bot import (
     send_contents_video,
@@ -120,6 +121,27 @@ class TestShortsGenerator(unittest.TestCase):
         success = handle_contents_bot_update(update)
         self.assertTrue(success)
         mock_vid.assert_called_once()
+
+
+    def test_render_progressive_candle_charts(self):
+        """Verify bar-by-bar progressive replay chart generation."""
+        dates = pd.date_range("2026-01-01", periods=60, freq="15min")
+        df = pd.DataFrame({
+            "open": np.linspace(2650, 2680, 60),
+            "high": np.linspace(2652, 2685, 60),
+            "low": np.linspace(2648, 2678, 60),
+            "close": np.linspace(2651, 2682, 60),
+            "volume": [1000] * 60
+        }, index=dates)
+
+        prog_charts, (start_bar, sweep_idx, entry_idx, end_bar) = render_progressive_candle_charts(
+            df, pair="XAUUSD", direction="LONG", num_bars=45
+        )
+        self.assertTrue(len(prog_charts) > 10)
+        self.assertIn(start_bar, prog_charts)
+        self.assertIn(end_bar, prog_charts)
+        for img in prog_charts.values():
+            self.assertEqual(img.size, (1080, 1650))
 
 
 if __name__ == "__main__":

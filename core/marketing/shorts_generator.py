@@ -423,6 +423,200 @@ def render_inchart_replay_charts(
     return replay_charts
 
 
+def render_progressive_candle_charts(
+    df: pd.DataFrame,
+    pair: str,
+    direction: str = "LONG",
+    num_bars: int = 45
+) -> Tuple[Dict[int, Image.Image], Tuple[int, int, int, int]]:
+    """
+    Renders progressive bar-by-bar replay candle frames with institutional ICT overlays.
+    Enables smooth, living candle streaming without jarring sudden jump cuts.
+    Returns:
+      progressive_charts: Dict mapping bar index k -> 1080x1650 PIL Image
+      milestones: (start_bar, sweep_idx, entry_idx, end_bar)
+    """
+    bars = df.tail(num_bars).copy().reset_index(drop=True)
+    closes = bars["close"].values
+    highs = bars["high"].values
+    lows = bars["low"].values
+    opens = bars["open"].values
+    ema20 = pd.Series(closes).ewm(span=20, adjust=False).mean().values
+
+    is_long = (direction.upper() == "LONG")
+    is_gold = ("XAU" in pair.upper() or "GOLD" in pair.upper())
+    min_risk = 1.20 if is_gold else 0.0015
+    digits = 2 if is_gold else 5
+
+    if is_long:
+        sweep_idx = np.argmin(lows[-25:-10]) + (len(bars) - 25)
+        sweep_level = float(lows[sweep_idx])
+        mss_idx = np.argmax(highs[max(0, sweep_idx - 8):sweep_idx]) + max(0, sweep_idx - 8)
+        mss_level = float(highs[mss_idx])
+
+        entry_idx = len(bars) - 8
+        entry_price = float(closes[entry_idx])
+        risk_dist = max(entry_price - sweep_level, min_risk)
+        tp_price = entry_price + risk_dist * 1.5
+        sl_price = sweep_level - risk_dist * 0.15
+
+        ob_top = max(opens[sweep_idx], closes[sweep_idx])
+        ob_bottom = lows[sweep_idx]
+        eq_level = sweep_level + risk_dist * 0.08
+    else:
+        sweep_idx = np.argmax(highs[-25:-10]) + (len(bars) - 25)
+        sweep_level = float(highs[sweep_idx])
+        mss_idx = np.argmin(lows[max(0, sweep_idx - 8):sweep_idx]) + max(0, sweep_idx - 8)
+        mss_level = float(lows[mss_idx])
+
+        entry_idx = len(bars) - 8
+        entry_price = float(closes[entry_idx])
+        risk_dist = max(sweep_level - entry_price, min_risk)
+        tp_price = entry_price - risk_dist * 1.5
+        sl_price = sweep_level + risk_dist * 0.15
+
+        ob_top = highs[sweep_idx]
+        ob_bottom = min(opens[sweep_idx], closes[sweep_idx])
+        eq_level = sweep_level - risk_dist * 0.08
+
+    start_bar = max(5, sweep_idx - 2)
+    end_bar = len(bars)
+
+    progressive_charts: Dict[int, Image.Image] = {}
+
+    for k in range(start_bar, end_bar + 1):
+        fig, ax = plt.subplots(figsize=(10.8, 16.5), dpi=80, facecolor="#0d1117")
+        ax.set_facecolor("#0d1117")
+
+        # 1. Retail Floor / Ceiling Line (Always present as baseline reference)
+        pool_label = "Retail Support Floor (SSL Pool)" if is_long else "Retail Resistance Ceiling (BSL Pool)"
+        ax.axhline(eq_level, xmin=0.20, xmax=0.65, color="#787b86", linestyle="--", linewidth=2.0, alpha=0.75)
+        ax.text(max(5, sweep_idx - 10), eq_level, pool_label, color="#b2b5be", fontsize=12, fontweight="bold", va="bottom" if is_long else "top")
+
+        # Phase 0: Retail Trap Arrow (Before sweep occurs)
+        if k <= sweep_idx:
+            arrow_rad = -0.15 if is_long else 0.15
+            arrow_ytext = eq_level - risk_dist * 0.4 if is_long else eq_level + risk_dist * 0.4
+            arrow_label = "Retail Stop Loss Pool" if is_long else "Retail Buy Stop Pool"
+            ax.annotate(
+                arrow_label,
+                xy=(sweep_idx - 4, eq_level),
+                xytext=(sweep_idx - 12, arrow_ytext),
+                arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color="#ff5252", lw=1.5, connectionstyle=f"arc3,rad={arrow_rad}"),
+                color="#ff5252", fontsize=11, fontweight="bold", va="center"
+            )
+
+        # Phase 1: Sweep Wick & MSS Line & Order Block
+        if k > sweep_idx:
+            sweep_offset = -risk_dist * 0.28 if is_long else risk_dist * 0.28
+            sweep_txt = "✕ SSL Liquidity Sweep" if is_long else "✕ BSL Liquidity Sweep"
+            ax.annotate(
+                sweep_txt,
+                xy=(sweep_idx, sweep_level),
+                xytext=(sweep_idx, sweep_level + sweep_offset),
+                arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color="#ff5252", lw=1.6),
+                color="#ff5252", fontsize=12, fontweight="bold", ha="center", va="top" if is_long else "bottom", zorder=6
+            )
+
+        if k >= sweep_idx + 3:
+            mss_txt = "MSS ▴ Breakout" if is_long else "MSS ▾ Breakdown"
+            mss_rad = 0.2 if is_long else -0.2
+            mss_ytext = mss_level + risk_dist * 0.35 if is_long else mss_level - risk_dist * 0.35
+            ax.axhline(mss_level, xmin=0.35, xmax=0.65, color="#00e5ff", linestyle=":", linewidth=2.0, alpha=0.85)
+            ax.annotate(
+                mss_txt,
+                xy=(min(len(bars) - 1, sweep_idx + 2), mss_level),
+                xytext=(min(len(bars) - 1, sweep_idx + 5), mss_ytext),
+                arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color="#00e5ff", lw=1.5, connectionstyle=f"arc3,rad={mss_rad}"),
+                color="#00e5ff", fontsize=11, fontweight="bold", va="bottom" if is_long else "top"
+            )
+
+            ob_col = "#00e676" if is_long else "#ff5252"
+            ob_label = "+Order Block (+OB)" if is_long else "-Order Block (-OB)"
+            ob_rect = patches.Rectangle((sweep_idx - 0.5, ob_bottom), 12, max(ob_top - ob_bottom, 0.5 if is_gold else 0.0005),
+                                        facecolor=ob_col, edgecolor=ob_col, alpha=0.18, linestyle="--", linewidth=1.2, zorder=2)
+            ax.add_patch(ob_rect)
+            ax.text(sweep_idx + 0.5, ob_top if is_long else ob_bottom, ob_label, color=ob_col, fontsize=12, fontweight="bold", va="bottom" if is_long else "top")
+
+        # Phase 2: Confirmed Entry & Stop Loss
+        if k > entry_idx:
+            ax.axhline(entry_price, color="#2962ff", linestyle="-", linewidth=2.0, alpha=0.9)
+            ax.text(len(bars)-1, entry_price, f"  ENTRY: {entry_price:.{digits}f}", color="#2962ff", fontsize=13, fontweight="bold", va="center")
+            ax.axhline(sl_price, color="#ff5252", linestyle="-", linewidth=2.0, alpha=0.9)
+            ax.text(len(bars)-1, sl_price, f"  STOP LOSS: {sl_price:.{digits}f}", color="#ff5252", fontsize=13, fontweight="bold", va="center")
+
+            retest_rad = 0.2 if is_long else -0.2
+            retest_ytext = entry_price - risk_dist * 0.45 if is_long else entry_price + risk_dist * 0.45
+            retest_label = "▲ Retest Entry" if is_long else "▼ Retest Entry"
+            ax.annotate(
+                retest_label,
+                xy=(entry_idx, entry_price),
+                xytext=(entry_idx - 5, retest_ytext),
+                arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color="#2962ff", lw=1.8, connectionstyle=f"arc3,rad={retest_rad}"),
+                color="#2962ff", fontsize=11, fontweight="bold", ha="right", va="top" if is_long else "bottom", zorder=7
+            )
+
+        # Phase 3: The Projection (TradingView Position Tool & Trajectory)
+        if k >= entry_idx + 2:
+            profit_low = min(entry_price, tp_price)
+            profit_high = max(entry_price, tp_price)
+            risk_low = min(entry_price, sl_price)
+            risk_high = max(entry_price, sl_price)
+
+            ax.axhspan(profit_low, profit_high, xmin=0.68, xmax=0.96, facecolor="#2962ff", alpha=0.22, edgecolor="#2962ff", linestyle="--", linewidth=1.5, zorder=1)
+            ax.axhspan(risk_low, risk_high, xmin=0.68, xmax=0.96, facecolor="#ff5252", alpha=0.18, edgecolor="#ff5252", linestyle="--", linewidth=1.5, zorder=1)
+            ax.axhline(tp_price, color="#00e676", linestyle="--", linewidth=2.0, alpha=0.9)
+            target_txt = f"  TARGET (BSL): {tp_price:.{digits}f}" if is_long else f"  TARGET (SSL): {tp_price:.{digits}f}"
+            ax.text(len(bars)-1, tp_price, target_txt, color="#00e676", fontsize=13, fontweight="bold", va="center")
+
+            arrow_traj = patches.FancyArrowPatch(
+                (entry_idx, entry_price), (len(bars) - 5, tp_price),
+                color="#00e676", linestyle=":", linewidth=1.8,
+                arrowstyle="->,head_length=5,head_width=3", zorder=5
+            )
+            ax.add_patch(arrow_traj)
+
+        # Phase 4: Trade Result (TP Hit Badge)
+        if k == end_bar:
+            badge_y = tp_price + (risk_dist * 0.25 if is_long else -risk_dist * 0.25)
+            ax.text(
+                len(bars)-6, badge_y, "★ 1:1.50R TAKE PROFIT HIT",
+                color="#00e676", fontsize=15, fontweight="bold",
+                bbox=dict(boxstyle="round,pad=0.4", facecolor="#0d1117", edgecolor="#00e676", linewidth=1.5)
+            )
+
+        # Draw Candlesticks up to k
+        for idx in range(k):
+            o, h, l, c = opens[idx], highs[idx], lows[idx], closes[idx]
+            is_bull = c >= o
+            body_color = "#2962ff" if is_bull else "#363a45"
+            edge_color = "#2962ff" if is_bull else "#787b86"
+            ax.plot([idx, idx], [l, h], color=edge_color, linewidth=2.0, zorder=2)
+            rect_y = min(o, c)
+            rect_h = max(abs(c - o), 0.0001)
+            rect = patches.Rectangle((idx - 0.38, rect_y), 0.76, rect_h, facecolor=body_color, edgecolor=edge_color, linewidth=1.2, zorder=3)
+            ax.add_patch(rect)
+
+        # 20-EMA curve up to k
+        ax.plot(range(k), ema20[:k], color="#ff9800", linewidth=3.0, zorder=4)
+
+        ax.set_xlim(-1, len(bars) + 5)
+        ax.set_ylim(min(lows) - risk_dist * 0.8, max(highs) + risk_dist * 0.8)
+        ax.grid(True, color="#1e222d", linestyle="-", linewidth=0.8, alpha=0.5)
+        for spine in ax.spines.values():
+            spine.set_color("#1e222d")
+        ax.tick_params(colors="#787b86", labelsize=11)
+
+        plt.tight_layout(pad=1.5)
+        buf = io.BytesIO()
+        plt.savefig(buf, format="png", facecolor="#0d1117", edgecolor="none", dpi=80)
+        plt.close(fig)
+        buf.seek(0)
+        progressive_charts[k] = Image.open(buf).resize((1080, 1650), Image.Resampling.LANCZOS)
+
+    return progressive_charts, (start_bar, sweep_idx, entry_idx, end_bar)
+
+
 async def _generate_natural_audio(script_text: str, output_path: str) -> float:
     """Generates natural human audio using Microsoft's top conversational model (Brian)."""
     import edge_tts
@@ -497,10 +691,12 @@ def generate_trading_short_video(
         else:
             duration = 40.0
 
-        # 3. Render 5 Real ICT Replay Stages (1080x1650)
-        chart_imgs = render_inchart_replay_charts(candle_df, norm_pair, direction=config["direction"])
+        # 3. Render Progressive Bar Replay Stages (1080x1650)
+        progressive_charts, (start_bar, sweep_idx, entry_idx, end_bar) = render_progressive_candle_charts(
+            candle_df, norm_pair, direction=config["direction"]
+        )
 
-        # 4. Stream 1080x1920 Frames into ffmpeg
+        # 4. Stream 1080x1920 Frames into ffmpeg with Continuous Live Candle Replay
         w, h = 1080, 1920
         fps = 24
         total_frames = int(duration * fps)
@@ -538,22 +734,49 @@ def generate_trading_short_video(
         proc = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
         points = config["points"]
-        phase_splits = [0.20, 0.40, 0.60, 0.80, 1.0]
+
+        # Timeline mapping for continuous bar replay
+        phase_ranges = [
+            (0.00, 0.20, start_bar, max(start_bar, sweep_idx - 1)),
+            (0.20, 0.40, sweep_idx, min(end_bar, sweep_idx + 4)),
+            (0.40, 0.60, min(end_bar, sweep_idx + 4), min(end_bar, entry_idx + 1)),
+            (0.60, 0.80, min(end_bar, entry_idx + 1), min(end_bar, entry_idx + 3)),
+            (0.80, 1.00, min(end_bar, entry_idx + 3), end_bar)
+        ]
+
+        prev_chart = progressive_charts[start_bar]
+        cur_chart = progressive_charts[start_bar]
+        last_k = start_bar
+        transition_counter = 0
 
         for frame_idx in range(total_frames):
             progress = (frame_idx + 1) / total_frames
-            if progress < phase_splits[0]:
-                cur_phase = 0
-            elif progress < phase_splits[1]:
-                cur_phase = 1
-            elif progress < phase_splits[2]:
-                cur_phase = 2
-            elif progress < phase_splits[3]:
-                cur_phase = 3
-            else:
-                cur_phase = 4
 
-            chart_img = chart_imgs[cur_phase]
+            # Determine current phase and current bar index k
+            cur_phase = 0
+            cur_k = start_bar
+            for p_idx, (p_start, p_end, k_start, k_end) in enumerate(phase_ranges):
+                if progress < p_end or p_idx == 4:
+                    cur_phase = p_idx
+                    p_rel = max(0.0, min(1.0, (progress - p_start) / max(0.001, (p_end - p_start))))
+                    cur_k = int(k_start + p_rel * (k_end - k_start))
+                    cur_k = max(start_bar, min(end_bar, cur_k))
+                    break
+
+            if cur_k != last_k:
+                prev_chart = cur_chart
+                cur_chart = progressive_charts.get(cur_k, cur_chart)
+                last_k = cur_k
+                transition_counter = 0
+
+            # Smooth 6-frame crossfade between candles and analytical overlays
+            if transition_counter < 6:
+                alpha = (transition_counter + 1) / 6.0
+                active_chart = Image.blend(prev_chart, cur_chart, alpha)
+                transition_counter += 1
+            else:
+                active_chart = cur_chart
+
             canvas = Image.new("RGB", (w, h), color=(13, 17, 23))
             draw = ImageDraw.Draw(canvas)
 
@@ -563,7 +786,7 @@ def generate_trading_short_video(
             draw.line([60, 95, w - 60, 95], fill=(30, 34, 45), width=1)
 
             # Paste Full-Screen Unobstructed Chart (y: 100 to 1750)
-            canvas.paste(chart_img, (0, 100))
+            canvas.paste(active_chart, (0, 100))
 
             # Bottom Lower-Third Points (NO BOXES! Clean, hyper-professional open typography)
             tag_text, main_text, sub_text, tag_color = points[cur_phase]
