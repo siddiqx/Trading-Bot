@@ -307,21 +307,46 @@ def render_inchart_replay_charts(
 
         # 1. Retail Floor / Ceiling Line (Analysis First)
         pool_label = "Retail Support Floor (SSL Pool)" if is_long else "Retail Resistance Ceiling (BSL Pool)"
-        ax.axhline(eq_level, xmin=0.25, xmax=0.65, color="#787b86", linestyle="--", linewidth=2.0, alpha=0.75)
+        ax.axhline(eq_level, xmin=0.20, xmax=0.65, color="#787b86", linestyle="--", linewidth=2.0, alpha=0.75)
         ax.text(max(5, sweep_idx - 10), eq_level, pool_label, color="#b2b5be", fontsize=12, fontweight="bold", va="bottom" if is_long else "top")
 
-        # 2. Phase >= 1: Sweep Wick & MSS Line & Order Block
-        if phase >= 1:
-            marker_shape = "v" if is_long else "^"
-            ax.plot([sweep_idx], [sweep_level], marker=marker_shape, markersize=14, color="#ff5252", zorder=6)
-            sweep_offset = -risk_dist * 0.15 if is_long else risk_dist * 0.15
-            sweep_txt = "✕ SSL Liquidity Sweep" if is_long else "✕ BSL Liquidity Sweep"
-            ax.text(sweep_idx, sweep_level + sweep_offset, sweep_txt, color="#ff5252", fontsize=13, fontweight="bold", ha="center", va="top" if is_long else "bottom", zorder=6)
+        # Phase 0: Sleek Visual Guidance Arrow for Retail Liquidity Trap
+        if phase == 0:
+            arrow_rad = -0.15 if is_long else 0.15
+            arrow_ytext = eq_level - risk_dist * 0.4 if is_long else eq_level + risk_dist * 0.4
+            arrow_label = "Retail Stop Loss Pool" if is_long else "Retail Buy Stop Pool"
+            ax.annotate(
+                arrow_label,
+                xy=(sweep_idx - 4, eq_level),
+                xytext=(sweep_idx - 12, arrow_ytext),
+                arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color="#ff5252", lw=1.5, connectionstyle=f"arc3,rad={arrow_rad}"),
+                color="#ff5252", fontsize=11, fontweight="bold", va="center"
+            )
 
-            # MSS Line
-            mss_txt = "MSS ▴ (Market Structure Shift)" if is_long else "MSS ▾ (Market Structure Shift)"
+        # 2. Phase >= 1: Sweep Wick & MSS Line & Order Block with Visual Guidance Arrows
+        if phase >= 1:
+            sweep_offset = -risk_dist * 0.28 if is_long else risk_dist * 0.28
+            sweep_txt = "✕ SSL Liquidity Sweep" if is_long else "✕ BSL Liquidity Sweep"
+            ax.annotate(
+                sweep_txt,
+                xy=(sweep_idx, sweep_level),
+                xytext=(sweep_idx, sweep_level + sweep_offset),
+                arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color="#ff5252", lw=1.6),
+                color="#ff5252", fontsize=12, fontweight="bold", ha="center", va="top" if is_long else "bottom", zorder=6
+            )
+
+            # MSS Line & Breakout Guidance Arrow
+            mss_txt = "MSS ▴ Breakout" if is_long else "MSS ▾ Breakdown"
+            mss_rad = 0.2 if is_long else -0.2
+            mss_ytext = mss_level + risk_dist * 0.35 if is_long else mss_level - risk_dist * 0.35
             ax.axhline(mss_level, xmin=0.35, xmax=0.65, color="#00e5ff", linestyle=":", linewidth=2.0, alpha=0.85)
-            ax.text(sweep_idx + 2, mss_level, mss_txt, color="#00e5ff", fontsize=12, fontweight="bold", va="bottom" if is_long else "top")
+            ax.annotate(
+                mss_txt,
+                xy=(min(len(bars) - 1, sweep_idx + 2), mss_level),
+                xytext=(min(len(bars) - 1, sweep_idx + 5), mss_ytext),
+                arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color="#00e5ff", lw=1.5, connectionstyle=f"arc3,rad={mss_rad}"),
+                color="#00e5ff", fontsize=11, fontweight="bold", va="bottom" if is_long else "top"
+            )
 
             # Order Block Shaded Box
             ob_col = "#00e676" if is_long else "#ff5252"
@@ -331,16 +356,25 @@ def render_inchart_replay_charts(
             ax.add_patch(ob_rect)
             ax.text(sweep_idx + 0.5, ob_top if is_long else ob_bottom, ob_label, color=ob_col, fontsize=12, fontweight="bold", va="bottom" if is_long else "top")
 
-        # 3. Phase >= 2: Confirmed Entry & Stop Loss
+        # 3. Phase >= 2: Confirmed Entry & Stop Loss with Precision Retest Arrow
         if phase >= 2:
             ax.axhline(entry_price, color="#2962ff", linestyle="-", linewidth=2.0, alpha=0.9)
             ax.text(len(bars)-1, entry_price, f"  ENTRY: {entry_price:.{digits}f}", color="#2962ff", fontsize=13, fontweight="bold", va="center")
             ax.axhline(sl_price, color="#ff5252", linestyle="-", linewidth=2.0, alpha=0.9)
             ax.text(len(bars)-1, sl_price, f"  STOP LOSS: {sl_price:.{digits}f}", color="#ff5252", fontsize=13, fontweight="bold", va="center")
-            entry_marker = "^" if is_long else "v"
-            ax.plot([entry_idx], [entry_price], marker=entry_marker, markersize=12, color="#2962ff", zorder=7)
+            
+            retest_rad = 0.2 if is_long else -0.2
+            retest_ytext = entry_price - risk_dist * 0.45 if is_long else entry_price + risk_dist * 0.45
+            retest_label = "▲ Retest Entry" if is_long else "▼ Retest Entry"
+            ax.annotate(
+                retest_label,
+                xy=(entry_idx, entry_price),
+                xytext=(entry_idx - 5, retest_ytext),
+                arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color="#2962ff", lw=1.8, connectionstyle=f"arc3,rad={retest_rad}"),
+                color="#2962ff", fontsize=11, fontweight="bold", ha="right", va="top" if is_long else "bottom", zorder=7
+            )
 
-        # 4. Phase >= 3: The Projection (TradingView Position Tool)
+        # 4. Phase >= 3: The Projection (TradingView Position Tool & Trajectory Arrow)
         if phase >= 3:
             profit_low = min(entry_price, tp_price)
             profit_high = max(entry_price, tp_price)
@@ -354,6 +388,14 @@ def render_inchart_replay_charts(
             ax.text(len(bars)-1, tp_price, target_txt, color="#00e676", fontsize=13, fontweight="bold", va="center")
             ax.text(entry_idx + 2, (entry_price + tp_price) / 2, "1:1.50R RR", color="#2962ff", fontsize=13, fontweight="bold",
                     bbox=dict(boxstyle="round,pad=0.3", facecolor="#0d1117", edgecolor="#2962ff", linewidth=1.2))
+
+            # Elegant Dotted Trajectory Arrow Leading to Target
+            arrow_traj = patches.FancyArrowPatch(
+                (entry_idx, entry_price), (len(bars) - 5, tp_price),
+                color="#00e676", linestyle=":", linewidth=1.8,
+                arrowstyle="->,head_length=5,head_width=3", zorder=5
+            )
+            ax.add_patch(arrow_traj)
 
         # 5. Phase == 4: Trade Result (TP Hit Badge)
         if phase == 4:
