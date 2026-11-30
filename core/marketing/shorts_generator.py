@@ -600,6 +600,18 @@ def render_progressive_candle_charts(
         # 20-EMA curve up to k
         ax.plot(range(k), ema20[:k], color="#ff9800", linewidth=3.0, zorder=4)
 
+        # TradingView Live Price Line & Quote Badge on Active Candle
+        cur_price = closes[k - 1]
+        is_cur_bull = closes[k - 1] >= opens[k - 1]
+        badge_color = "#2962ff" if is_cur_bull else "#ff5252"
+        ax.axhline(cur_price, color=badge_color, linestyle="--", linewidth=1.2, alpha=0.85, zorder=5)
+        ax.text(
+            len(bars) + 4.2, cur_price, f"{cur_price:.{digits}f}",
+            color="#ffffff", fontsize=11, fontweight="bold", va="center", ha="right",
+            bbox=dict(boxstyle="square,pad=0.25", facecolor=badge_color, edgecolor=badge_color, alpha=1.0),
+            zorder=6
+        )
+
         ax.set_xlim(-1, len(bars) + 5)
         ax.set_ylim(min(lows) - risk_dist * 0.8, max(highs) + risk_dist * 0.8)
         ax.grid(True, color="#1e222d", linestyle="-", linewidth=0.8, alpha=0.5)
@@ -623,19 +635,19 @@ async def _generate_natural_audio(script_text: str, output_path: str) -> float:
     voices_to_try = [PRIMARY_NEURAL_VOICE, FALLBACK_NEURAL_VOICE]
     for v in voices_to_try:
         try:
-            comm = edge_tts.Communicate(script_text, v, rate="+6%", pitch="+0Hz")
+            comm = edge_tts.Communicate(script_text, v, rate="-4%", pitch="+0Hz")
             await comm.save(output_path)
             if os.path.exists(output_path) and os.path.getsize(output_path) > 1000:
                 proc = subprocess.run(
                     ["ffprobe", "-i", output_path, "-show_entries", "format=duration", "-v", "quiet", "-of", "csv=p=0"],
                     stdout=subprocess.PIPE, text=True
                 )
-                return float(proc.stdout.strip()) if proc.stdout else 42.0
+                return float(proc.stdout.strip()) if proc.stdout else 48.0
         except Exception as e:
             logger.warning(f"Voice generation with {v} failed: {e}. Trying fallback...")
             continue
 
-    return 42.0
+    return 48.0
 
 
 def generate_trading_short_video(
@@ -658,7 +670,7 @@ def generate_trading_short_video(
             "pair": pair,
             "title": "AUTHENTIC ICT IN-CHART LIQUIDITY REPLAY",
             "ig_caption": "Test IG Caption",
-            "duration": 42.0
+            "duration": 48.0
         }
         return b"\x00\x00\x00 ftypmp42\x00\x00\x00\x00test", dummy_meta
 
@@ -680,16 +692,16 @@ def generate_trading_short_video(
         audio_path = os.path.join(tmpdir, "voice.mp3")
         video_out = os.path.join(tmpdir, "short.mp4")
 
-        # 2. Generate Natural Neural Audio (Brian, ~40-43s)
+        # 2. Generate Natural Neural Audio (Brian, ~45-48s)
         if voice_enabled:
             try:
                 duration = asyncio.run(_generate_natural_audio(config["voiceover"], audio_path))
             except Exception as e:
                 logger.warning(f"Audio generation failed: {e}")
                 voice_enabled = False
-                duration = 42.0
+                duration = 48.0
         else:
-            duration = 40.0
+            duration = 48.0
 
         # 3. Render Progressive Bar Replay Stages (1080x1650)
         progressive_charts, (start_bar, sweep_idx, entry_idx, end_bar) = render_progressive_candle_charts(
@@ -744,11 +756,6 @@ def generate_trading_short_video(
             (0.80, 1.00, min(end_bar, entry_idx + 3), end_bar)
         ]
 
-        prev_chart = progressive_charts[start_bar]
-        cur_chart = progressive_charts[start_bar]
-        last_k = start_bar
-        transition_counter = 0
-
         for frame_idx in range(total_frames):
             progress = (frame_idx + 1) / total_frames
 
@@ -763,19 +770,7 @@ def generate_trading_short_video(
                     cur_k = max(start_bar, min(end_bar, cur_k))
                     break
 
-            if cur_k != last_k:
-                prev_chart = cur_chart
-                cur_chart = progressive_charts.get(cur_k, cur_chart)
-                last_k = cur_k
-                transition_counter = 0
-
-            # Smooth 6-frame crossfade between candles and analytical overlays
-            if transition_counter < 6:
-                alpha = (transition_counter + 1) / 6.0
-                active_chart = Image.blend(prev_chart, cur_chart, alpha)
-                transition_counter += 1
-            else:
-                active_chart = cur_chart
+            active_chart = progressive_charts.get(cur_k, progressive_charts[start_bar])
 
             canvas = Image.new("RGB", (w, h), color=(13, 17, 23))
             draw = ImageDraw.Draw(canvas)
@@ -795,9 +790,6 @@ def generate_trading_short_video(
             draw.text((w // 2, 1785), tag_text, font=font_bold_sm, fill=tag_color, anchor="mm")
             draw.text((w // 2, 1830), main_text, font=font_bold_lg, fill=(255, 255, 255), anchor="mm")
             draw.text((w // 2, 1875), sub_text, font=font_reg_md, fill=(150, 155, 165), anchor="mm")
-
-            # Sleek 3px Bottom Progress Line
-            draw.rectangle([0, 1915, int(w * progress), 1920], fill=(0, 230, 118))
 
             proc.stdin.write(canvas.tobytes())
 
