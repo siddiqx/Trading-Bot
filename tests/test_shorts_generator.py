@@ -143,6 +143,86 @@ class TestShortsGenerator(unittest.TestCase):
         for img in prog_charts.values():
             self.assertEqual(img.size, (1080, 1650))
 
+    def test_distinct_analysis_generators(self):
+        """Verify separation of Price Action, SMC, and ICT analyses."""
+        from core.marketing.contents_bot import (
+            generate_pa_analysis,
+            generate_smc_analysis,
+            generate_ict_analysis
+        )
+        dates = pd.date_range("2026-01-01", periods=30, freq="15min")
+        df = pd.DataFrame({
+            "open": np.linspace(1.0800, 1.0850, 30),
+            "high": np.linspace(1.0810, 1.0860, 30),
+            "low": np.linspace(1.0790, 1.0840, 30),
+            "close": np.linspace(1.0805, 1.0855, 30),
+            "volume": [500] * 30
+        }, index=dates)
+
+        pa_text, pa_sig = generate_pa_analysis("EURUSD", df=df)
+        self.assertIn("PURE PRICE ACTION", pa_text)
+        self.assertIn("Key Support", pa_text)
+        self.assertNotIn("Order Block", pa_text)
+        self.assertNotIn("Judas Swing", pa_text)
+        self.assertNotIn("Fair Value Gap", pa_text)
+
+        smc_text, smc_sig = generate_smc_analysis("EURUSD", df=df)
+        self.assertIn("SMART MONEY CONCEPTS", smc_text)
+        self.assertIn("Order Block", smc_text)
+        self.assertNotIn("Judas Swing", smc_text)
+        self.assertNotIn("Fair Value Gap", smc_text)
+
+        ict_text, ict_sig = generate_ict_analysis("EURUSD", df=df)
+        self.assertIn("INNER CIRCLE TRADER", ict_text)
+        self.assertIn("Fair Value Gap", ict_text)
+        self.assertIn("Draw on Liquidity", ict_text)
+        self.assertNotIn("Judas Swing", ict_text)
+
+    @patch("core.marketing.contents_bot.send_contents_photo")
+    @patch("core.marketing.contents_bot.send_contents_message")
+    def test_handle_methodology_slash_commands(self, mock_msg, mock_photo):
+        """Verify /pa, /smc, and /ict slash commands execute cleanly."""
+        mock_msg.return_value = True
+        mock_photo.return_value = True
+
+        for cmd_name in ("/pa EURUSD", "/smc USDCAD", "/ict USDCHF"):
+            update = {
+                "update_id": 999910,
+                "message": {
+                    "message_id": 510,
+                    "chat": {"id": "8142877259"},
+                    "from": {"id": 8142877259},
+                    "text": cmd_name
+                }
+            }
+            success = handle_contents_bot_update(update)
+            self.assertTrue(success)
+
+        self.assertEqual(mock_photo.call_count, 3)
+        self.assertEqual(mock_msg.call_count, 3)
+
+    @patch("core.marketing.contents_bot.send_contents_video")
+    @patch("core.marketing.contents_bot.send_contents_message")
+    def test_handle_dedicated_video_slash_commands(self, mock_msg, mock_vid):
+        """Verify /pa_video, /smc_video, /ict_video generate respective shorts."""
+        mock_msg.return_value = True
+        mock_vid.return_value = True
+
+        for cmd_name in ("/pa_video EURUSD", "/smc_video USDCAD", "/ict_video USDCHF"):
+            update = {
+                "update_id": 999920,
+                "message": {
+                    "message_id": 520,
+                    "chat": {"id": "8142877259"},
+                    "from": {"id": 8142877259},
+                    "text": cmd_name
+                }
+            }
+            success = handle_contents_bot_update(update)
+            self.assertTrue(success)
+
+        self.assertEqual(mock_vid.call_count, 3)
+
 
 if __name__ == "__main__":
     unittest.main()

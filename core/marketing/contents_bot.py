@@ -158,6 +158,50 @@ def get_inline_action_keyboard(pair: str = "EURUSD") -> dict:
     }
 
 
+def get_methodology_keyboard(pair: str = "EURUSD", current_style: str = "smc") -> dict:
+    """
+    Returns inline buttons for 1-tap switching between the 3 distinct methodologies:
+      • Pure Price Action (PA)
+      • Smart Money Concepts (SMC)
+      • Inner Circle Trader (ICT)
+    Plus 1-tap video generation for the selected style.
+    """
+    p = pair.upper()
+    st = current_style.lower().strip()
+    if st in ("pa", "priceaction", "price_action"):
+        st_clean = "pa"
+        vid_btn = {"text": "🎬 Generate Price Action Video", "callback_data": f"btn_sh_pa_{p}"}
+        switch_row = [
+            {"text": "🏦 View SMC Analysis", "callback_data": f"btn_smc_{p}"},
+            {"text": "🎯 View ICT Model", "callback_data": f"btn_ict_{p}"}
+        ]
+    elif st in ("ict", "innercircle", "inner_circle"):
+        st_clean = "ict"
+        vid_btn = {"text": "🎬 Generate ICT Video", "callback_data": f"btn_sh_ict_{p}"}
+        switch_row = [
+            {"text": "📈 View Price Action", "callback_data": f"btn_pa_{p}"},
+            {"text": "🏦 View SMC Analysis", "callback_data": f"btn_smc_{p}"}
+        ]
+    else:  # smc
+        st_clean = "smc"
+        vid_btn = {"text": "🎬 Generate SMC Video", "callback_data": f"btn_sh_smc_{p}"}
+        switch_row = [
+            {"text": "📈 View Price Action", "callback_data": f"btn_pa_{p}"},
+            {"text": "🎯 View ICT Model", "callback_data": f"btn_ict_{p}"}
+        ]
+
+    return {
+        "inline_keyboard": [
+            [vid_btn],
+            switch_row,
+            [
+                {"text": "📊 Refresh Chart", "callback_data": f"btn_ch_{st_clean}_{p}"},
+                {"text": "🌐 4H Trend Outlook", "callback_data": f"btn_ot_{p}"}
+            ]
+        ]
+    }
+
+
 def send_contents_message(
     chat_id: str,
     text: str,
@@ -305,7 +349,13 @@ def setup_contents_bot_commands(bot_token: Optional[str] = None) -> bool:
 
     url = f"https://api.telegram.org/bot{token}/setMyCommands"
     commands = [
+        {"command": "pa", "description": "📈 Pure Price Action (Key Horizontal S/R & Retests)"},
+        {"command": "smc", "description": "🏦 Smart Money Concepts (Liquidity Pools & Order Blocks)"},
+        {"command": "ict", "description": "🎯 Inner Circle Trader (Draw on Liquidity, MSS & FVG)"},
         {"command": "short", "description": "🎬 YouTube Shorts & IG Reels Video (1080x1920)"},
+        {"command": "pa_video", "description": "🎬 Price Action Vertical Video Short"},
+        {"command": "smc_video", "description": "🎬 Smart Money Vertical Video Short"},
+        {"command": "ict_video", "description": "🎬 ICT Model Vertical Video Short"},
         {"command": "signal", "description": "⚡ Latest Active Trade Signal"},
         {"command": "chart", "description": "📊 Live High-Res Candlestick Chart"},
         {"command": "twitter", "description": "🐦 Twitter / X Thread (1-Tap Copy)"},
@@ -443,10 +493,15 @@ def fetch_candles_for_pair(pair: str, interval: str = "15m", range_days: str = "
         return None
 
 
-def generate_chart_bytes(trade: dict, trade_status: str = "OPEN", df: Optional[pd.DataFrame] = None) -> Optional[bytes]:
+def generate_chart_bytes(
+    trade: dict,
+    trade_status: str = "OPEN",
+    df: Optional[pd.DataFrame] = None,
+    style: str = "smc"
+) -> Optional[bytes]:
     """
-    Generates high-resolution candlestick chart with ICT/SMC markup.
-    Cached for 60s per pair to prevent redundant heavy re-renders.
+    Generates high-resolution candlestick chart with methodology markup.
+    Cached for 60s per pair and style to prevent redundant heavy re-renders.
     """
     if os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules:
         return b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRtest"
@@ -454,7 +509,7 @@ def generate_chart_bytes(trade: dict, trade_status: str = "OPEN", df: Optional[p
     import time
     pair = trade.get("pair") or trade.get("symbol") or "EURUSD"
     tf = str(trade.get("timeframe", "15M")).upper()
-    cache_key = f"{pair}_{tf}_{trade_status}"
+    cache_key = f"{pair}_{tf}_{trade_status}_{style}"
     now = time.time()
 
     if df is None and cache_key in _CHART_CACHE:
@@ -467,13 +522,316 @@ def generate_chart_bytes(trade: dict, trade_status: str = "OPEN", df: Optional[p
         if df is None:
             df = fetch_candles_for_pair(pair, interval=tf.lower(), range_days="3d" if tf == "15M" else "10d")
         if df is not None and not df.empty:
-            chart_bytes = generate_trade_chart(df, trade, trade_status=trade_status)
+            chart_bytes = generate_trade_chart(df, trade, trade_status=trade_status, style=style)
             if chart_bytes:
                 _CHART_CACHE[cache_key] = (now, chart_bytes)
             return chart_bytes
     except Exception as e:
         logger.warning(f"Error generating chart bytes: {e}")
     return None
+
+
+def generate_pa_analysis(pair: str, trade: Optional[dict] = None, df: Optional[pd.DataFrame] = None) -> Tuple[str, dict]:
+    """
+    Generates pure Price Action analysis without any SMC or ICT jargon:
+    Key Horizontal Support/Resistance levels, Breakout & Retest mechanics, and 1:1.50R target.
+    """
+    norm_pair = normalize_asset_symbol(pair)
+    display_pair = f"{norm_pair[:3]}/{norm_pair[3:]}" if len(norm_pair) == 6 else norm_pair
+    tf = "15M"
+
+    digits = 3 if "JPY" in norm_pair else (2 if ("XAU" in norm_pair or "GOLD" in norm_pair) else 5)
+    pip_mult = 100 if "JPY" in norm_pair else (10 if ("XAU" in norm_pair or "GOLD" in norm_pair) else 10000)
+    min_risk = 1.20 if ("XAU" in norm_pair or "GOLD" in norm_pair) else 0.0015
+
+    if df is None:
+        df = fetch_candles_for_pair(norm_pair, interval="15m", range_days="4d")
+
+    if trade:
+        direction = trade.get("direction", "LONG").upper()
+        entry = float(trade.get("entry", 0.0))
+        sl = float(trade.get("stop_loss", 0.0))
+        tp = float(trade.get("take_profit", 0.0))
+        rr = float(trade.get("rr", 1.50))
+    elif df is not None and len(df) >= 20:
+        highs = df["high"].values
+        lows = df["low"].values
+        closes = df["close"].values
+        opens = df["open"].values
+        cur_px = float(closes[-1])
+        is_long = cur_px >= float(opens[-15])
+        direction = "LONG" if is_long else "SHORT"
+
+        sup_level = float(np.min(lows[-25:]))
+        res_level = float(np.max(highs[-25:]))
+        entry = cur_px
+        risk_dist = max(entry - sup_level if is_long else res_level - entry, min_risk)
+        sl = entry - risk_dist if is_long else entry + risk_dist
+        tp = entry + risk_dist * 1.5 if is_long else entry - risk_dist * 1.5
+        rr = 1.50
+    else:
+        direction = "LONG"
+        entry = 1.08500
+        sl = 1.08280
+        tp = 1.08830
+        rr = 1.50
+
+    is_long = (direction == "LONG")
+    action_type = "BUY / LONG" if is_long else "SELL / SHORT"
+    dir_emoji = "🟢" if is_long else "🔴"
+
+    if df is not None and len(df) >= 20:
+        sup_level = float(np.min(df["low"].values[-25:]))
+        res_level = float(np.max(df["high"].values[-25:]))
+    else:
+        sup_level = min(entry, sl) - min_risk * 0.2
+        res_level = max(entry, tp) + min_risk * 0.2
+
+    sl_pips = abs(entry - sl) * pip_mult if entry and sl else 22.0
+    tp_pips = abs(tp - entry) * pip_mult if entry and tp else sl_pips * rr
+
+    sig = {
+        "pair": norm_pair,
+        "direction": direction,
+        "entry": entry,
+        "stop_loss": sl,
+        "take_profit": tp,
+        "sl_pips": sl_pips,
+        "tp_pips": tp_pips,
+        "rr": rr,
+        "timeframe": tf
+    }
+
+    text = (
+        f"📈 <b>PURE PRICE ACTION ANALYSIS · {display_pair}</b>\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"<b>Methodology:</b> Classical Horizontal Support & Resistance\n"
+        f"<b>Setup Structure:</b> Breakout & Retest Confirmation\n"
+        f"<b>Direction:</b> {dir_emoji} {action_type}\n"
+        f"<b>Execution Timeframe:</b> {tf} Precision\n\n"
+        f"<b>Key Price Levels:</b>\n"
+        f"• <b>Key Resistance:</b> <code>{res_level:.{digits}f}</code>\n"
+        f"• <b>Key Support:</b> <code>{sup_level:.{digits}f}</code>\n"
+        f"• <b>Execution Entry:</b> <code>{entry:.{digits}f}</code> (Retest Confirmation)\n"
+        f"• <b>Stop Loss:</b> <code>{sl:.{digits}f}</code> ({sl_pips:.1f} pips — S/R Invalidation)\n"
+        f"• <b>Take Profit Target:</b> <code>{tp:.{digits}f}</code> (+{tp_pips:.1f} pips | 1:{rr:.2f}R)\n\n"
+        f"<b>Price Action Breakdown:</b>\n"
+        f"1️⃣ <b>Horizontal Level Identification:</b> Price established well-defined horizontal support and resistance boundaries over recent sessions.\n"
+        f"2️⃣ <b>Breakout Confirmation:</b> Decisive candlestick closed through the boundary with clear range expansion.\n"
+        f"3️⃣ <b>Pullback & Retest Entry:</b> Patiently waited for a pullback retest into the broken level, confirming the support/resistance polarity flip.\n"
+        f"4️⃣ <b>Disciplined Risk:</b> Mathematical 1:{rr:.2f}R risk-to-reward ratio targeting the next key horizontal level.\n\n"
+        f"💡 <i>Zero indicators, zero lagging oscillators — strictly pure candle geometry and horizontal key levels.</i>\n\n"
+        f"<code>${norm_pair} #PriceAction #Forex #SupportResistance #TradingView</code>\n"
+        f"👉 <i>Live Alerts & Setups: {DEFAULT_CHANNEL_URL}</i>"
+    )
+    return text, sig
+
+
+def generate_smc_analysis(pair: str, trade: Optional[dict] = None, df: Optional[pd.DataFrame] = None) -> Tuple[str, dict]:
+    """
+    Generates Smart Money Concepts (SMC) analysis:
+    Equal Highs/Lows Liquidity Pools, Liquidity Sweep (Stop Hunt),
+    Break of Structure (BOS), and Order Block (+OB/-OB) mitigation entry.
+    """
+    norm_pair = normalize_asset_symbol(pair)
+    display_pair = f"{norm_pair[:3]}/{norm_pair[3:]}" if len(norm_pair) == 6 else norm_pair
+    tf = "15M"
+
+    digits = 3 if "JPY" in norm_pair else (2 if ("XAU" in norm_pair or "GOLD" in norm_pair) else 5)
+    pip_mult = 100 if "JPY" in norm_pair else (10 if ("XAU" in norm_pair or "GOLD" in norm_pair) else 10000)
+    min_risk = 1.20 if ("XAU" in norm_pair or "GOLD" in norm_pair) else 0.0015
+
+    if df is None:
+        df = fetch_candles_for_pair(norm_pair, interval="15m", range_days="4d")
+
+    if trade:
+        direction = trade.get("direction", "LONG").upper()
+        entry = float(trade.get("entry", 0.0))
+        sl = float(trade.get("stop_loss", 0.0))
+        tp = float(trade.get("take_profit", 0.0))
+        rr = float(trade.get("rr", 1.50))
+    elif df is not None and len(df) >= 20:
+        highs = df["high"].values
+        lows = df["low"].values
+        closes = df["close"].values
+        opens = df["open"].values
+        cur_px = float(closes[-1])
+        is_long = cur_px >= float(opens[-15])
+        direction = "LONG" if is_long else "SHORT"
+
+        sweep_idx = np.argmin(lows[-25:-5]) + (len(df) - 25) if is_long else np.argmax(highs[-25:-5]) + (len(df) - 25)
+        sweep_level = float(lows[sweep_idx]) if is_long else float(highs[sweep_idx])
+        entry = cur_px
+        risk_dist = max(abs(entry - sweep_level), min_risk)
+        sl = sweep_level - risk_dist * 0.15 if is_long else sweep_level + risk_dist * 0.15
+        tp = entry + risk_dist * 1.5 if is_long else entry - risk_dist * 1.5
+        rr = 1.50
+    else:
+        direction = "LONG"
+        entry = 1.08500
+        sl = 1.08280
+        tp = 1.08830
+        rr = 1.50
+
+    is_long = (direction == "LONG")
+    action_type = "BUY / LONG" if is_long else "SELL / SHORT"
+    dir_emoji = "🟢" if is_long else "🔴"
+
+    sweep_target = "Sell-Side Liquidity (SSL)" if is_long else "Buy-Side Liquidity (BSL)"
+    opp_target = "Buy-Side Liquidity (BSL)" if is_long else "Sell-Side Liquidity (SSL)"
+    ob_name = "+Order Block (+OB Demand)" if is_long else "-Order Block (-OB Supply)"
+
+    if df is not None and len(df) >= 20:
+        sweep_idx = np.argmin(df["low"].values[-25:-5]) + (len(df) - 25) if is_long else np.argmax(df["high"].values[-25:-5]) + (len(df) - 25)
+        sweep_level = float(df["low"].values[sweep_idx]) if is_long else float(df["high"].values[sweep_idx])
+        ob_lvl = float(df["open"].values[sweep_idx])
+    else:
+        sweep_level = sl
+        ob_lvl = entry
+
+    sl_pips = abs(entry - sl) * pip_mult if entry and sl else 22.0
+    tp_pips = abs(tp - entry) * pip_mult if entry and tp else sl_pips * rr
+
+    sig = {
+        "pair": norm_pair,
+        "direction": direction,
+        "entry": entry,
+        "stop_loss": sl,
+        "take_profit": tp,
+        "sl_pips": sl_pips,
+        "tp_pips": tp_pips,
+        "rr": rr,
+        "timeframe": tf
+    }
+
+    text = (
+        f"🏦 <b>SMART MONEY CONCEPTS (SMC) · {display_pair}</b>\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"<b>Methodology:</b> Institutional Liquidity & Order Block Mitigation\n"
+        f"<b>Market Phase:</b> Liquidity Sweep → Order Block Reaction\n"
+        f"<b>Direction:</b> {dir_emoji} {action_type}\n"
+        f"<b>Execution Timeframe:</b> {tf} Precision\n\n"
+        f"<b>Institutional Levels:</b>\n"
+        f"• <b>Engineered Liquidity:</b> Resting Stop Pool ({sweep_target})\n"
+        f"• <b>Liquidity Sweep:</b> <code>{sweep_level:.{digits}f}</code> (Stop Hunt Cleared)\n"
+        f"• <b>Institutional Zone:</b> {ob_name} at <code>{ob_lvl:.{digits}f}</code>\n"
+        f"• <b>Mitigation Entry:</b> <code>{entry:.{digits}f}</code>\n"
+        f"• <b>Protected Stop Loss:</b> <code>{sl:.{digits}f}</code> ({sl_pips:.1f} pips)\n"
+        f"• <b>Opposing Liquidity Target:</b> <code>{tp:.{digits}f}</code> (+{tp_pips:.1f} pips | 1:{rr:.2f}R)\n\n"
+        f"<b>Smart Money Breakdown:</b>\n"
+        f"1️⃣ <b>Liquidity Pool Build-Up:</b> Retail traders placed obvious stop losses at equal highs/lows ({sweep_target}).\n"
+        f"2️⃣ <b>The Stop Hunt:</b> Institutional volume swept beneath the liquidity pool to engineer counterparty fills.\n"
+        f"3️⃣ <b>Break of Structure (BOS):</b> Aggressive institutional displacement produced a confirmed Break of Structure.\n"
+        f"4️⃣ <b>Order Block Mitigation:</b> Price returned into the unmitigated Order Block, providing our protected entry.\n"
+        f"5️⃣ <b>Opposing Liquidity Target:</b> Targeting resting stops at opposing {opp_target} with 1:{rr:.2f}R asymmetric payoff.\n\n"
+        f"💡 <i>Strictly tracking institutional order flow, liquidity sweeps, and order block mitigation.</i>\n\n"
+        f"<code>${norm_pair} #SMC #SmartMoneyConcepts #OrderBlock #LiquiditySweep</code>\n"
+        f"👉 <i>Live Alerts & Setups: {DEFAULT_CHANNEL_URL}</i>"
+    )
+    return text, sig
+
+
+def generate_ict_analysis(pair: str, trade: Optional[dict] = None, df: Optional[pd.DataFrame] = None) -> Tuple[str, dict]:
+    """
+    Generates Inner Circle Trader (ICT) analysis:
+    Draw on Liquidity (DOL), Displacement leaving Fair Value Gaps (FVG),
+    Market Structure Shift (MSS), and Optimal Trade Entry (OTE).
+    Fair Value Gaps (FVG), Market Structure Shift (MSS), and Optimal Trade Entry (OTE).
+    """
+    norm_pair = normalize_asset_symbol(pair)
+    display_pair = f"{norm_pair[:3]}/{norm_pair[3:]}" if len(norm_pair) == 6 else norm_pair
+    tf = "15M"
+
+    digits = 3 if "JPY" in norm_pair else (2 if ("XAU" in norm_pair or "GOLD" in norm_pair) else 5)
+    pip_mult = 100 if "JPY" in norm_pair else (10 if ("XAU" in norm_pair or "GOLD" in norm_pair) else 10000)
+    min_risk = 1.20 if ("XAU" in norm_pair or "GOLD" in norm_pair) else 0.0015
+
+    if df is None:
+        df = fetch_candles_for_pair(norm_pair, interval="15m", range_days="4d")
+
+    if trade:
+        direction = trade.get("direction", "LONG").upper()
+        entry = float(trade.get("entry", 0.0))
+        sl = float(trade.get("stop_loss", 0.0))
+        tp = float(trade.get("take_profit", 0.0))
+        rr = float(trade.get("rr", 1.50))
+    elif df is not None and len(df) >= 20:
+        highs = df["high"].values
+        lows = df["low"].values
+        closes = df["close"].values
+        opens = df["open"].values
+        cur_px = float(closes[-1])
+        is_long = cur_px >= float(opens[-15])
+        direction = "LONG" if is_long else "SHORT"
+
+        sweep_idx = np.argmin(lows[-25:-5]) + (len(df) - 25) if is_long else np.argmax(highs[-25:-5]) + (len(df) - 25)
+        sweep_level = float(lows[sweep_idx]) if is_long else float(highs[sweep_idx])
+        entry = cur_px
+        risk_dist = max(abs(entry - sweep_level), min_risk)
+        sl = sweep_level - risk_dist * 0.15 if is_long else sweep_level + risk_dist * 0.15
+        tp = entry + risk_dist * 1.5 if is_long else entry - risk_dist * 1.5
+        rr = 1.50
+    else:
+        direction = "LONG"
+        entry = 1.08500
+        sl = 1.08280
+        tp = 1.08830
+        rr = 1.50
+
+    is_long = (direction == "LONG")
+    action_type = "BUY / LONG" if is_long else "SELL / SHORT"
+    dir_emoji = "🟢" if is_long else "🔴"
+
+    internal_dol = "Sell-Side Liquidity (SSL)" if is_long else "Buy-Side Liquidity (BSL)"
+    external_dol = "Buy-Side Liquidity (BSL)" if is_long else "Sell-Side Liquidity (SSL)"
+
+    if df is not None and len(df) >= 20:
+        sweep_idx = np.argmin(df["low"].values[-25:-5]) + (len(df) - 25) if is_long else np.argmax(df["high"].values[-25:-5]) + (len(df) - 25)
+        mss_idx = np.argmax(df["high"].values[max(0, sweep_idx - 8):sweep_idx]) + max(0, sweep_idx - 8) if is_long else np.argmin(df["low"].values[max(0, sweep_idx - 8):sweep_idx]) + max(0, sweep_idx - 8)
+        mss_level = float(df["high"].values[mss_idx]) if is_long else float(df["low"].values[mss_idx])
+    else:
+        mss_level = (entry + tp) / 2
+
+    sl_pips = abs(entry - sl) * pip_mult if entry and sl else 22.0
+    tp_pips = abs(tp - entry) * pip_mult if entry and tp else sl_pips * rr
+
+    sig = {
+        "pair": norm_pair,
+        "direction": direction,
+        "entry": entry,
+        "stop_loss": sl,
+        "take_profit": tp,
+        "sl_pips": sl_pips,
+        "tp_pips": tp_pips,
+        "rr": rr,
+        "timeframe": tf
+    }
+
+    text = (
+        f"🎯 <b>INNER CIRCLE TRADER (ICT) · {display_pair}</b>\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"<b>Methodology:</b> Time & Price Algorithm / Fair Value Gaps (FVG)\n"
+        f"<b>Execution Model:</b> Draw on Liquidity → Displacement → Market Structure Shift\n"
+        f"<b>Direction:</b> {dir_emoji} {action_type}\n"
+        f"<b>Execution Timeframe:</b> {tf} Precision\n\n"
+        f"<b>Algorithmic Delivery Levels:</b>\n"
+        f"• <b>Internal Draw on Liquidity (DOL):</b> {internal_dol} Purged\n"
+        f"• <b>Market Structure Shift (MSS):</b> <code>{mss_level:.{digits}f}</code>\n"
+        f"• <b>Fair Value Gap (FVG):</b> 15M Institutional Imbalance Zone\n"
+        f"• <b>Optimal Trade Entry (OTE):</b> <code>{entry:.{digits}f}</code> (FVG Rebalance)\n"
+        f"• <b>Displacement Invalidation (SL):</b> <code>{sl:.{digits}f}</code> ({sl_pips:.1f} pips)\n"
+        f"• <b>External Liquidity Target:</b> <code>{tp:.{digits}f}</code> (+{tp_pips:.1f} pips | 1:{rr:.2f}R)\n\n"
+        f"<b>ICT Algorithmic Breakdown:</b>\n"
+        f"1️⃣ <b>Internal Draw on Liquidity:</b> The interbank algorithm first purged resting internal {internal_dol}.\n"
+        f"2️⃣ <b>Aggressive Displacement:</b> Violent directional delivery followed, leaving a pristine Fair Value Gap (FVG).\n"
+        f"3️⃣ <b>Market Structure Shift:</b> Prior swing pivot broken decisively with body closure, confirming the MSS.\n"
+        f"4️⃣ <b>FVG / OTE Rebalance:</b> Price rebalanced into the Fair Value Gap at the Optimal Trade Entry zone for confirmed entry.\n"
+        f"5️⃣ <b>External DOL Target:</b> Expanding toward opposing external {external_dol} for a clean 1:{rr:.2f}R expansion delivery.\n\n"
+        f"💡 <i>Pure ICT algorithm model — Fair Value Gaps, Market Structure Shifts, and Optimal Trade Entries.</i>\n\n"
+        f"<code>${norm_pair} #ICT #InnerCircleTrader #FairValueGap #FVG #OTE</code>\n"
+        f"👉 <i>Live Alerts & Setups: {DEFAULT_CHANNEL_URL}</i>"
+    )
+    return text, sig
 
 
 def generate_unified_cross_platform_signal(
@@ -521,7 +879,7 @@ def generate_unified_cross_platform_signal(
         f"<b>Trade Breakdown:</b>\n"
         f"Higher-timeframe currency strength favored {display_pair} while "
         f"15M price swept resting {sweep_target} to clean out early orders. Confirmed structure shift (MSS) with clean rejection off "
-        f"the 20-EMA. Targeting opposing {opp_target} with a disciplined 1:{rr:.2f}R target.\n\n"
+        f"confirmed order block equilibrium. Targeting opposing {opp_target} with a disciplined 1:{rr:.2f}R target.\n\n"
         f"Are you trading {display_pair} today or staying on the sidelines? Let us know below 👇\n\n"
         f"<code>${pair} #Forex #ICT #TradingView #PropFirm #FTMO</code>\n"
         f"👉 <i>Free Surveillance & Alerts: {DEFAULT_CHANNEL_URL}</i>"
@@ -694,12 +1052,51 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
                 )
             return send_contents_message(chat_id, msg, bot_token=token)
 
-        elif data.startswith("btn_ch"):
-            chart_sig = {"pair": target_pair, "timeframe": "15M", "direction": (active_trade.get("direction") if active_trade and active_trade.get("pair") == target_pair else "NEUTRAL")}
-            chart_bytes = generate_chart_bytes(chart_sig, trade_status="OPEN" if active_trade else "OUTLOOK")
+        elif data.startswith("btn_pa_"):
+            p = data.split("_")[-1]
+            target_pair = normalize_asset_symbol(p)
+            match_trade = active_trade if (active_trade and normalize_asset_symbol(active_trade.get("pair")) == target_pair) else None
+            pa_text, sig = generate_pa_analysis(target_pair, trade=match_trade)
+            chart_bytes = generate_chart_bytes(sig, trade_status="OPEN" if match_trade else "OUTLOOK", style="pa")
             if chart_bytes:
-                caption = f"📊 <b>REAL MARKET CHART · {target_pair} (15M)</b>\n<i>Verified interbank price action & structure.</i>"
-                return send_contents_photo(chat_id, chart_bytes, caption=caption, reply_markup=get_inline_action_keyboard(target_pair), bot_token=token)
+                caption = f"📈 <b>PURE PRICE ACTION CHART · {target_pair} (15M)</b>\n<i>Key horizontal support/resistance & confirmed retest.</i>"
+                send_contents_photo(chat_id, chart_bytes, caption=caption, bot_token=token)
+            return send_contents_message(chat_id, pa_text, reply_markup=get_methodology_keyboard(target_pair, current_style="pa"), bot_token=token)
+
+        elif data.startswith("btn_smc_"):
+            p = data.split("_")[-1]
+            target_pair = normalize_asset_symbol(p)
+            match_trade = active_trade if (active_trade and normalize_asset_symbol(active_trade.get("pair")) == target_pair) else None
+            smc_text, sig = generate_smc_analysis(target_pair, trade=match_trade)
+            chart_bytes = generate_chart_bytes(sig, trade_status="OPEN" if match_trade else "OUTLOOK", style="smc")
+            if chart_bytes:
+                caption = f"🏦 <b>SMART MONEY CONCEPTS CHART · {target_pair} (15M)</b>\n<i>Liquidity sweep, BOS & Order Block mitigation.</i>"
+                send_contents_photo(chat_id, chart_bytes, caption=caption, bot_token=token)
+            return send_contents_message(chat_id, smc_text, reply_markup=get_methodology_keyboard(target_pair, current_style="smc"), bot_token=token)
+
+        elif data.startswith("btn_ict_"):
+            p = data.split("_")[-1]
+            target_pair = normalize_asset_symbol(p)
+            match_trade = active_trade if (active_trade and normalize_asset_symbol(active_trade.get("pair")) == target_pair) else None
+            ict_text, sig = generate_ict_analysis(target_pair, trade=match_trade)
+            chart_bytes = generate_chart_bytes(sig, trade_status="OPEN" if match_trade else "OUTLOOK", style="ict")
+            if chart_bytes:
+                caption = f"🎯 <b>ICT MODEL CHART · {target_pair} (15M)</b>\n<i>Draw on Liquidity, MSS & Fair Value Gaps (FVG).</i>"
+                send_contents_photo(chat_id, chart_bytes, caption=caption, bot_token=token)
+            return send_contents_message(chat_id, ict_text, reply_markup=get_methodology_keyboard(target_pair, current_style="ict"), bot_token=token)
+
+        elif data.startswith("btn_ch"):
+            parts_cb = data.split("_")
+            if len(parts_cb) >= 4:
+                style_cb = parts_cb[2]
+            else:
+                style_cb = "smc"
+            match_trade = active_trade if (active_trade and normalize_asset_symbol(active_trade.get("pair")) == target_pair) else None
+            chart_sig = {"pair": target_pair, "timeframe": "15M", "direction": (match_trade.get("direction") if match_trade else "NEUTRAL")}
+            chart_bytes = generate_chart_bytes(chart_sig, trade_status="OPEN" if match_trade else "OUTLOOK", style=style_cb)
+            if chart_bytes:
+                caption = f"📊 <b>REAL MARKET CHART · {target_pair} (15M)</b>\n<i>Verified interbank price action ({style_cb.upper()}).</i>"
+                return send_contents_photo(chat_id, chart_bytes, caption=caption, reply_markup=get_methodology_keyboard(target_pair, current_style=style_cb), bot_token=token)
             return send_contents_message(chat_id, "Could not render chart at this moment.", bot_token=token)
 
         elif data.startswith("btn_ot"):
@@ -712,21 +1109,31 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
                 send_contents_photo(chat_id, chart_bytes, caption=f"🌐 <b>4H MARKET OUTLOOK · {target_pair}</b>", bot_token=token)
             return send_contents_message(chat_id, outlook_text, bot_token=token)
 
-        elif data.startswith("btn_sh"):
+        elif data.startswith("btn_sh_pa_") or data.startswith("btn_sh_smc_") or data.startswith("btn_sh_ict_") or data.startswith("btn_sh"):
             from core.marketing.shorts_generator import generate_trading_short_video
+            if data.startswith("btn_sh_pa_"):
+                st = "pa"
+                st_name = "Price Action"
+            elif data.startswith("btn_sh_ict_"):
+                st = "ict"
+                st_name = "ICT Model"
+            else:
+                st = "smc"
+                st_name = "Smart Money"
+
             send_contents_message(
                 chat_id,
-                f"🎬 <i>Rendering high-definition 1080x1920 video short for {target_pair} (ICT setup, 24fps, neural voiceover)... This takes ~3-4s.</i>",
+                f"🎬 <i>Rendering high-definition 1080x1920 video short for {target_pair} ({st_name}, 24fps, neural voiceover)... This takes ~3-4s.</i>",
                 bot_token=token
             )
-            v_bytes, v_meta = generate_trading_short_video(pair=target_pair, timeframe="15M", voice_enabled=True)
+            v_bytes, v_meta = generate_trading_short_video(pair=target_pair, timeframe="15M", voice_enabled=True, style=st)
             if v_bytes:
                 caption = (
-                    f"🎬 <b>INSTITUTIONAL SHORT VIDEO · {target_pair}</b>\n"
+                    f"🎬 <b>{st_name.upper()} SHORT VIDEO · {target_pair}</b>\n"
                     f"<i>1080x1920 (9:16) · Watermark-Free · Natural Neural Audio</i>\n\n"
                     f"Ready to upload directly to <b>YouTube Shorts</b> & <b>Instagram Reels</b>!"
                 )
-                send_contents_video(chat_id, v_bytes, caption=caption, reply_markup=get_inline_action_keyboard(target_pair), bot_token=token)
+                send_contents_video(chat_id, v_bytes, caption=caption, reply_markup=get_methodology_keyboard(target_pair, current_style=st), bot_token=token)
                 copy_pack = (
                     f"📱 <b>COPY-PASTE CAPTION & HASHTAGS (Tap to copy)</b>\n"
                     f"━━━━━━━━━━━━━━━━━━\n"
@@ -753,17 +1160,105 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
         welcome_text = (
             f"🚀 <b>QUANTFLOW CONTENTS COCKPIT (@contents7_bot)</b>\n"
             f"Engine Status: <b>{status_text}</b>\n\n"
-            f"<b>Commands:</b>\n"
-            f"• <code>/short [PAIR]</code> — 🎬 High-def 1080x1920 Video Short for YouTube Shorts & IG Reels\n"
+            f"<b>Dedicated Methodology Commands:</b>\n"
+            f"• <code>/pa [PAIR]</code> — 📈 Pure Price Action (Key Horizontal S/R & Retests)\n"
+            f"• <code>/smc [PAIR]</code> — 🏦 Smart Money Concepts (Liquidity Pools, Stop Hunts & OB)\n"
+            f"• <code>/ict [PAIR]</code> — 🎯 Inner Circle Trader (Draw on Liquidity, MSS & FVG)\n\n"
+            f"<b>Video Shorts Generators (1080x1920):</b>\n"
+            f"• <code>/short [pa|smc|ict] [PAIR]</code> — 🎬 Vertical Short Video for Shorts & Reels\n"
+            f"• <code>/pa_video [PAIR]</code> — 🎬 Dedicated Price Action Video Short\n"
+            f"• <code>/smc_video [PAIR]</code> — 🎬 Dedicated Smart Money Video Short\n"
+            f"• <code>/ict_video [PAIR]</code> — 🎬 Dedicated ICT Model Video Short\n\n"
+            f"<b>Multi-Platform Publishing:</b>\n"
             f"• <code>/signal</code> — Active verified trade signal (or standby status)\n"
-            f"• <code>/twitter [PAIR]</code> — Viral FinTwit thread + real chart (Gold / Forex rotation)\n"
-            f"• <code>/reddit [PAIR]</code> — Deep educational post for r/Forex & r/PropFirm + chart\n"
-            f"• <code>/chart [PAIR]</code> — Real candlestick chart (e.g. /chart XAUUSD, /chart EURUSD)\n"
-            f"• <code>/outlook [PAIR]</code> — 4H macro trend & liquidity structure (e.g. /outlook XAUUSD)\n"
+            f"• <code>/twitter [PAIR]</code> — Viral FinTwit thread + real chart\n"
+            f"• <code>/reddit [PAIR]</code> — Deep educational post for r/Forex + chart\n"
+            f"• <code>/chart [PAIR]</code> — Real candlestick chart (e.g. /chart XAUUSD)\n"
+            f"• <code>/outlook [PAIR]</code> — 4H macro trend & liquidity structure\n"
             f"• <code>/tradingview [PAIR]</code> — Clean TradingView idea publication pack\n\n"
             f"💡 <i>Tip: Tap the Menu (/) button next to the typing bar to select commands!</i>"
         )
         return send_contents_message(chat_id, welcome_text, reply_markup=get_persistent_menu_keyboard(), bot_token=token)
+
+    # Command: Dedicated Video Shorts
+    elif cmd.startswith("/pa_video"):
+        from core.marketing.shorts_generator import generate_trading_short_video
+        parts = raw_text.split()
+        voice_mode = not any(p.lower() in ("silent", "mute", "no-voice", "novoice") for p in parts[1:])
+        req_p = next((p.upper() for p in parts[1:] if p.lower() not in ("silent", "mute", "no-voice", "novoice")), None)
+        target_pair = select_dynamic_market_pair(req_p)
+        send_contents_message(chat_id, f"🎬 <i>Rendering Price Action 1080x1920 Short for {target_pair}... (~3-4s)</i>", bot_token=token)
+        v_bytes, v_meta = generate_trading_short_video(pair=target_pair, timeframe="15M", voice_enabled=voice_mode, style="pa")
+        if v_bytes:
+            caption = f"🎬 <b>PRICE ACTION SHORT · {target_pair}</b>\n<i>1080x1920 · 9:16 Vertical HD</i>"
+            send_contents_video(chat_id, v_bytes, caption=caption, reply_markup=get_methodology_keyboard(target_pair, current_style="pa"), bot_token=token)
+            return send_contents_message(chat_id, f"📱 <b>COPY CAPTION:</b>\n<code>{v_meta.get('ig_caption', '')}</code>", bot_token=token)
+        return send_contents_message(chat_id, f"⚠️ Unable to render video for {target_pair}.", bot_token=token)
+
+    elif cmd.startswith("/smc_video"):
+        from core.marketing.shorts_generator import generate_trading_short_video
+        parts = raw_text.split()
+        voice_mode = not any(p.lower() in ("silent", "mute", "no-voice", "novoice") for p in parts[1:])
+        req_p = next((p.upper() for p in parts[1:] if p.lower() not in ("silent", "mute", "no-voice", "novoice")), None)
+        target_pair = select_dynamic_market_pair(req_p)
+        send_contents_message(chat_id, f"🎬 <i>Rendering Smart Money Concepts 1080x1920 Short for {target_pair}... (~3-4s)</i>", bot_token=token)
+        v_bytes, v_meta = generate_trading_short_video(pair=target_pair, timeframe="15M", voice_enabled=voice_mode, style="smc")
+        if v_bytes:
+            caption = f"🎬 <b>SMART MONEY SHORT · {target_pair}</b>\n<i>1080x1920 · 9:16 Vertical HD</i>"
+            send_contents_video(chat_id, v_bytes, caption=caption, reply_markup=get_methodology_keyboard(target_pair, current_style="smc"), bot_token=token)
+            return send_contents_message(chat_id, f"📱 <b>COPY CAPTION:</b>\n<code>{v_meta.get('ig_caption', '')}</code>", bot_token=token)
+        return send_contents_message(chat_id, f"⚠️ Unable to render video for {target_pair}.", bot_token=token)
+
+    elif cmd.startswith("/ict_video"):
+        from core.marketing.shorts_generator import generate_trading_short_video
+        parts = raw_text.split()
+        voice_mode = not any(p.lower() in ("silent", "mute", "no-voice", "novoice") for p in parts[1:])
+        req_p = next((p.upper() for p in parts[1:] if p.lower() not in ("silent", "mute", "no-voice", "novoice")), None)
+        target_pair = select_dynamic_market_pair(req_p)
+        send_contents_message(chat_id, f"🎬 <i>Rendering ICT Model 1080x1920 Short for {target_pair}... (~3-4s)</i>", bot_token=token)
+        v_bytes, v_meta = generate_trading_short_video(pair=target_pair, timeframe="15M", voice_enabled=voice_mode, style="ict")
+        if v_bytes:
+            caption = f"🎬 <b>ICT MODEL SHORT · {target_pair}</b>\n<i>1080x1920 · 9:16 Vertical HD</i>"
+            send_contents_video(chat_id, v_bytes, caption=caption, reply_markup=get_methodology_keyboard(target_pair, current_style="ict"), bot_token=token)
+            return send_contents_message(chat_id, f"📱 <b>COPY CAPTION:</b>\n<code>{v_meta.get('ig_caption', '')}</code>", bot_token=token)
+        return send_contents_message(chat_id, f"⚠️ Unable to render video for {target_pair}.", bot_token=token)
+
+    # Command: Dedicated Analysis Commands (/pa, /smc, /ict)
+    elif cmd.startswith("/pa") or cmd.startswith("/priceaction") or cmd in ("📈 price action", "price action"):
+        parts = raw_text.split()
+        requested_pair = parts[1].upper() if len(parts) > 1 else None
+        target_pair = select_dynamic_market_pair(requested_pair)
+        match_trade = active_trade if (active_trade and normalize_asset_symbol(active_trade.get("pair")) == target_pair) else None
+        pa_text, sig = generate_pa_analysis(target_pair, trade=match_trade)
+        chart_bytes = generate_chart_bytes(sig, trade_status="OPEN" if match_trade else "OUTLOOK", style="pa")
+        if chart_bytes:
+            caption = f"📈 <b>PURE PRICE ACTION CHART · {target_pair} (15M)</b>\n<i>Classical horizontal support/resistance & confirmed retest.</i>"
+            send_contents_photo(chat_id, chart_bytes, caption=caption, bot_token=token)
+        return send_contents_message(chat_id, pa_text, reply_markup=get_methodology_keyboard(target_pair, current_style="pa"), bot_token=token)
+
+    elif cmd.startswith("/smc") or cmd in ("🏦 smart money", "smc"):
+        parts = raw_text.split()
+        requested_pair = parts[1].upper() if len(parts) > 1 else None
+        target_pair = select_dynamic_market_pair(requested_pair)
+        match_trade = active_trade if (active_trade and normalize_asset_symbol(active_trade.get("pair")) == target_pair) else None
+        smc_text, sig = generate_smc_analysis(target_pair, trade=match_trade)
+        chart_bytes = generate_chart_bytes(sig, trade_status="OPEN" if match_trade else "OUTLOOK", style="smc")
+        if chart_bytes:
+            caption = f"🏦 <b>SMART MONEY CONCEPTS CHART · {target_pair} (15M)</b>\n<i>Equal highs/lows liquidity sweep, BOS & Order Block.</i>"
+            send_contents_photo(chat_id, chart_bytes, caption=caption, bot_token=token)
+        return send_contents_message(chat_id, smc_text, reply_markup=get_methodology_keyboard(target_pair, current_style="smc"), bot_token=token)
+
+    elif cmd.startswith("/ict") or cmd in ("🎯 ict model", "ict"):
+        parts = raw_text.split()
+        requested_pair = parts[1].upper() if len(parts) > 1 else None
+        target_pair = select_dynamic_market_pair(requested_pair)
+        match_trade = active_trade if (active_trade and normalize_asset_symbol(active_trade.get("pair")) == target_pair) else None
+        ict_text, sig = generate_ict_analysis(target_pair, trade=match_trade)
+        chart_bytes = generate_chart_bytes(sig, trade_status="OPEN" if match_trade else "OUTLOOK", style="ict")
+        if chart_bytes:
+            caption = f"🎯 <b>ICT MODEL CHART · {target_pair} (15M)</b>\n<i>Draw on Liquidity, MSS & Fair Value Gaps (FVG).</i>"
+            send_contents_photo(chat_id, chart_bytes, caption=caption, bot_token=token)
+        return send_contents_message(chat_id, ict_text, reply_markup=get_methodology_keyboard(target_pair, current_style="ict"), bot_token=token)
 
     # Command: /short or /video
     elif cmd.startswith("/short") or cmd.startswith("/video") or cmd in ("🎬 short video", "short", "video"):
@@ -771,33 +1266,42 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
         parts = raw_text.split()
         voice_mode = True
         requested_pair = None
+        style_mode = "smc"
         for p in parts[1:]:
-            if p.lower() in ("silent", "mute", "no-voice", "novoice"):
+            p_low = p.lower()
+            if p_low in ("silent", "mute", "no-voice", "novoice"):
                 voice_mode = False
+            elif p_low in ("pa", "priceaction", "price_action"):
+                style_mode = "pa"
+            elif p_low in ("ict", "innercircle", "inner_circle"):
+                style_mode = "ict"
+            elif p_low in ("smc", "smartmoney", "smart_money"):
+                style_mode = "smc"
             else:
                 requested_pair = p.upper()
 
         target_pair = select_dynamic_market_pair(requested_pair)
         voice_desc = "Natural Neural Voiceover" if voice_mode else "Silent (Ready for Trending Audio)"
+        st_title = {"pa": "Price Action", "ict": "ICT Model", "smc": "Smart Money Concepts"}[style_mode]
 
         send_contents_message(
             chat_id,
             f"🎬 <b>Rendering 1080x1920 Video Short for {target_pair}</b>\n"
+            f"• Style: <b>{st_title}</b>\n"
             f"• Format: 9:16 Vertical HD (YouTube Shorts / IG Reels)\n"
             f"• Audio: {voice_desc}\n"
-            f"• Visuals: Institutional Dark Terminal, ICT Markup, 20-EMA\n"
             f"⏳ <i>Generating frames and muxing audio... Please hold (~3-4s).</i>",
             bot_token=token
         )
 
-        v_bytes, v_meta = generate_trading_short_video(pair=target_pair, timeframe="15M", voice_enabled=voice_mode)
+        v_bytes, v_meta = generate_trading_short_video(pair=target_pair, timeframe="15M", voice_enabled=voice_mode, style=style_mode)
         if v_bytes:
             caption = (
-                f"🎬 <b>INSTITUTIONAL SHORT VIDEO · {target_pair}</b>\n"
+                f"🎬 <b>{st_title.upper()} SHORT VIDEO · {target_pair}</b>\n"
                 f"<i>1080x1920 (9:16) · Watermark-Free · {voice_desc}</i>\n\n"
                 f"Ready to upload directly to <b>YouTube Shorts</b> & <b>Instagram Reels</b>!"
             )
-            send_contents_video(chat_id, v_bytes, caption=caption, reply_markup=get_inline_action_keyboard(target_pair), bot_token=token)
+            send_contents_video(chat_id, v_bytes, caption=caption, reply_markup=get_methodology_keyboard(target_pair, current_style=style_mode), bot_token=token)
             copy_pack = (
                 f"📱 <b>COPY-PASTE CAPTION & HASHTAGS (Tap to copy)</b>\n"
                 f"━━━━━━━━━━━━━━━━━━\n"

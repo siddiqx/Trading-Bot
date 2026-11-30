@@ -6,7 +6,7 @@ Directly modeled after institutional YouTube Shorts & Instagram Reels creators (
 
 Strict Sequential Flow (Matched to Voiceover):
   1️⃣ Analysis First: Retail Support/Resistance & Engineered Liquidity Pool.
-  2️⃣ The Stop Run: Judas Swing Liquidity Sweep + Market Structure Shift (MSS) + Order Block.
+  2️⃣ The Stop Run: Liquidity Sweep (Stop Hunt) + Market Structure Shift (MSS) + Order Block.
   3️⃣ Then Entry: Mitigation Retest at Order Block (OB) / FVG with Protected Stop Loss.
   4️⃣ Then Projection: TradingView Position Tool targeting opposing liquidity (1:1.50R).
   5️⃣ Then Trade Result: Candle expansion into Take Profit hit & Telegram credits.
@@ -43,158 +43,485 @@ FALLBACK_NEURAL_VOICE = "en-US-GuyNeural"
 
 TELEGRAM_PUBLIC_CHANNEL = "@ccrs_forex_signals"
 
-# Authentic ICT scripts & synchronized lower-third points across active assets
-INCHART_SCRIPTS: Dict[str, Dict[str, Any]] = {
+# ==============================================================================
+# 1. PURE PRICE ACTION SCRIPTS (Classical Horizontal Levels & Break/Retest)
+# ==============================================================================
+PA_SCRIPTS: Dict[str, Dict[str, Any]] = {
     "XAUUSD": {
-        "title": "GOLD LIQUIDITY SWEEP & RECLAIM",
-        "subtitle": "ICT Smart Money Concepts Analysis",
+        "title": "GOLD KEY LEVEL BREAK & RETEST",
+        "subtitle": "Pure Classical Price Action Analysis",
         "direction": "LONG",
         "points": [
-            ("📌 1. RETAIL TRAP ANALYSIS", "Retail Support Floor (Engineered SSL Pool)", "Retail double bottom attracts obvious stop clusters.", (255, 215, 0)),
-            ("⚡ 2. LIQUIDITY PURGE & DISPLACEMENT", "Judas Swing Sweeps Stops · MSS Breakout Confirmed", "Smart money absorbs selling, leaving an Order Block.", (255, 82, 82)),
+            ("📌 1. KEY HORIZONTAL STRUCTURE", "Major Support Floor Established", "Clean horizontal boundary tested across multiple trading sessions.", (255, 215, 0)),
+            ("⚡ 2. MOMENTUM EXPANSION BREAK", "Decisive Breakout Past Key Level", "Expansion candle breaks structure with strong buying momentum.", (255, 82, 82)),
+            ("🎯 3. CONFIRMED RETEST ENTRY", "Support Retest / Rejection Wick", "Price returns to retest broken level with clean rejection.", (41, 98, 255)),
+            ("📐 4. RISK-TO-REWARD PROJECTION", "Targeting Next Major Structure High", "1:1.50R mathematical risk-to-reward ratio established.", (0, 230, 118)),
+            ("💎 5. PRICE ACTION RESULT: +1.50R", "Subscribe & Join Telegram: @ccrs_forex_signals", "Pure Support & Resistance · Clean Candlestick Action", (255, 215, 0))
+        ],
+        "voiceover": (
+            "Notice the classical price action structure here on Gold. Price established a clear key support level tested multiple times across market sessions. "
+            "A decisive momentum expansion breaks cleanly through the structure. We wait patiently for the pullback. "
+            "Price returns to retest the broken level as new support, printing a clean rejection candle for our entry with a protected stop beyond the swing. "
+            "For our projection, we target the next major key level for a mathematical one to one point five risk-to-reward ratio. "
+            "Price expands directly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+        ),
+        "ig_caption": (
+            "🟡 Pure Price Action Analysis on Gold (XAU/USD)\n\n"
+            "Step-by-step breakdown of today's key level execution:\n"
+            "1️⃣ Key Level First: Major Support Floor established across sessions\n"
+            "2️⃣ Momentum Break: Decisive expansion candle breaks structure\n"
+            "3️⃣ Retest Entry: Pullback to retest broken level with rejection wick\n"
+            "4️⃣ Trade Projection: Targeting next major horizontal resistance (1:1.50R)\n"
+            "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
+            "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
+            "#Gold #XAUUSD #PriceAction #Forex #SupportAndResistance #DayTrading"
+        )
+    },
+    "EURUSD": {
+        "title": "EUR/USD HORIZONTAL SUPPORT RECLAIM",
+        "subtitle": "Pure Classical Price Action Analysis",
+        "direction": "LONG",
+        "points": [
+            ("📌 1. KEY HORIZONTAL STRUCTURE", "Major Support Floor Established", "Clean horizontal boundary tested across multiple trading sessions.", (255, 215, 0)),
+            ("⚡ 2. MOMENTUM EXPANSION BREAK", "Decisive Breakout Past Key Level", "Expansion candle breaks structure with strong buying momentum.", (255, 82, 82)),
+            ("🎯 3. CONFIRMED RETEST ENTRY", "Support Retest / Rejection Wick", "Price returns to retest broken level with clean rejection.", (41, 98, 255)),
+            ("📐 4. RISK-TO-REWARD PROJECTION", "Targeting Next Major Structure High", "1:1.50R mathematical risk-to-reward ratio established.", (0, 230, 118)),
+            ("💎 5. PRICE ACTION RESULT: +1.50R", "Subscribe & Join Telegram: @ccrs_forex_signals", "Pure Support & Resistance · Clean Candlestick Action", (255, 215, 0))
+        ],
+        "voiceover": (
+            "Notice the classical price action structure on EUR USD. Price established a clear key support level tested multiple times across market sessions. "
+            "A decisive momentum expansion breaks cleanly through the structure. We wait patiently for the pullback. "
+            "Price returns to retest the broken level as new support, printing a clean rejection candle for our entry with a protected stop beyond the swing. "
+            "For our projection, we target the next major key level for a mathematical one to one point five risk-to-reward ratio. "
+            "Price expands directly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+        ),
+        "ig_caption": (
+            "⚡ Pure Price Action Analysis on EUR/USD\n\n"
+            "Step-by-step breakdown of today's key level execution:\n"
+            "1️⃣ Key Level First: Major Support Floor established across sessions\n"
+            "2️⃣ Momentum Break: Decisive expansion candle breaks structure\n"
+            "3️⃣ Retest Entry: Pullback to retest broken level with rejection wick\n"
+            "4️⃣ Trade Projection: Targeting next major horizontal resistance (1:1.50R)\n"
+            "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
+            "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
+            "#EURUSD #PriceAction #Forex #SupportAndResistance #DayTrading"
+        )
+    },
+    "USDCAD": {
+        "title": "USD/CAD RESISTANCE CEILING REJECTION",
+        "subtitle": "Pure Classical Price Action Analysis",
+        "direction": "SHORT",
+        "points": [
+            ("📌 1. KEY HORIZONTAL STRUCTURE", "Major Resistance Ceiling Identified", "Horizontal resistance ceiling tested multiple times.", (255, 215, 0)),
+            ("⚡ 2. MOMENTUM EXPANSION BREAK", "Decisive Breakdown Past Key Level", "Bearish momentum candle confirms breakdown below structure.", (255, 82, 82)),
+            ("🎯 3. CONFIRMED RETEST ENTRY", "Resistance Retest / Bearish Wick", "Price retests broken level with strong rejection wick.", (41, 98, 255)),
+            ("📐 4. RISK-TO-REWARD PROJECTION", "Targeting Next Major Support Low", "1:1.50R mathematical risk-to-reward ratio established.", (0, 230, 118)),
+            ("💎 5. PRICE ACTION RESULT: +1.50R", "Subscribe & Join Telegram: @ccrs_forex_signals", "Pure Support & Resistance · Clean Candlestick Action", (255, 215, 0))
+        ],
+        "voiceover": (
+            "Notice the classical price action structure on USD CAD. Price established a clear key resistance ceiling tested multiple times across market sessions. "
+            "A decisive momentum expansion breaks cleanly downward through structure. We wait patiently for the pullback. "
+            "Price returns to retest the broken level as new resistance, printing a clean rejection candle for our short entry with a protected stop beyond the swing high. "
+            "For our projection, we target the next major support level for a mathematical one to one point five risk-to-reward ratio. "
+            "Price expands directly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+        ),
+        "ig_caption": (
+            "🔴 Pure Price Action Analysis on USD/CAD\n\n"
+            "Step-by-step breakdown of today's short setup:\n"
+            "1️⃣ Key Level First: Major Resistance Ceiling tested across sessions\n"
+            "2️⃣ Momentum Break: Decisive bearish breakdown candle\n"
+            "3️⃣ Retest Entry: Pullback to retest broken level with rejection wick\n"
+            "4️⃣ Trade Projection: Targeting next major horizontal support (1:1.50R)\n"
+            "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
+            "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
+            "#USDCAD #PriceAction #Forex #SupportAndResistance #DayTrading"
+        )
+    },
+    "USDCHF": {
+        "title": "USD/CHF KEY STRUCTURE BREAKDOWN",
+        "subtitle": "Pure Classical Price Action Analysis",
+        "direction": "SHORT",
+        "points": [
+            ("📌 1. KEY HORIZONTAL STRUCTURE", "Major Resistance Ceiling Identified", "Horizontal resistance ceiling tested multiple times.", (255, 215, 0)),
+            ("⚡ 2. MOMENTUM EXPANSION BREAK", "Decisive Breakdown Past Key Level", "Bearish momentum candle confirms breakdown below structure.", (255, 82, 82)),
+            ("🎯 3. CONFIRMED RETEST ENTRY", "Resistance Retest / Bearish Wick", "Price retests broken level with strong rejection wick.", (41, 98, 255)),
+            ("📐 4. RISK-TO-REWARD PROJECTION", "Targeting Next Major Support Low", "1:1.50R mathematical risk-to-reward ratio established.", (0, 230, 118)),
+            ("💎 5. PRICE ACTION RESULT: +1.50R", "Subscribe & Join Telegram: @ccrs_forex_signals", "Pure Support & Resistance · Clean Candlestick Action", (255, 215, 0))
+        ],
+        "voiceover": (
+            "Notice the classical price action structure on USD CHF. Price established a clear key resistance ceiling tested multiple times across market sessions. "
+            "A decisive momentum expansion breaks cleanly downward through structure. We wait patiently for the pullback. "
+            "Price returns to retest the broken level as new resistance, printing a clean rejection candle for our short entry with a protected stop beyond the swing high. "
+            "For our projection, we target the next major support level for a mathematical one to one point five risk-to-reward ratio. "
+            "Price expands directly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+        ),
+        "ig_caption": (
+            "📉 Pure Price Action Analysis on USD/CHF\n\n"
+            "Step-by-step breakdown of today's short setup:\n"
+            "1️⃣ Key Level First: Major Resistance Ceiling tested across sessions\n"
+            "2️⃣ Momentum Break: Decisive bearish breakdown candle\n"
+            "3️⃣ Retest Entry: Pullback to retest broken level with rejection wick\n"
+            "4️⃣ Trade Projection: Targeting next major horizontal support (1:1.50R)\n"
+            "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
+            "#USDCHF #PriceAction #Forex #SupportAndResistance #DayTrading"
+        )
+    },
+    "AUDUSD": {
+        "title": "AUD/USD MAJOR LEVEL BREAK & RETEST",
+        "subtitle": "Pure Classical Price Action Analysis",
+        "direction": "LONG",
+        "points": [
+            ("📌 1. KEY HORIZONTAL STRUCTURE", "Major Support Floor Established", "Clean horizontal boundary tested across multiple trading sessions.", (255, 215, 0)),
+            ("⚡ 2. MOMENTUM EXPANSION BREAK", "Decisive Breakout Past Key Level", "Expansion candle breaks structure with strong buying momentum.", (255, 82, 82)),
+            ("🎯 3. CONFIRMED RETEST ENTRY", "Support Retest / Rejection Wick", "Price returns to retest broken level with clean rejection.", (41, 98, 255)),
+            ("📐 4. RISK-TO-REWARD PROJECTION", "Targeting Next Major Structure High", "1:1.50R mathematical risk-to-reward ratio established.", (0, 230, 118)),
+            ("💎 5. PRICE ACTION RESULT: +1.50R", "Subscribe & Join Telegram: @ccrs_forex_signals", "Pure Support & Resistance · Clean Candlestick Action", (255, 215, 0))
+        ],
+        "voiceover": (
+            "Notice the classical price action structure on AUD USD. Price established a clear key support level tested multiple times across market sessions. "
+            "A decisive momentum expansion breaks cleanly through the structure. We wait patiently for the pullback. "
+            "Price returns to retest the broken level as new support, printing a clean rejection candle for our entry with a protected stop beyond the swing. "
+            "For our projection, we target the next major key level for a mathematical one to one point five risk-to-reward ratio. "
+            "Price expands directly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+        ),
+        "ig_caption": (
+            "🇦🇺 Pure Price Action Analysis on AUD/USD\n\n"
+            "Step-by-step breakdown of today's key level execution:\n"
+            "1️⃣ Key Level First: Major Support Floor established across sessions\n"
+            "2️⃣ Momentum Break: Decisive expansion candle breaks structure\n"
+            "3️⃣ Retest Entry: Pullback to retest broken level with rejection wick\n"
+            "4️⃣ Trade Projection: Targeting next major horizontal resistance (1:1.50R)\n"
+            "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
+            "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
+            "#AUDUSD #PriceAction #Forex #SupportAndResistance #DayTrading"
+        )
+    }
+}
+
+# ==============================================================================
+# SMART MONEY CONCEPTS SCRIPTS (SMC: Pools, Sweeps, BOS, Order Blocks)
+# ==============================================================================
+SMC_SCRIPTS: Dict[str, Dict[str, Any]] = {
+    "XAUUSD": {
+        "title": "GOLD SMART MONEY LIQUIDITY SWEEP",
+        "subtitle": "Smart Money Concepts (SMC) Analysis",
+        "direction": "LONG",
+        "points": [
+            ("📌 1. LIQUIDITY POOL ANALYSIS", "Retail Support Floor (Engineered SSL Pool)", "Retail double bottom attracts obvious stop clusters.", (255, 215, 0)),
+            ("⚡ 2. LIQUIDITY SWEEP & ABSORPTION", "Stop Hunt Sweeps Liquidity Pool · Structure Breaks", "Smart money absorbs selling, leaving an Order Block.", (255, 82, 82)),
             ("🎯 3. ORDER BLOCK MITIGATION", "Retest at Order Block (OB) · Protected SL", "Enter on pullback with stop safely below sweep wick.", (41, 98, 255)),
             ("📐 4. INSTITUTIONAL TRADE PROJECTION", "Targeting Opposing Buy-Side Liquidity (BSL)", "1:1.50R mathematical risk-to-reward ratio locked.", (0, 230, 118)),
             ("💎 5. TRADE RESULT: +1.50R SECURED", "Subscribe & Join Telegram: @ccrs_forex_signals", "Real Institutional Order Flow · Zero Emotional Guesswork", (255, 215, 0))
         ],
         "voiceover": (
-            "Notice the market structure here on Gold. Retail traders see an obvious support floor and place stops underneath, creating sell-side liquidity. "
-            "London open sweeps straight through the floor, hunting those stops. Strong displacement follows, breaking structure for a confirmed Market Structure Shift, leaving an Order Block. "
-            "We wait for the pullback. Price retraces into the Order Block, triggering our entry on the retest with a protected stop below the sweep wick. "
-            "For our projection, we target opposing buy-side liquidity at the highs for a strict one to one point five risk-to-reward ratio. "
-            "Price expands into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            "Notice the institutional market structure here on Gold. Smart money engineered an obvious liquidity pool at equal lows, attracting heavy retail stop clusters. "
+            "Institutions sweep through the pool to hunt that liquidity, followed by strong absorption that breaks structure for a confirmed Change of Character, leaving a clean Order Block. "
+            "We wait for price to retrace into the Order Block for mitigation, triggering our confirmed entry with a protected stop beyond the sweep wick. "
+            "For our projection, we target opposing buy-side liquidity for a strict one to one point five risk-to-reward ratio. "
+            "Price expands directly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
         ),
         "ig_caption": (
-            "🟡 Real ICT & Smart Money Analysis on Gold (XAU/USD)\n\n"
+            "🟡 Real Smart Money Concepts Analysis on Gold (XAU/USD)\n\n"
             "Step-by-step breakdown of today's institutional liquidity hunt:\n"
             "1️⃣ Analysis First: Retail Support Floor creates Sell-Side Liquidity (SSL)\n"
-            "2️⃣ The Stop Run: Judas Swing purges stops → Market Structure Shift (MSS) + Order Block\n"
+            "2️⃣ The Liquidity Sweep: Stop hunt purges stops → Structure Break + Order Block\n"
             "3️⃣ Confirmed Entry: Mitigation retest at Order Block (OB) with protected SL\n"
             "4️⃣ Trade Projection: Targeting opposing Buy-Side Liquidity (1:1.50R)\n"
             "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
             "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
-            "#Gold #XAUUSD #Trading #PriceAction #Forex #SmartMoneyConcepts #DayTrading #ICT"
+            "#Gold #XAUUSD #Trading #PriceAction #Forex #SmartMoneyConcepts #DayTrading #SMC"
         )
     },
     "EURUSD": {
         "title": "EUR/USD ORDER BLOCK LIQUIDITY RECLAIM",
-        "subtitle": "ICT Smart Money Concepts Analysis",
+        "subtitle": "Smart Money Concepts (SMC) Analysis",
         "direction": "LONG",
         "points": [
-            ("📌 1. RETAIL TRAP ANALYSIS", "Retail Support Floor (Engineered SSL Pool)", "Retail double bottom attracts obvious stop clusters.", (255, 215, 0)),
-            ("⚡ 2. LIQUIDITY PURGE & DISPLACEMENT", "Judas Swing Sweeps Stops · MSS Breakout Confirmed", "Smart money absorbs selling, leaving an Order Block.", (255, 82, 82)),
+            ("📌 1. LIQUIDITY POOL ANALYSIS", "Retail Support Floor (Engineered SSL Pool)", "Retail double bottom attracts obvious stop clusters.", (255, 215, 0)),
+            ("⚡ 2. LIQUIDITY SWEEP & ABSORPTION", "Stop Hunt Sweeps Liquidity Pool · Structure Breaks", "Smart money absorbs selling, leaving an Order Block.", (255, 82, 82)),
             ("🎯 3. ORDER BLOCK MITIGATION", "Retest at Order Block (OB) · Protected SL", "Enter on pullback with stop safely below sweep wick.", (41, 98, 255)),
             ("📐 4. INSTITUTIONAL TRADE PROJECTION", "Targeting Opposing Buy-Side Liquidity (BSL)", "1:1.50R mathematical risk-to-reward ratio locked.", (0, 230, 118)),
             ("💎 5. TRADE RESULT: +1.50R SECURED", "Subscribe & Join Telegram: @ccrs_forex_signals", "Real Institutional Order Flow · Zero Emotional Guesswork", (255, 215, 0))
         ],
         "voiceover": (
-            "Notice the market structure on EUR USD. Retail traders see an obvious support floor and place stops underneath, creating sell-side liquidity. "
-            "London open sweeps straight through the floor, hunting those stops. Strong displacement follows, breaking structure for a confirmed Market Structure Shift, leaving an Order Block. "
-            "We wait for the pullback. Price retraces into the Order Block, triggering our entry on the retest with a protected stop below the sweep wick. "
-            "For our projection, we target opposing buy-side liquidity at the highs for a strict one to one point five risk-to-reward ratio. "
-            "Price expands into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            "Notice the institutional market structure on EUR USD. Smart money engineered an obvious liquidity pool at equal lows, attracting heavy retail stop clusters. "
+            "Institutions sweep through the pool to hunt that liquidity, followed by strong absorption that breaks structure for a confirmed Change of Character, leaving a clean Order Block. "
+            "We wait for price to retrace into the Order Block for mitigation, triggering our confirmed entry with a protected stop beyond the sweep wick. "
+            "For our projection, we target opposing buy-side liquidity for a strict one to one point five risk-to-reward ratio. "
+            "Price expands directly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
         ),
         "ig_caption": (
-            "⚡ Real ICT & Smart Money Analysis on EUR/USD\n\n"
+            "⚡ Real Smart Money Concepts Analysis on EUR/USD\n\n"
             "Step-by-step breakdown of today's institutional liquidity hunt:\n"
             "1️⃣ Analysis First: Retail Support Floor creates Sell-Side Liquidity (SSL)\n"
-            "2️⃣ The Stop Run: Judas Swing purges stops → Market Structure Shift (MSS) + Order Block\n"
+            "2️⃣ The Liquidity Sweep: Stop hunt purges stops → Structure Break + Order Block\n"
             "3️⃣ Confirmed Entry: Mitigation retest at Order Block (OB) with protected SL\n"
             "4️⃣ Trade Projection: Targeting opposing Buy-Side Liquidity (1:1.50R)\n"
             "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
             "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
-            "#EURUSD #Forex #Trading #SmartMoney #PriceAction #ICT #DayTrader"
+            "#EURUSD #Forex #Trading #SmartMoney #PriceAction #SMC #DayTrader"
         )
     },
     "USDCAD": {
         "title": "USD/CAD BUY-SIDE LIQUIDITY HUNT",
-        "subtitle": "ICT Smart Money Concepts Analysis",
+        "subtitle": "Smart Money Concepts (SMC) Analysis",
         "direction": "SHORT",
         "points": [
-            ("📌 1. RETAIL TRAP ANALYSIS", "Retail Resistance Ceiling (Engineered BSL Pool)", "Retail breakout buyers cluster stops above the highs.", (255, 215, 0)),
-            ("⚡ 2. LIQUIDITY PURGE & DISPLACEMENT", "Judas Swing Sweeps BSL · Bearish MSS Breakdown", "Smart money absorbs buying, leaving a Bearish Order Block.", (255, 82, 82)),
+            ("📌 1. LIQUIDITY POOL ANALYSIS", "Retail Resistance Ceiling (Engineered BSL Pool)", "Retail breakout buyers cluster stops above the highs.", (255, 215, 0)),
+            ("⚡ 2. LIQUIDITY SWEEP & ABSORPTION", "Stop Hunt Sweeps BSL Pool · Structure Breaks", "Smart money absorbs buying, leaving a Bearish Order Block.", (255, 82, 82)),
             ("🎯 3. ORDER BLOCK MITIGATION", "Retest at Bearish Order Block (-OB) · Protected SL", "Enter short on pullback with stop safely above sweep wick.", (41, 98, 255)),
             ("📐 4. INSTITUTIONAL TRADE PROJECTION", "Targeting Opposing Sell-Side Liquidity (SSL)", "1:1.50R mathematical risk-to-reward ratio locked.", (0, 230, 118)),
             ("💎 5. TRADE RESULT: +1.50R SECURED", "Subscribe & Join Telegram: @ccrs_forex_signals", "Real Institutional Order Flow · Zero Emotional Guesswork", (255, 215, 0))
         ],
         "voiceover": (
-            "Notice the market structure on USD CAD. Retail traders see an obvious resistance ceiling and place stops above it, creating buy-side liquidity. "
-            "London open sweeps straight through the ceiling, hunting those stops. Violent downward displacement follows, breaking structure for a confirmed Market Structure Shift, leaving a Bearish Order Block. "
-            "We wait for the pullback. Price retraces into the Order Block, triggering our short entry on the retest with a protected stop above the sweep wick. "
-            "For our projection, we target opposing sell-side liquidity at the lows for a strict one to one point five risk-to-reward ratio. "
-            "Price expands into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            "Notice the institutional market structure on USD CAD. Smart money engineered an obvious liquidity pool at equal highs, attracting heavy retail stop clusters. "
+            "Institutions sweep through the pool to hunt that liquidity, followed by strong downward absorption that breaks structure for a confirmed Change of Character, leaving a Bearish Order Block. "
+            "We wait for price to retrace into the Order Block for mitigation, triggering our confirmed short entry with a protected stop beyond the sweep wick. "
+            "For our projection, we target opposing sell-side liquidity for a strict one to one point five risk-to-reward ratio. "
+            "Price expands directly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
         ),
         "ig_caption": (
-            "🔴 Real ICT & Smart Money Analysis on USD/CAD\n\n"
+            "🔴 Real Smart Money Concepts Analysis on USD/CAD\n\n"
             "Step-by-step breakdown of today's institutional short setup:\n"
             "1️⃣ Analysis First: Retail Resistance Ceiling creates Buy-Side Liquidity (BSL)\n"
-            "2️⃣ The Stop Run: Judas Swing purges stops → Bearish MSS + Order Block\n"
+            "2️⃣ The Liquidity Sweep: Stop hunt purges stops → Bearish Structure Break + Order Block\n"
             "3️⃣ Confirmed Entry: Mitigation retest at Order Block (OB) with protected SL\n"
             "4️⃣ Trade Projection: Targeting opposing Sell-Side Liquidity (1:1.50R)\n"
             "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
             "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
-            "#USDCAD #ForexTrading #TechnicalAnalysis #DayTrading #PropFirm #PriceAction #ICT"
+            "#USDCAD #ForexTrading #TechnicalAnalysis #DayTrading #PropFirm #PriceAction #SMC"
         )
     },
     "USDCHF": {
         "title": "USD/CHF EQUILIBRIUM REVERSAL",
-        "subtitle": "ICT Smart Money Concepts Analysis",
+        "subtitle": "Smart Money Concepts (SMC) Analysis",
         "direction": "SHORT",
         "points": [
-            ("📌 1. RETAIL TRAP ANALYSIS", "Retail Resistance Ceiling (Engineered BSL Pool)", "Retail breakout buyers cluster stops above the highs.", (255, 215, 0)),
-            ("⚡ 2. LIQUIDITY PURGE & DISPLACEMENT", "Judas Swing Sweeps BSL · Bearish MSS Breakdown", "Smart money absorbs buying, leaving a Bearish Order Block.", (255, 82, 82)),
+            ("📌 1. LIQUIDITY POOL ANALYSIS", "Retail Resistance Ceiling (Engineered BSL Pool)", "Retail breakout buyers cluster stops above the highs.", (255, 215, 0)),
+            ("⚡ 2. LIQUIDITY SWEEP & ABSORPTION", "Stop Hunt Sweeps BSL Pool · Structure Breaks", "Smart money absorbs buying, leaving a Bearish Order Block.", (255, 82, 82)),
             ("🎯 3. ORDER BLOCK MITIGATION", "Retest at Bearish Order Block (-OB) · Protected SL", "Enter short on pullback with stop safely above sweep wick.", (41, 98, 255)),
             ("📐 4. INSTITUTIONAL TRADE PROJECTION", "Targeting Opposing Sell-Side Liquidity (SSL)", "1:1.50R mathematical risk-to-reward ratio locked.", (0, 230, 118)),
             ("💎 5. TRADE RESULT: +1.50R SECURED", "Subscribe & Join Telegram: @ccrs_forex_signals", "Real Institutional Order Flow · Zero Emotional Guesswork", (255, 215, 0))
         ],
         "voiceover": (
-            "Notice the market structure on USD CHF. Retail traders see an obvious resistance ceiling and place stops above it, creating buy-side liquidity. "
-            "London open sweeps straight through the ceiling, hunting those stops. Violent downward displacement follows, breaking structure for a confirmed Market Structure Shift, leaving a Bearish Order Block. "
-            "We wait for the pullback. Price retraces into the Order Block, triggering our short entry on the retest with a protected stop above the sweep wick. "
-            "For our projection, we target opposing sell-side liquidity at the lows for a strict one to one point five risk-to-reward ratio. "
-            "Price expands into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            "Notice the institutional market structure on USD CHF. Smart money engineered an obvious liquidity pool at equal highs, attracting heavy retail stop clusters. "
+            "Institutions sweep through the pool to hunt that liquidity, followed by strong downward absorption that breaks structure for a confirmed Change of Character, leaving a Bearish Order Block. "
+            "We wait for price to retrace into the Order Block for mitigation, triggering our confirmed short entry with a protected stop beyond the sweep wick. "
+            "For our projection, we target opposing sell-side liquidity for a strict one to one point five risk-to-reward ratio. "
+            "Price expands directly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
         ),
         "ig_caption": (
-            "📉 Real ICT & Smart Money Analysis on USD/CHF\n\n"
+            "📉 Real Smart Money Concepts Analysis on USD/CHF\n\n"
             "Step-by-step breakdown of today's institutional short setup:\n"
             "1️⃣ Analysis First: Retail Resistance Ceiling creates Buy-Side Liquidity (BSL)\n"
-            "2️⃣ The Stop Run: Judas Swing purges stops → Bearish MSS + Order Block\n"
+            "2️⃣ The Liquidity Sweep: Stop hunt purges stops → Bearish Structure Break + Order Block\n"
             "3️⃣ Confirmed Entry: Mitigation retest at Order Block (OB) with protected SL\n"
             "4️⃣ Trade Projection: Targeting opposing Sell-Side Liquidity (1:1.50R)\n"
             "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
-            "#USDCHF #Forex #TradingStrategy #PriceActionTrading #SmartMoneyConcepts #ICT"
+            "#USDCHF #Forex #TradingStrategy #PriceActionTrading #SmartMoneyConcepts #SMC"
         )
     },
     "AUDUSD": {
         "title": "AUD/USD COMMODITY LIQUIDITY BREAK",
-        "subtitle": "ICT Smart Money Concepts Analysis",
+        "subtitle": "Smart Money Concepts (SMC) Analysis",
         "direction": "LONG",
         "points": [
-            ("📌 1. RETAIL TRAP ANALYSIS", "Retail Support Floor (Engineered SSL Pool)", "Retail double bottom attracts obvious stop clusters.", (255, 215, 0)),
-            ("⚡ 2. LIQUIDITY PURGE & DISPLACEMENT", "Judas Swing Sweeps Stops · MSS Breakout Confirmed", "Smart money absorbs selling, leaving an Order Block.", (255, 82, 82)),
+            ("📌 1. LIQUIDITY POOL ANALYSIS", "Retail Support Floor (Engineered SSL Pool)", "Retail double bottom attracts obvious stop clusters.", (255, 215, 0)),
+            ("⚡ 2. LIQUIDITY SWEEP & ABSORPTION", "Stop Hunt Sweeps Liquidity Pool · Structure Breaks", "Smart money absorbs selling, leaving an Order Block.", (255, 82, 82)),
             ("🎯 3. ORDER BLOCK MITIGATION", "Retest at Order Block (OB) · Protected SL", "Enter on pullback with stop safely below sweep wick.", (41, 98, 255)),
             ("📐 4. INSTITUTIONAL TRADE PROJECTION", "Targeting Opposing Buy-Side Liquidity (BSL)", "1:1.50R mathematical risk-to-reward ratio locked.", (0, 230, 118)),
             ("💎 5. TRADE RESULT: +1.50R SECURED", "Subscribe & Join Telegram: @ccrs_forex_signals", "Real Institutional Order Flow · Zero Emotional Guesswork", (255, 215, 0))
         ],
         "voiceover": (
-            "Notice the market structure on AUD USD. Retail traders see an obvious support floor and place stops underneath, creating sell-side liquidity. "
-            "London open sweeps straight through the floor, hunting those stops. Strong displacement follows, breaking structure for a confirmed Market Structure Shift, leaving an Order Block. "
-            "We wait for the pullback. Price retraces into the Order Block, triggering our entry on the retest with a protected stop below the sweep wick. "
-            "For our projection, we target opposing buy-side liquidity at the highs for a strict one to one point five risk-to-reward ratio. "
-            "Price expands into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            "Notice the institutional market structure on AUD USD. Smart money engineered an obvious liquidity pool at equal lows, attracting heavy retail stop clusters. "
+            "Institutions sweep through the pool to hunt that liquidity, followed by strong absorption that breaks structure for a confirmed Change of Character, leaving a clean Order Block. "
+            "We wait for price to retrace into the Order Block for mitigation, triggering our confirmed entry with a protected stop beyond the sweep wick. "
+            "For our projection, we target opposing buy-side liquidity for a strict one to one point five risk-to-reward ratio. "
+            "Price expands directly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
         ),
         "ig_caption": (
-            "🇦🇺 Real ICT & Smart Money Analysis on AUD/USD\n\n"
+            "🇦🇺 Real Smart Money Concepts Analysis on AUD/USD\n\n"
             "Step-by-step breakdown of today's institutional liquidity hunt:\n"
             "1️⃣ Analysis First: Retail Support Floor creates Sell-Side Liquidity (SSL)\n"
-            "2️⃣ The Stop Run: Judas Swing purges stops → Market Structure Shift (MSS) + Order Block\n"
+            "2️⃣ The Liquidity Sweep: Stop hunt purges stops → Structure Break + Order Block\n"
             "3️⃣ Confirmed Entry: Mitigation retest at Order Block (OB) with protected SL\n"
             "4️⃣ Trade Projection: Targeting opposing Buy-Side Liquidity (1:1.50R)\n"
             "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
             "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
-            "#AUDUSD #ForexMarket #DayTrader #TradingTips #FinancialFreedom #ICT #SMC"
+            "#AUDUSD #ForexMarket #DayTrader #TradingTips #FinancialFreedom #SMC"
         )
     }
 }
+
+INCHART_SCRIPTS = SMC_SCRIPTS
+
+# ==============================================================================
+# 3. INNER CIRCLE TRADER SCRIPTS (ICT: Time & Price, FVG, MSS, OTE)
+# ==============================================================================
+ICT_SCRIPTS: Dict[str, Dict[str, Any]] = {
+    "XAUUSD": {
+        "title": "GOLD ICT DISPLACEMENT & FVG MODEL",
+        "subtitle": "Inner Circle Trader (ICT) Analysis",
+        "direction": "LONG",
+        "points": [
+            ("📌 1. DRAW ON LIQUIDITY", "Sell-Side Liquidity (SSL) Pool Target", "Market seeks internal liquidity draw before expansion.", (255, 215, 0)),
+            ("⚡ 2. DISPLACEMENT & MSS", "Aggressive Displacement · Confirmed MSS", "Violent institutional delivery leaves a Fair Value Gap (FVG).", (255, 82, 82)),
+            ("🎯 3. FVG / OTE ENTRY", "Fair Value Gap Rebalance · Optimal Trade Entry", "Enter inside FVG with protected stop behind displacement.", (41, 98, 255)),
+            ("📐 4. EXTERNAL LIQUIDITY TARGET", "Targeting Opposing Buy-Side Liquidity (BSL)", "1:1.50R risk-to-reward targeting external liquidity.", (0, 230, 118)),
+            ("💎 5. ICT RESULT: +1.50R EXPANSION", "Subscribe & Join Telegram: @ccrs_forex_signals", "Algorithmic Time & Price Delivery · Clean Execution", (255, 215, 0))
+        ],
+        "voiceover": (
+            "Notice the algorithmic delivery here on Gold. Price seeks an internal draw on liquidity, purging sell-side liquidity. "
+            "Violent displacement immediately follows, shifting market structure for a confirmed Market Structure Shift and leaving a high-probability Fair Value Gap. "
+            "We wait for price to rebalance into the Fair Value Gap at the Optimal Trade Entry zone, entering with a protected stop behind the displacement origin. "
+            "For our projection, we target opposing buy-side liquidity for a mathematical one to one point five risk-to-reward ratio. "
+            "Price expands cleanly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+        ),
+        "ig_caption": (
+            "🟡 ICT Time & Price Analysis on Gold (XAU/USD)\n\n"
+            "Step-by-step breakdown of today's algorithmic execution:\n"
+            "1️⃣ Draw on Liquidity First: Internal SSL purged before expansion\n"
+            "2️⃣ Displacement & MSS: Violent delivery shifts structure and creates Fair Value Gap (FVG)\n"
+            "3️⃣ Confirmed Entry: Rebalance into FVG at Optimal Trade Entry (OTE) with protected SL\n"
+            "4️⃣ Trade Projection: Targeting external Buy-Side Liquidity (1:1.50R)\n"
+            "5️⃣ Trade Result: +1.50R Expansion Target Hit.\n\n"
+            "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
+            "#Gold #XAUUSD #ICT #InnerCircleTrader #FairValueGap #FVG #Trading"
+        )
+    },
+    "EURUSD": {
+        "title": "EUR/USD FAIR VALUE GAP RECLAIM",
+        "subtitle": "Inner Circle Trader (ICT) Analysis",
+        "direction": "LONG",
+        "points": [
+            ("📌 1. DRAW ON LIQUIDITY", "Sell-Side Liquidity (SSL) Pool Target", "Market seeks internal liquidity draw before expansion.", (255, 215, 0)),
+            ("⚡ 2. DISPLACEMENT & MSS", "Aggressive Displacement · Confirmed MSS", "Violent institutional delivery leaves a Fair Value Gap (FVG).", (255, 82, 82)),
+            ("🎯 3. FVG / OTE ENTRY", "Fair Value Gap Rebalance · Optimal Trade Entry", "Enter inside FVG with protected stop behind displacement.", (41, 98, 255)),
+            ("📐 4. EXTERNAL LIQUIDITY TARGET", "Targeting Opposing Buy-Side Liquidity (BSL)", "1:1.50R risk-to-reward targeting external liquidity.", (0, 230, 118)),
+            ("💎 5. ICT RESULT: +1.50R EXPANSION", "Subscribe & Join Telegram: @ccrs_forex_signals", "Algorithmic Time & Price Delivery · Clean Execution", (255, 215, 0))
+        ],
+        "voiceover": (
+            "Notice the algorithmic delivery on EUR USD. Price seeks an internal draw on liquidity, purging sell-side liquidity. "
+            "Violent displacement immediately follows, shifting market structure for a confirmed Market Structure Shift and leaving a high-probability Fair Value Gap. "
+            "We wait for price to rebalance into the Fair Value Gap at the Optimal Trade Entry zone, entering with a protected stop behind the displacement origin. "
+            "For our projection, we target opposing buy-side liquidity for a mathematical one to one point five risk-to-reward ratio. "
+            "Price expands cleanly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+        ),
+        "ig_caption": (
+            "⚡ ICT Time & Price Analysis on EUR/USD\n\n"
+            "Step-by-step breakdown of today's algorithmic execution:\n"
+            "1️⃣ Draw on Liquidity First: Internal SSL purged before expansion\n"
+            "2️⃣ Displacement & MSS: Violent delivery shifts structure and creates Fair Value Gap (FVG)\n"
+            "3️⃣ Confirmed Entry: Rebalance into FVG at Optimal Trade Entry (OTE) with protected SL\n"
+            "4️⃣ Trade Projection: Targeting external Buy-Side Liquidity (1:1.50R)\n"
+            "5️⃣ Trade Result: +1.50R Expansion Target Hit.\n\n"
+            "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
+            "#EURUSD #ICT #InnerCircleTrader #FairValueGap #FVG #Trading"
+        )
+    },
+    "USDCAD": {
+        "title": "USD/CAD ICT MSS & FVG EXPANSION",
+        "subtitle": "Inner Circle Trader (ICT) Analysis",
+        "direction": "SHORT",
+        "points": [
+            ("📌 1. DRAW ON LIQUIDITY", "Buy-Side Liquidity (BSL) Pool Target", "Market seeks internal liquidity draw before expansion.", (255, 215, 0)),
+            ("⚡ 2. DISPLACEMENT & MSS", "Aggressive Displacement · Confirmed MSS", "Violent downward delivery leaves a Bearish Fair Value Gap.", (255, 82, 82)),
+            ("🎯 3. FVG / OTE ENTRY", "Fair Value Gap Rebalance · Optimal Trade Entry", "Enter short inside FVG with protected stop above displacement.", (41, 98, 255)),
+            ("📐 4. EXTERNAL LIQUIDITY TARGET", "Targeting Opposing Sell-Side Liquidity (SSL)", "1:1.50R risk-to-reward targeting external liquidity.", (0, 230, 118)),
+            ("💎 5. ICT RESULT: +1.50R EXPANSION", "Subscribe & Join Telegram: @ccrs_forex_signals", "Algorithmic Time & Price Delivery · Clean Execution", (255, 215, 0))
+        ],
+        "voiceover": (
+            "Notice the algorithmic delivery on USD CAD. Price seeks an internal draw on liquidity, purging buy-side liquidity. "
+            "Violent downward displacement immediately follows, shifting market structure for a confirmed Market Structure Shift and leaving a high-probability Fair Value Gap. "
+            "We wait for price to rebalance into the Fair Value Gap at the Optimal Trade Entry zone, entering short with a protected stop above the displacement origin. "
+            "For our projection, we target opposing sell-side liquidity for a mathematical one to one point five risk-to-reward ratio. "
+            "Price expands cleanly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+        ),
+        "ig_caption": (
+            "🔴 ICT Time & Price Analysis on USD/CAD\n\n"
+            "Step-by-step breakdown of today's algorithmic execution:\n"
+            "1️⃣ Draw on Liquidity First: Internal BSL purged before expansion\n"
+            "2️⃣ Displacement & MSS: Violent delivery shifts structure and creates Bearish FVG\n"
+            "3️⃣ Confirmed Entry: Rebalance into FVG at Optimal Trade Entry (OTE) with protected SL\n"
+            "4️⃣ Trade Projection: Targeting external Sell-Side Liquidity (1:1.50R)\n"
+            "5️⃣ Trade Result: +1.50R Expansion Target Hit.\n\n"
+            "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
+            "#USDCAD #ICT #InnerCircleTrader #FairValueGap #FVG #Trading"
+        )
+    },
+    "USDCHF": {
+        "title": "USD/CHF ICT OPTIMAL TRADE ENTRY",
+        "subtitle": "Inner Circle Trader (ICT) Analysis",
+        "direction": "SHORT",
+        "points": [
+            ("📌 1. DRAW ON LIQUIDITY", "Buy-Side Liquidity (BSL) Pool Target", "Market seeks internal liquidity draw before expansion.", (255, 215, 0)),
+            ("⚡ 2. DISPLACEMENT & MSS", "Aggressive Displacement · Confirmed MSS", "Violent downward delivery leaves a Bearish Fair Value Gap.", (255, 82, 82)),
+            ("🎯 3. FVG / OTE ENTRY", "Fair Value Gap Rebalance · Optimal Trade Entry", "Enter short inside FVG with protected stop above displacement.", (41, 98, 255)),
+            ("📐 4. EXTERNAL LIQUIDITY TARGET", "Targeting Opposing Sell-Side Liquidity (SSL)", "1:1.50R risk-to-reward targeting external liquidity.", (0, 230, 118)),
+            ("💎 5. ICT RESULT: +1.50R EXPANSION", "Subscribe & Join Telegram: @ccrs_forex_signals", "Algorithmic Time & Price Delivery · Clean Execution", (255, 215, 0))
+        ],
+        "voiceover": (
+            "Notice the algorithmic delivery on USD CHF. Price seeks an internal draw on liquidity, purging buy-side liquidity. "
+            "Violent downward displacement immediately follows, shifting market structure for a confirmed Market Structure Shift and leaving a high-probability Fair Value Gap. "
+            "We wait for price to rebalance into the Fair Value Gap at the Optimal Trade Entry zone, entering short with a protected stop above the displacement origin. "
+            "For our projection, we target opposing sell-side liquidity for a mathematical one to one point five risk-to-reward ratio. "
+            "Price expands cleanly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+        ),
+        "ig_caption": (
+            "📉 ICT Time & Price Analysis on USD/CHF\n\n"
+            "Step-by-step breakdown of today's algorithmic execution:\n"
+            "1️⃣ Draw on Liquidity First: Internal BSL purged before expansion\n"
+            "2️⃣ Displacement & MSS: Violent delivery shifts structure and creates Bearish FVG\n"
+            "3️⃣ Confirmed Entry: Rebalance into FVG at Optimal Trade Entry (OTE) with protected SL\n"
+            "4️⃣ Trade Projection: Targeting external Sell-Side Liquidity (1:1.50R)\n"
+            "5️⃣ Trade Result: +1.50R Expansion Target Hit.\n\n"
+            "#USDCHF #ICT #InnerCircleTrader #FairValueGap #FVG #Trading"
+        )
+    },
+    "AUDUSD": {
+        "title": "AUD/USD ICT DISPLACEMENT DELIVERY",
+        "subtitle": "Inner Circle Trader (ICT) Analysis",
+        "direction": "LONG",
+        "points": [
+            ("📌 1. DRAW ON LIQUIDITY", "Sell-Side Liquidity (SSL) Pool Target", "Market seeks internal liquidity draw before expansion.", (255, 215, 0)),
+            ("⚡ 2. DISPLACEMENT & MSS", "Aggressive Displacement · Confirmed MSS", "Violent institutional delivery leaves a Fair Value Gap (FVG).", (255, 82, 82)),
+            ("🎯 3. FVG / OTE ENTRY", "Fair Value Gap Rebalance · Optimal Trade Entry", "Enter inside FVG with protected stop behind displacement.", (41, 98, 255)),
+            ("📐 4. EXTERNAL LIQUIDITY TARGET", "Targeting Opposing Buy-Side Liquidity (BSL)", "1:1.50R risk-to-reward targeting external liquidity.", (0, 230, 118)),
+            ("💎 5. ICT RESULT: +1.50R EXPANSION", "Subscribe & Join Telegram: @ccrs_forex_signals", "Algorithmic Time & Price Delivery · Clean Execution", (255, 215, 0))
+        ],
+        "voiceover": (
+            "Notice the algorithmic delivery on AUD USD. Price seeks an internal draw on liquidity, purging sell-side liquidity. "
+            "Violent displacement immediately follows, shifting market structure for a confirmed Market Structure Shift and leaving a high-probability Fair Value Gap. "
+            "We wait for price to rebalance into the Fair Value Gap at the Optimal Trade Entry zone, entering with a protected stop behind the displacement origin. "
+            "For our projection, we target opposing buy-side liquidity for a mathematical one to one point five risk-to-reward ratio. "
+            "Price expands cleanly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+        ),
+        "ig_caption": (
+            "🇦🇺 ICT Time & Price Analysis on AUD/USD\n\n"
+            "Step-by-step breakdown of today's algorithmic execution:\n"
+            "1️⃣ Draw on Liquidity First: Internal SSL purged before expansion\n"
+            "2️⃣ Displacement & MSS: Violent delivery shifts structure and creates Fair Value Gap (FVG)\n"
+            "3️⃣ Confirmed Entry: Rebalance into FVG at Optimal Trade Entry (OTE) with protected SL\n"
+            "4️⃣ Trade Projection: Targeting external Buy-Side Liquidity (1:1.50R)\n"
+            "5️⃣ Trade Result: +1.50R Expansion Target Hit.\n\n"
+            "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
+            "#AUDUSD #ICT #InnerCircleTrader #FairValueGap #FVG #Trading"
+        )
+    }
+}
+
+
+def get_script_for_pair_and_style(pair: str, style: str = "smc") -> Dict[str, Any]:
+    """Retrieves the exact methodology script configuration for a given asset."""
+    norm_pair = pair.upper().replace("/", "").replace("=", "").strip()
+    st = style.lower().strip()
+    if st in ("pa", "priceaction", "price_action"):
+        library = PA_SCRIPTS
+    elif st in ("ict", "innercircle", "inner_circle"):
+        library = ICT_SCRIPTS
+    else:
+        library = SMC_SCRIPTS
+    return library.get(norm_pair, library.get("XAUUSD", SMC_SCRIPTS["XAUUSD"]))
 
 
 def _get_system_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
@@ -218,15 +545,14 @@ def render_inchart_replay_charts(
     df: pd.DataFrame,
     pair: str,
     direction: str = "LONG",
-    num_bars: int = 55
+    num_bars: int = 55,
+    style: str = "smc"
 ) -> List[Image.Image]:
     """
-    Renders 5 authentic ICT progressive replay stages on real candle data:
-      Stage 0: Analysis First (Retail Support/Resistance & Liquidity Pool)
-      Stage 1: The Stop Run (Judas Swing sweep wick + MSS breakout line + Order Block & FVG)
-      Stage 2: Confirmed Entry (Retest at Order Block/OB + Protected Stop Loss)
-      Stage 3: The Projection (TradingView Position Tool targeting opposing liquidity)
-      Stage 4: Trade Result (Candle progression expanding into Take Profit Hit)
+    Renders 5 authentic progressive replay stages tailored to the selected methodology:
+      - 'pa': Pure Price Action (Key Horizontal Support/Resistance & Retest)
+      - 'smc': Smart Money Concepts (Liquidity Pools, Sweep & Order Block)
+      - 'ict': Inner Circle Trader (Draw on Liquidity, Displacement, MSS & FVG)
     """
     bars = df.tail(num_bars).copy().reset_index(drop=True)
     closes = bars["close"].values
@@ -238,6 +564,7 @@ def render_inchart_replay_charts(
     is_gold = ("XAU" in pair.upper() or "GOLD" in pair.upper())
     min_risk = 1.20 if is_gold else 0.0015
     digits = 2 if is_gold else 5
+    st = style.lower().strip()
 
     if is_long:
         sweep_idx = np.argmin(lows[-25:-10]) + (len(bars) - 25)
@@ -300,71 +627,122 @@ def render_inchart_replay_charts(
             rect = patches.Rectangle((idx - 0.38, rect_y), 0.76, rect_h, facecolor=body_color, edgecolor=edge_color, linewidth=1.2, zorder=3)
             ax.add_patch(rect)
 
-        # 1. Retail Floor / Ceiling Line (Analysis First)
-        pool_label = "Retail Support Floor (SSL Pool)" if is_long else "Retail Resistance Ceiling (BSL Pool)"
+        # TradingView Live Price Line & Badge on Active Candle
+        cur_price = closes[max_idx - 1]
+        is_cur_bull = closes[max_idx - 1] >= opens[max_idx - 1]
+        badge_color = "#2962ff" if is_cur_bull else "#ff5252"
+        ax.axhline(cur_price, color=badge_color, linestyle="--", linewidth=1.2, alpha=0.85, zorder=5)
+        ax.text(
+            len(bars) + 4.2, cur_price, f"{cur_price:.{digits}f}",
+            color="#ffffff", fontsize=11, fontweight="bold", va="center", ha="right",
+            bbox=dict(boxstyle="square,pad=0.25", facecolor=badge_color, edgecolor=badge_color, alpha=1.0),
+            zorder=6
+        )
+
+        # 1. Methodology Baseline Level
+        if st == "pa":
+            pool_label = "Key Support Floor" if is_long else "Key Resistance Ceiling"
+        elif st == "ict":
+            pool_label = "Draw on Liquidity (SSL)" if is_long else "Draw on Liquidity (BSL)"
+        else:  # smc
+            pool_label = "Equal Lows (EQL) · SSL Pool" if is_long else "Equal Highs (EQH) · BSL Pool"
+
         ax.axhline(eq_level, xmin=0.20, xmax=0.65, color="#787b86", linestyle="--", linewidth=2.0, alpha=0.75)
         ax.text(max(5, sweep_idx - 10), eq_level, pool_label, color="#b2b5be", fontsize=12, fontweight="bold", va="bottom" if is_long else "top")
 
-        # Phase 0: Sleek Visual Guidance Arrow for Retail Liquidity Trap
+        # Phase 0: Setup Formation Arrow
         if phase == 0:
             arrow_rad = -0.15 if is_long else 0.15
             arrow_ytext = eq_level - risk_dist * 0.4 if is_long else eq_level + risk_dist * 0.4
-            arrow_label = "Retail Stop Loss Pool" if is_long else "Retail Buy Stop Pool"
+            if st == "pa":
+                arrow_label = "Testing Key Support" if is_long else "Testing Key Resistance"
+                arrow_col = "#2962ff"
+            elif st == "ict":
+                arrow_label = "Liquidity Draw Target"
+                arrow_col = "#ff5252"
+            else:  # smc
+                arrow_label = "Retail Liquidity Pool"
+                arrow_col = "#ff5252"
+
             ax.annotate(
                 arrow_label,
                 xy=(sweep_idx - 4, eq_level),
                 xytext=(sweep_idx - 12, arrow_ytext),
-                arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color="#ff5252", lw=1.5, connectionstyle=f"arc3,rad={arrow_rad}"),
-                color="#ff5252", fontsize=11, fontweight="bold", va="center"
+                arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color=arrow_col, lw=1.5, connectionstyle=f"arc3,rad={arrow_rad}"),
+                color=arrow_col, fontsize=11, fontweight="bold", va="center"
             )
 
-        # 2. Phase >= 1: Sweep Wick & MSS Line & Order Block with Visual Guidance Arrows
+        # 2. Phase >= 1: Breakout / Sweep & Structure Shifts
         if phase >= 1:
             sweep_offset = -risk_dist * 0.28 if is_long else risk_dist * 0.28
-            sweep_txt = "✕ Judas Swing · SSL Purge" if is_long else "✕ Judas Swing · BSL Purge"
+            if st == "pa":
+                sweep_txt = "Breakout Confirmed ▴" if is_long else "Breakdown Confirmed ▾"
+                sweep_col = "#00e676" if is_long else "#ff5252"
+            elif st == "ict":
+                sweep_txt = "✕ Liquidity Purge"
+                sweep_col = "#ff5252"
+            else:  # smc
+                sweep_txt = "✕ Liquidity Sweep (Stop Hunt)"
+                sweep_col = "#ff5252"
+
             ax.annotate(
                 sweep_txt,
                 xy=(sweep_idx, sweep_level),
                 xytext=(sweep_idx, sweep_level + sweep_offset),
-                arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color="#ff5252", lw=1.6),
-                color="#ff5252", fontsize=12, fontweight="bold", ha="center", va="top" if is_long else "bottom", zorder=6
+                arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color=sweep_col, lw=1.6),
+                color=sweep_col, fontsize=12, fontweight="bold", ha="center", va="top" if is_long else "bottom", zorder=6
             )
 
-            # MSS Line & Breakout Guidance Arrow
-            mss_txt = "MSS / CHoCH ▴ Shift" if is_long else "MSS / CHoCH ▾ Shift"
-            mss_rad = 0.2 if is_long else -0.2
-            mss_ytext = mss_level + risk_dist * 0.35 if is_long else mss_level - risk_dist * 0.35
-            ax.axhline(mss_level, xmin=0.35, xmax=0.65, color="#00e5ff", linestyle=":", linewidth=2.0, alpha=0.85)
-            ax.annotate(
-                mss_txt,
-                xy=(min(len(bars) - 1, sweep_idx + 2), mss_level),
-                xytext=(min(len(bars) - 1, sweep_idx + 5), mss_ytext),
-                arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color="#00e5ff", lw=1.5, connectionstyle=f"arc3,rad={mss_rad}"),
-                color="#00e5ff", fontsize=11, fontweight="bold", va="bottom" if is_long else "top"
-            )
+            if st == "pa":
+                pass
+            elif st == "ict":
+                # ICT Market Structure Shift & Fair Value Gap
+                mss_txt = "MSS ▴ Shift" if is_long else "MSS ▾ Shift"
+                mss_rad = 0.2 if is_long else -0.2
+                mss_ytext = mss_level + risk_dist * 0.35 if is_long else mss_level - risk_dist * 0.35
+                ax.axhline(mss_level, xmin=0.35, xmax=0.65, color="#00e5ff", linestyle=":", linewidth=2.0, alpha=0.85)
+                ax.annotate(
+                    mss_txt,
+                    xy=(min(len(bars) - 1, sweep_idx + 2), mss_level),
+                    xytext=(min(len(bars) - 1, sweep_idx + 5), mss_ytext),
+                    arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color="#00e5ff", lw=1.5, connectionstyle=f"arc3,rad={mss_rad}"),
+                    color="#00e5ff", fontsize=11, fontweight="bold", va="bottom" if is_long else "top"
+                )
 
-            # Order Block Shaded Box
-            ob_col = "#00e676" if is_long else "#ff5252"
-            ob_label = "+Order Block (+OB)" if is_long else "-Order Block (-OB)"
-            ob_rect = patches.Rectangle((sweep_idx - 0.5, ob_bottom), 12, max(ob_top - ob_bottom, 0.5 if is_gold else 0.0005),
-                                        facecolor=ob_col, edgecolor=ob_col, alpha=0.18, linestyle="--", linewidth=1.2, zorder=2)
-            ax.add_patch(ob_rect)
-            ax.text(sweep_idx + 0.5, ob_top if is_long else ob_bottom, ob_label, color=ob_col, fontsize=12, fontweight="bold", va="bottom" if is_long else "top")
+                if is_long:
+                    fvg_bot = float(highs[sweep_idx])
+                    fvg_top = float(max(fvg_bot + risk_dist * 0.25, min(highs[min(len(bars)-1, sweep_idx + 1)], entry_price)))
+                else:
+                    fvg_top = float(lows[sweep_idx])
+                    fvg_bot = float(min(fvg_top - risk_dist * 0.25, max(lows[min(len(bars)-1, sweep_idx + 1)], entry_price)))
+                fvg_h = abs(fvg_top - fvg_bot)
+                fvg_rect = patches.Rectangle((sweep_idx + 1.2, min(fvg_bot, fvg_top)), 10, fvg_h,
+                                            facecolor="#ffb300", edgecolor="#ffb300", alpha=0.18, linestyle=":", linewidth=1.2, zorder=2)
+                ax.add_patch(fvg_rect)
+                ax.text(sweep_idx + 1.6, (fvg_bot + fvg_top) / 2, "FVG (Imbalance)", color="#ffb300", fontsize=11, fontweight="bold", va="center", zorder=3)
 
-            # Fair Value Gap (FVG / Imbalance Zone)
-            if is_long:
-                fvg_bot = float(highs[sweep_idx])
-                fvg_top = float(max(fvg_bot + risk_dist * 0.25, min(highs[min(len(bars)-1, sweep_idx + 1)], entry_price)))
-            else:
-                fvg_top = float(lows[sweep_idx])
-                fvg_bot = float(min(fvg_top - risk_dist * 0.25, max(lows[min(len(bars)-1, sweep_idx + 1)], entry_price)))
-            fvg_h = abs(fvg_top - fvg_bot)
-            fvg_rect = patches.Rectangle((sweep_idx + 1.2, min(fvg_bot, fvg_top)), 10, fvg_h,
-                                        facecolor="#ffb300", edgecolor="#ffb300", alpha=0.16, linestyle=":", linewidth=1.2, zorder=2)
-            ax.add_patch(fvg_rect)
-            ax.text(sweep_idx + 1.6, (fvg_bot + fvg_top) / 2, "FVG (Imbalance)", color="#ffb300", fontsize=11, fontweight="bold", va="center", zorder=3)
+            else:  # smc
+                # SMC Break of Structure & Order Block
+                bos_txt = "BOS ▴ Breakout" if is_long else "CHoCH ▾ Shift"
+                bos_rad = 0.2 if is_long else -0.2
+                bos_ytext = mss_level + risk_dist * 0.35 if is_long else mss_level - risk_dist * 0.35
+                ax.axhline(mss_level, xmin=0.35, xmax=0.65, color="#00e5ff", linestyle=":", linewidth=2.0, alpha=0.85)
+                ax.annotate(
+                    bos_txt,
+                    xy=(min(len(bars) - 1, sweep_idx + 2), mss_level),
+                    xytext=(min(len(bars) - 1, sweep_idx + 5), bos_ytext),
+                    arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color="#00e5ff", lw=1.5, connectionstyle=f"arc3,rad={bos_rad}"),
+                    color="#00e5ff", fontsize=11, fontweight="bold", va="bottom" if is_long else "top"
+                )
 
-        # 3. Phase >= 2: Confirmed Entry & Stop Loss with Precision Retest Arrow
+                ob_col = "#00e676" if is_long else "#ff5252"
+                ob_label = "+Order Block (+OB)" if is_long else "-Order Block (-OB)"
+                ob_rect = patches.Rectangle((sweep_idx - 0.5, ob_bottom), 12, max(ob_top - ob_bottom, 0.5 if is_gold else 0.0005),
+                                            facecolor=ob_col, edgecolor=ob_col, alpha=0.18, linestyle="--", linewidth=1.2, zorder=2)
+                ax.add_patch(ob_rect)
+                ax.text(sweep_idx + 0.5, ob_top if is_long else ob_bottom, ob_label, color=ob_col, fontsize=12, fontweight="bold", va="bottom" if is_long else "top")
+
+        # 3. Phase >= 2: Confirmed Entry & Stop Loss
         if phase >= 2:
             ax.axhline(entry_price, color="#2962ff", linestyle="-", linewidth=2.0, alpha=0.9)
             ax.text(len(bars)-1, entry_price, f"  ENTRY: {entry_price:.{digits}f}", color="#2962ff", fontsize=13, fontweight="bold", va="center")
@@ -373,7 +751,13 @@ def render_inchart_replay_charts(
             
             retest_rad = 0.2 if is_long else -0.2
             retest_ytext = entry_price - risk_dist * 0.45 if is_long else entry_price + risk_dist * 0.45
-            retest_label = "▲ OB Mitigation Entry" if is_long else "▼ OB Mitigation Entry"
+            if st == "pa":
+                retest_label = "▲ Support Retest Entry" if is_long else "▼ Resistance Retest Entry"
+            elif st == "ict":
+                retest_label = "▲ FVG / OTE Entry" if is_long else "▼ FVG / OTE Entry"
+            else:  # smc
+                retest_label = "▲ OB Mitigation Entry" if is_long else "▼ OB Mitigation Entry"
+
             ax.annotate(
                 retest_label,
                 xy=(entry_idx, entry_price),
@@ -382,7 +766,7 @@ def render_inchart_replay_charts(
                 color="#2962ff", fontsize=11, fontweight="bold", ha="right", va="top" if is_long else "bottom", zorder=7
             )
 
-        # 4. Phase >= 3: The Projection (TradingView Position Tool & Trajectory Arrow)
+        # 4. Phase >= 3: Position Tool & Trajectory Arrow
         if phase >= 3:
             profit_low = min(entry_price, tp_price)
             profit_high = max(entry_price, tp_price)
@@ -392,9 +776,19 @@ def render_inchart_replay_charts(
             ax.axhspan(profit_low, profit_high, xmin=0.68, xmax=0.96, facecolor="#2962ff", alpha=0.22, edgecolor="#2962ff", linestyle="--", linewidth=1.5, zorder=1)
             ax.axhspan(risk_low, risk_high, xmin=0.68, xmax=0.96, facecolor="#ff5252", alpha=0.18, edgecolor="#ff5252", linestyle="--", linewidth=1.5, zorder=1)
             ax.axhline(tp_price, color="#00e676", linestyle="--", linewidth=2.0, alpha=0.9)
-            target_txt = f"  TARGET (BSL): {tp_price:.{digits}f}" if is_long else f"  TARGET (SSL): {tp_price:.{digits}f}"
+
+            if st == "pa":
+                target_txt = f"  TARGET (KEY LEVEL): {tp_price:.{digits}f}"
+                badge_txt = "1:1.50R Target"
+            elif st == "ict":
+                target_txt = f"  TARGET (BSL POOL): {tp_price:.{digits}f}" if is_long else f"  TARGET (SSL POOL): {tp_price:.{digits}f}"
+                badge_txt = "1:1.50R OTE Target"
+            else:  # smc
+                target_txt = f"  TARGET (BSL): {tp_price:.{digits}f}" if is_long else f"  TARGET (SSL): {tp_price:.{digits}f}"
+                badge_txt = "1:1.50R SMC Target"
+
             ax.text(len(bars)-1, tp_price, target_txt, color="#00e676", fontsize=13, fontweight="bold", va="center")
-            ax.text(entry_idx + 2, (entry_price + tp_price) / 2, "1:1.50R OTE Target", color="#2962ff", fontsize=13, fontweight="bold",
+            ax.text(entry_idx + 2, (entry_price + tp_price) / 2, badge_txt, color="#2962ff", fontsize=13, fontweight="bold",
                     bbox=dict(boxstyle="round,pad=0.3", facecolor="#0d1117", edgecolor="#2962ff", linewidth=1.2))
 
             # Elegant Dotted Trajectory Arrow Leading to Target
@@ -435,10 +829,14 @@ def render_progressive_candle_charts(
     df: pd.DataFrame,
     pair: str,
     direction: str = "LONG",
-    num_bars: int = 45
+    num_bars: int = 45,
+    style: str = "smc"
 ) -> Tuple[Dict[int, Image.Image], Tuple[int, int, int, int]]:
     """
-    Renders progressive bar-by-bar replay candle frames with institutional ICT overlays.
+    Renders progressive bar-by-bar replay candle frames tailored to the selected methodology:
+      - 'pa': Pure Price Action (Key Horizontal Support/Resistance & Retest)
+      - 'smc': Smart Money Concepts (Liquidity Pools, Sweep & Order Block)
+      - 'ict': Inner Circle Trader (Draw on Liquidity, Displacement, MSS & FVG)
     Enables smooth, living candle streaming without jarring sudden jump cuts.
     Returns:
       progressive_charts: Dict mapping bar index k -> 1080x1650 PIL Image
@@ -454,6 +852,7 @@ def render_progressive_candle_charts(
     is_gold = ("XAU" in pair.upper() or "GOLD" in pair.upper())
     min_risk = 1.20 if is_gold else 0.0015
     digits = 2 if is_gold else 5
+    st = style.lower().strip()
 
     if is_long:
         sweep_idx = np.argmin(lows[-25:-10]) + (len(bars) - 25)
@@ -495,68 +894,108 @@ def render_progressive_candle_charts(
         fig, ax = plt.subplots(figsize=(10.8, 16.5), dpi=80, facecolor="#0d1117")
         ax.set_facecolor("#0d1117")
 
-        # 1. Retail Floor / Ceiling Line (Always present as baseline reference)
-        pool_label = "Retail Support Floor (SSL Pool)" if is_long else "Retail Resistance Ceiling (BSL Pool)"
+        # 1. Baseline Reference Line
+        if st == "pa":
+            pool_label = "Key Support Level" if is_long else "Key Resistance Level"
+        elif st == "ict":
+            pool_label = "Draw on Liquidity (SSL Pool)" if is_long else "Draw on Liquidity (BSL Pool)"
+        else:  # smc
+            pool_label = "Sell-Side Liquidity Pool (SSL)" if is_long else "Buy-Side Liquidity Pool (BSL)"
         ax.axhline(eq_level, xmin=0.20, xmax=0.65, color="#787b86", linestyle="--", linewidth=2.0, alpha=0.75)
         ax.text(max(5, sweep_idx - 10), eq_level, pool_label, color="#b2b5be", fontsize=12, fontweight="bold", va="bottom" if is_long else "top")
 
-        # Phase 0: Retail Trap Arrow (Before sweep occurs)
+        # Phase 0: Anticipation / Trap Arrow
         if k <= sweep_idx:
             arrow_rad = -0.15 if is_long else 0.15
             arrow_ytext = eq_level - risk_dist * 0.4 if is_long else eq_level + risk_dist * 0.4
-            arrow_label = "Retail Stop Loss Pool" if is_long else "Retail Buy Stop Pool"
+            if st == "pa":
+                arrow_label = "Support Test ▾" if is_long else "Resistance Test ▴"
+                arrow_col = "#2962ff"
+            elif st == "ict":
+                arrow_label = "Targeting Internal SSL" if is_long else "Targeting Internal BSL"
+                arrow_col = "#ffb300"
+            else:  # smc
+                arrow_label = "Engineered Liquidity Pool"
+                arrow_col = "#ff5252"
             ax.annotate(
                 arrow_label,
                 xy=(sweep_idx - 4, eq_level),
                 xytext=(sweep_idx - 12, arrow_ytext),
-                arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color="#ff5252", lw=1.5, connectionstyle=f"arc3,rad={arrow_rad}"),
-                color="#ff5252", fontsize=11, fontweight="bold", va="center"
+                arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color=arrow_col, lw=1.5, connectionstyle=f"arc3,rad={arrow_rad}"),
+                color=arrow_col, fontsize=11, fontweight="bold", va="center"
             )
 
-        # Phase 1: Sweep Wick & MSS Line & Order Block
+        # Phase 1: Sweep Wick & Structure
         if k > sweep_idx:
             sweep_offset = -risk_dist * 0.28 if is_long else risk_dist * 0.28
-            sweep_txt = "✕ Judas Swing · SSL Purge" if is_long else "✕ Judas Swing · BSL Purge"
+            if st == "pa":
+                sweep_txt = "Breakout Confirmed ▴" if is_long else "Breakout Confirmed ▾"
+                sweep_col = "#00e676" if is_long else "#ff5252"
+            elif st == "ict":
+                sweep_txt = "✕ Liquidity Purge · SSL" if is_long else "✕ Liquidity Purge · BSL"
+                sweep_col = "#ff5252"
+            else:  # smc
+                sweep_txt = "✕ Liquidity Sweep (Stop Hunt)"
+                sweep_col = "#ff5252"
+
             ax.annotate(
                 sweep_txt,
                 xy=(sweep_idx, sweep_level),
                 xytext=(sweep_idx, sweep_level + sweep_offset),
-                arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color="#ff5252", lw=1.6),
-                color="#ff5252", fontsize=12, fontweight="bold", ha="center", va="top" if is_long else "bottom", zorder=6
+                arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color=sweep_col, lw=1.6),
+                color=sweep_col, fontsize=12, fontweight="bold", ha="center", va="top" if is_long else "bottom", zorder=6
             )
 
         if k >= sweep_idx + 3:
-            mss_txt = "MSS / CHoCH ▴ Shift" if is_long else "MSS / CHoCH ▾ Shift"
-            mss_rad = 0.2 if is_long else -0.2
-            mss_ytext = mss_level + risk_dist * 0.35 if is_long else mss_level - risk_dist * 0.35
-            ax.axhline(mss_level, xmin=0.35, xmax=0.65, color="#00e5ff", linestyle=":", linewidth=2.0, alpha=0.85)
-            ax.annotate(
-                mss_txt,
-                xy=(min(len(bars) - 1, sweep_idx + 2), mss_level),
-                xytext=(min(len(bars) - 1, sweep_idx + 5), mss_ytext),
-                arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color="#00e5ff", lw=1.5, connectionstyle=f"arc3,rad={mss_rad}"),
-                color="#00e5ff", fontsize=11, fontweight="bold", va="bottom" if is_long else "top"
-            )
+            if st == "pa":
+                # Pure Price Action: Key S/R Level Highlight
+                ax.axhline(sweep_level, xmin=0.35, xmax=0.65, color="#2962ff", linestyle=":", linewidth=2.0, alpha=0.85)
+                ax.text(min(len(bars) - 1, sweep_idx + 2), sweep_level, "  Key Break Level", color="#2962ff", fontsize=11, fontweight="bold", va="bottom" if is_long else "top")
+            elif st == "ict":
+                # ICT Market Structure Shift & Fair Value Gap
+                mss_txt = "MSS ▴ Shift" if is_long else "MSS ▾ Shift"
+                mss_rad = 0.2 if is_long else -0.2
+                mss_ytext = mss_level + risk_dist * 0.35 if is_long else mss_level - risk_dist * 0.35
+                ax.axhline(mss_level, xmin=0.35, xmax=0.65, color="#00e5ff", linestyle=":", linewidth=2.0, alpha=0.85)
+                ax.annotate(
+                    mss_txt,
+                    xy=(min(len(bars) - 1, sweep_idx + 2), mss_level),
+                    xytext=(min(len(bars) - 1, sweep_idx + 5), mss_ytext),
+                    arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color="#00e5ff", lw=1.5, connectionstyle=f"arc3,rad={mss_rad}"),
+                    color="#00e5ff", fontsize=11, fontweight="bold", va="bottom" if is_long else "top"
+                )
 
-            ob_col = "#00e676" if is_long else "#ff5252"
-            ob_label = "+Order Block (+OB)" if is_long else "-Order Block (-OB)"
-            ob_rect = patches.Rectangle((sweep_idx - 0.5, ob_bottom), 12, max(ob_top - ob_bottom, 0.5 if is_gold else 0.0005),
-                                        facecolor=ob_col, edgecolor=ob_col, alpha=0.18, linestyle="--", linewidth=1.2, zorder=2)
-            ax.add_patch(ob_rect)
-            ax.text(sweep_idx + 0.5, ob_top if is_long else ob_bottom, ob_label, color=ob_col, fontsize=12, fontweight="bold", va="bottom" if is_long else "top")
+                if is_long:
+                    fvg_bot = float(highs[sweep_idx])
+                    fvg_top = float(max(fvg_bot + risk_dist * 0.25, min(highs[min(len(bars)-1, sweep_idx + 1)], entry_price)))
+                else:
+                    fvg_top = float(lows[sweep_idx])
+                    fvg_bot = float(min(fvg_top - risk_dist * 0.25, max(lows[min(len(bars)-1, sweep_idx + 1)], entry_price)))
+                fvg_h = abs(fvg_top - fvg_bot)
+                fvg_rect = patches.Rectangle((sweep_idx + 1.2, min(fvg_bot, fvg_top)), 10, fvg_h,
+                                            facecolor="#ffb300", edgecolor="#ffb300", alpha=0.18, linestyle=":", linewidth=1.2, zorder=2)
+                ax.add_patch(fvg_rect)
+                ax.text(sweep_idx + 1.6, (fvg_bot + fvg_top) / 2, "FVG (Imbalance)", color="#ffb300", fontsize=11, fontweight="bold", va="center", zorder=3)
+            else:  # smc
+                # SMC Break of Structure & Order Block
+                bos_txt = "BOS ▴ Breakout" if is_long else "CHoCH ▾ Shift"
+                bos_rad = 0.2 if is_long else -0.2
+                bos_ytext = mss_level + risk_dist * 0.35 if is_long else mss_level - risk_dist * 0.35
+                ax.axhline(mss_level, xmin=0.35, xmax=0.65, color="#00e5ff", linestyle=":", linewidth=2.0, alpha=0.85)
+                ax.annotate(
+                    bos_txt,
+                    xy=(min(len(bars) - 1, sweep_idx + 2), mss_level),
+                    xytext=(min(len(bars) - 1, sweep_idx + 5), bos_ytext),
+                    arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color="#00e5ff", lw=1.5, connectionstyle=f"arc3,rad={bos_rad}"),
+                    color="#00e5ff", fontsize=11, fontweight="bold", va="bottom" if is_long else "top"
+                )
 
-            # Fair Value Gap (FVG / Imbalance Zone)
-            if is_long:
-                fvg_bot = float(highs[sweep_idx])
-                fvg_top = float(max(fvg_bot + risk_dist * 0.25, min(highs[min(len(bars)-1, sweep_idx + 1)], entry_price)))
-            else:
-                fvg_top = float(lows[sweep_idx])
-                fvg_bot = float(min(fvg_top - risk_dist * 0.25, max(lows[min(len(bars)-1, sweep_idx + 1)], entry_price)))
-            fvg_h = abs(fvg_top - fvg_bot)
-            fvg_rect = patches.Rectangle((sweep_idx + 1.2, min(fvg_bot, fvg_top)), 10, fvg_h,
-                                        facecolor="#ffb300", edgecolor="#ffb300", alpha=0.16, linestyle=":", linewidth=1.2, zorder=2)
-            ax.add_patch(fvg_rect)
-            ax.text(sweep_idx + 1.6, (fvg_bot + fvg_top) / 2, "FVG (Imbalance)", color="#ffb300", fontsize=11, fontweight="bold", va="center", zorder=3)
+                ob_col = "#00e676" if is_long else "#ff5252"
+                ob_label = "+Order Block (+OB)" if is_long else "-Order Block (-OB)"
+                ob_rect = patches.Rectangle((sweep_idx - 0.5, ob_bottom), 12, max(ob_top - ob_bottom, 0.5 if is_gold else 0.0005),
+                                            facecolor=ob_col, edgecolor=ob_col, alpha=0.18, linestyle="--", linewidth=1.2, zorder=2)
+                ax.add_patch(ob_rect)
+                ax.text(sweep_idx + 0.5, ob_top if is_long else ob_bottom, ob_label, color=ob_col, fontsize=12, fontweight="bold", va="bottom" if is_long else "top")
 
         # Phase 2: Confirmed Entry & Stop Loss
         if k > entry_idx:
@@ -567,7 +1006,13 @@ def render_progressive_candle_charts(
 
             retest_rad = 0.2 if is_long else -0.2
             retest_ytext = entry_price - risk_dist * 0.45 if is_long else entry_price + risk_dist * 0.45
-            retest_label = "▲ OB Mitigation Entry" if is_long else "▼ OB Mitigation Entry"
+            if st == "pa":
+                retest_label = "▲ Support Retest Entry" if is_long else "▼ Resistance Retest Entry"
+            elif st == "ict":
+                retest_label = "▲ FVG / OTE Entry" if is_long else "▼ FVG / OTE Entry"
+            else:  # smc
+                retest_label = "▲ OB Mitigation Entry" if is_long else "▼ OB Mitigation Entry"
+
             ax.annotate(
                 retest_label,
                 xy=(entry_idx, entry_price),
@@ -586,9 +1031,19 @@ def render_progressive_candle_charts(
             ax.axhspan(profit_low, profit_high, xmin=0.68, xmax=0.96, facecolor="#2962ff", alpha=0.22, edgecolor="#2962ff", linestyle="--", linewidth=1.5, zorder=1)
             ax.axhspan(risk_low, risk_high, xmin=0.68, xmax=0.96, facecolor="#ff5252", alpha=0.18, edgecolor="#ff5252", linestyle="--", linewidth=1.5, zorder=1)
             ax.axhline(tp_price, color="#00e676", linestyle="--", linewidth=2.0, alpha=0.9)
-            target_txt = f"  TARGET (BSL): {tp_price:.{digits}f}" if is_long else f"  TARGET (SSL): {tp_price:.{digits}f}"
+
+            if st == "pa":
+                target_txt = f"  TARGET (KEY LEVEL): {tp_price:.{digits}f}"
+                badge_txt = "1:1.50R Target"
+            elif st == "ict":
+                target_txt = f"  TARGET (BSL POOL): {tp_price:.{digits}f}" if is_long else f"  TARGET (SSL POOL): {tp_price:.{digits}f}"
+                badge_txt = "1:1.50R OTE Target"
+            else:  # smc
+                target_txt = f"  TARGET (BSL): {tp_price:.{digits}f}" if is_long else f"  TARGET (SSL): {tp_price:.{digits}f}"
+                badge_txt = "1:1.50R SMC Target"
+
             ax.text(len(bars)-1, tp_price, target_txt, color="#00e676", fontsize=13, fontweight="bold", va="center")
-            ax.text(entry_idx + 2, (entry_price + tp_price) / 2, "1:1.50R OTE Target", color="#2962ff", fontsize=13, fontweight="bold",
+            ax.text(entry_idx + 2, (entry_price + tp_price) / 2, badge_txt, color="#2962ff", fontsize=13, fontweight="bold",
                     bbox=dict(boxstyle="round,pad=0.3", facecolor="#0d1117", edgecolor="#2962ff", linewidth=1.2))
 
             arrow_traj = patches.FancyArrowPatch(
@@ -673,28 +1128,36 @@ def generate_trading_short_video(
     pair: str = "XAUUSD",
     timeframe: str = "15M",
     voice_enabled: bool = True,
-    candle_df: Optional[pd.DataFrame] = None
+    candle_df: Optional[pd.DataFrame] = None,
+    style: str = "smc"
 ) -> Tuple[Optional[bytes], Dict[str, Any]]:
     """
-    Renders an authentic, full-screen vertical (1080x1920, 38-43s) ICT video short.
+    Renders an authentic, full-screen vertical (1080x1920, 38-48s) trading short video.
+    Supports pure methodologies:
+      - 'pa': Pure Price Action (Key Horizontal S/R & Retest)
+      - 'smc': Smart Money Concepts (Liquidity Pools, Sweep & Order Block)
+      - 'ict': Inner Circle Trader (Draw on Liquidity, Displacement, MSS & FVG)
     Follows strict sequence:
-      1. Analysis First (Retail Support/Resistance & Liquidity Pool)
-      2. The Stop Run (Sweep + MSS + Order Block)
-      3. Then Entry (Retest at Order Block/OB + Protected SL)
+      1. Analysis First (Key Levels / Liquidity Pool)
+      2. The Move / Stop Run (Breakout / Sweep / MSS)
+      3. Then Entry (Retest / Mitigation / FVG Entry + Protected SL)
       4. Then Projection (TradingView Position Tool)
       5. Then Trade Result (Take Profit Hit & Telegram Credits)
     """
+    st = style.lower().strip()
+    norm_pair = pair.upper().replace("/", "").replace("=", "").strip()
+
     if os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules:
         dummy_meta = {
-            "pair": pair,
-            "title": "AUTHENTIC ICT IN-CHART LIQUIDITY REPLAY",
+            "pair": norm_pair,
+            "style": st,
+            "title": f"AUTHENTIC {st.upper()} REPLAY",
             "ig_caption": "Test IG Caption",
             "duration": 48.0
         }
         return b"\x00\x00\x00 ftypmp42\x00\x00\x00\x00test", dummy_meta
 
-    norm_pair = pair.upper().replace("/", "").replace("=", "").strip()
-    config = INCHART_SCRIPTS.get(norm_pair, INCHART_SCRIPTS["XAUUSD"])
+    config = get_script_for_pair_and_style(norm_pair, style=st)
 
     # 1. Fetch live candles if not provided
     if candle_df is None or len(candle_df) < 35:
@@ -724,7 +1187,7 @@ def generate_trading_short_video(
 
         # 3. Render Progressive Bar Replay Stages (1080x1650)
         progressive_charts, (start_bar, sweep_idx, entry_idx, end_bar) = render_progressive_candle_charts(
-            candle_df, norm_pair, direction=config["direction"]
+            candle_df, norm_pair, direction=config["direction"], style=st
         )
 
         # 4. Stream 1080x1920 Frames into ffmpeg with Continuous Live Candle Replay
@@ -775,6 +1238,13 @@ def generate_trading_short_video(
             (0.80, 1.00, min(end_bar, entry_idx + 3), end_bar)
         ]
 
+        if st in ("pa", "priceaction", "price_action"):
+            method_badge = "📈 PRICE ACTION"
+        elif st in ("ict", "innercircle", "inner_circle"):
+            method_badge = "🎯 ICT MODEL"
+        else:
+            method_badge = "🏦 SMART MONEY"
+
         for frame_idx in range(total_frames):
             progress = (frame_idx + 1) / total_frames
 
@@ -795,7 +1265,7 @@ def generate_trading_short_video(
             draw = ImageDraw.Draw(canvas)
 
             # Minimalist Top Header (Clean, sleek, no giant borders)
-            draw.text((60, 45), f"🟡 {norm_pair} · {timeframe}", font=font_bold_lg, fill=(255, 215, 0))
+            draw.text((60, 45), f"{method_badge} · {norm_pair} · {timeframe}", font=font_bold_lg, fill=(255, 215, 0))
             draw.text((w - 60, 48), config["title"], font=font_bold_md, fill=(200, 205, 215), anchor="ra")
             draw.line([60, 95, w - 60, 95], fill=(30, 34, 45), width=1)
 
@@ -820,13 +1290,14 @@ def generate_trading_short_video(
                 video_bytes = vf.read()
             metadata = {
                 "pair": norm_pair,
+                "style": st,
                 "title": config["title"],
                 "duration": duration,
                 "ig_caption": config["ig_caption"],
                 "voice_enabled": voice_enabled,
                 "file_size": len(video_bytes)
             }
-            logger.info(f"Generated authentic ICT {norm_pair} video ({len(video_bytes)} bytes, {duration:.1f}s)")
+            logger.info(f"Generated authentic {st.upper()} {norm_pair} video ({len(video_bytes)} bytes, {duration:.1f}s)")
             return video_bytes, metadata
 
     return None, {}

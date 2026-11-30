@@ -52,7 +52,7 @@ TOPICS = [
             (
                 "2/3 The Anatomy of the Gold Sweep:\n\n"
                 "1. Asian Range: Gold chops inside a tight $15 range.\n"
-                "2. The Judas Spike: London open violently spikes through the high to grab stops.\n"
+                "2. The Liquidity Spike: London open violently spikes through the high to grab stops.\n"
                 "3. The Reclaim: A 15M candle displaces back below the 20-EMA with volume."
             ),
             (
@@ -75,7 +75,7 @@ TOPICS = [
             "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             "Because Gold is traded globally around the clock with extreme institutional volume, large liquidity providers cannot fill positions inside tight consolidation.\n\n"
             "• Asian Session Build-up: Between 00:00 and 07:00 UTC, Gold typically consolidates in a $15-$25 range. Breakout traders place buy stops above the high and sell stops below the low.\n"
-            "• The London/NY Judas Sweep: At the session open, algorithmic market makers engineer a rapid $20-$35 impulse move past the Asian range, absorbing retail stops at premium/discount prices.\n"
+            "• The London/NY Liquidity Sweep: At the session open, algorithmic market makers engineer a rapid $20-$35 impulse move past the Asian range, absorbing retail stops at premium/discount prices.\n"
             "• The 15M Displacement: Once liquidity is absorbed, price prints an impulsive displacement candle that reclaims the 20-period EMA.\n\n"
             "How to Trade the Setup\n"
             "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
@@ -340,52 +340,52 @@ TOPICS = [
         )
     },
     {
-        "id": "session_killzones_judas",
+        "id": "session_killzones_liquidity_sweep",
         "category": "Session Killzones",
-        "theme": "How the London Open Judas Swing Engineers Retail Liquidity",
+        "theme": "How the London Open Liquidity Sweep Engineers Retail Liquidity",
         "key_concept": "False breakout past Asian session range to trigger retail breakout stops before real institutional trend displacement",
         "pair": "AUDUSD",
         "tweets": [
             (
-                "🧵 1/3 The London Open Judas Swing on $AUDUSD blows more retail accounts than almost any intraday pattern.\n\n"
+                "🧵 1/3 The London Open Stop Hunt on $AUDUSD blows more retail accounts than almost any intraday pattern.\n\n"
                 "Between 07:00-08:30 UTC, an aggressive false spike engineers liquidity right before the real session trend begins.\n\n"
                 "Here is how to recognize it 🧵👇"
             ),
             (
                 "2/3 The Anatomy of the Fakeout:\n\n"
                 "1. Asian Range Trap: Liquidity builds stops above Asian highs & lows.\n"
-                "2. The Judas Spike: London open pierces the high to trap breakout buyers.\n"
-                "3. Market Structure Shift: Price displaces back down through the 20-EMA."
+                "2. The Stop Hunt Spike: London open pierces the high to trap breakout buyers.\n"
+                "3. Market Structure Shift: Price displaces back down through equilibrium."
             ),
             (
                 "3/3 The Execution Rule:\n\n"
                 "Never trade the initial breakout.\n"
                 "• Let Asian stops sweep first\n"
-                "• Enter on 15M pullback to 20-EMA\n"
+                "• Enter on 15M pullback to confirmed structure\n"
                 "• Fixed 0.50% risk | 1:1.50R target\n\n"
                 "Did London trap you today or did you wait? Let's discuss 👇\n\n"
                 "Alerts: https://t.me/ccrs_forex_signals\n"
                 "#AUDUSD #Forex"
             )
         ],
-        "reddit_title": "How the London Open 'Judas Swing' engineers liquidity on AUDUSD (And how to trade it)",
+        "reddit_title": "How the London Open Liquidity Sweep engineers liquidity on AUDUSD (And how to trade it)",
         "reddit_body": (
             "If you trade the European morning session, you have likely experienced this: The London session opens at 07:00-08:00 UTC, "
             "price aggressively breaks above the overnight range, you enter a breakout long, and within 15 minutes a massive rejection wick forms, "
             "stopping you out as the market dumps for the rest of the day.\n\n"
-            "This classic pattern is known in institutional Smart Money Concepts as the 'Judas Swing'. Here is how it works.\n\n"
+            "This classic pattern is known in institutional Smart Money Concepts as a 'Stop Hunt' or 'Liquidity Sweep'. Here is how it works.\n\n"
             "Why the False Breakout Exists\n"
             "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             "During the quiet Asian session, price typically consolidates inside a well-defined 25-40 pip range. "
             "Retail breakout traders place buy stops above the Asian high and sell stops below the Asian low.\n\n"
             "Large institutions preparing to sell the day's trend need buy liquidity to fill their short orders. "
             "By pushing price just 5-10 pips above the Asian high at the London open, they trigger those buy stops, filling their short positions at premium prices.\n\n"
-            "How to Trade the Judas Reversal\n"
+            "How to Trade the Liquidity Sweep Reversal\n"
             "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             "1. Mark the Asian Range: Draw the highest high and lowest low between 00:00 and 07:00 UTC.\n"
             "2. Wait for the Sweep: Watch price spike beyond the range without chasing.\n"
             "3. Confirm Displacement: Wait for a 15M candle to close back inside the Asian range with an impulsive body.\n"
-            "4. Enter the Retest: Enter on the pullback to the 20-EMA, placing stops behind the sweep wick and targeting the opposing Asian range low.\n\n"
+            "4. Enter the Retest: Enter on the pullback to the structural retest, placing stops behind the sweep wick and targeting the opposing Asian range low.\n\n"
             "Question for the community: Do you trade session opens actively or do you prefer to wait until 1-2 hours after London/NY opens before placing trades?"
         )
     },
