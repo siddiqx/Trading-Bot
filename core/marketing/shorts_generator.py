@@ -7,7 +7,7 @@ Directly modeled after institutional YouTube Shorts & Instagram Reels creators (
 Strict Sequential Flow (Matched to Voiceover):
   1️⃣ Analysis First: Retail Support/Resistance & Engineered Liquidity Pool.
   2️⃣ The Stop Run: Judas Swing Liquidity Sweep + Market Structure Shift (MSS) + Order Block.
-  3️⃣ Then Entry: Mitigation Retest at 20-EMA / Order Block with Protected Stop Loss.
+  3️⃣ Then Entry: Mitigation Retest at Order Block (OB) / FVG with Protected Stop Loss.
   4️⃣ Then Projection: TradingView Position Tool targeting opposing liquidity (1:1.50R).
   5️⃣ Then Trade Result: Candle expansion into Take Profit hit & Telegram credits.
 
@@ -52,7 +52,7 @@ INCHART_SCRIPTS: Dict[str, Dict[str, Any]] = {
         "points": [
             ("📌 1. RETAIL TRAP ANALYSIS", "Retail Support Floor (Engineered SSL Pool)", "Retail double bottom attracts obvious stop clusters.", (255, 215, 0)),
             ("⚡ 2. LIQUIDITY PURGE & DISPLACEMENT", "Judas Swing Sweeps Stops · MSS Breakout Confirmed", "Smart money absorbs selling, leaving an Order Block.", (255, 82, 82)),
-            ("🎯 3. CONFIRMED ORDER BLOCK ENTRY", "Mitigation Retest at 20-EMA · Stop Loss Protected", "Enter on pullback with stop safely below sweep wick.", (41, 98, 255)),
+            ("🎯 3. ORDER BLOCK MITIGATION", "Retest at Order Block (OB) · Protected SL", "Enter on pullback with stop safely below sweep wick.", (41, 98, 255)),
             ("📐 4. INSTITUTIONAL TRADE PROJECTION", "Targeting Opposing Buy-Side Liquidity (BSL)", "1:1.50R mathematical risk-to-reward ratio locked.", (0, 230, 118)),
             ("💎 5. TRADE RESULT: +1.50R SECURED", "Subscribe & Join Telegram: @ccrs_forex_signals", "Real Institutional Order Flow · Zero Emotional Guesswork", (255, 215, 0))
         ],
@@ -68,7 +68,7 @@ INCHART_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Step-by-step breakdown of today's institutional liquidity hunt:\n"
             "1️⃣ Analysis First: Retail Support Floor creates Sell-Side Liquidity (SSL)\n"
             "2️⃣ The Stop Run: Judas Swing purges stops → Market Structure Shift (MSS) + Order Block\n"
-            "3️⃣ Confirmed Entry: Mitigation retest at 20-EMA with protected SL\n"
+            "3️⃣ Confirmed Entry: Mitigation retest at Order Block (OB) with protected SL\n"
             "4️⃣ Trade Projection: Targeting opposing Buy-Side Liquidity (1:1.50R)\n"
             "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
             "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
@@ -76,13 +76,13 @@ INCHART_SCRIPTS: Dict[str, Dict[str, Any]] = {
         )
     },
     "EURUSD": {
-        "title": "EUR/USD 20-EMA LIQUIDITY RECLAIM",
+        "title": "EUR/USD ORDER BLOCK LIQUIDITY RECLAIM",
         "subtitle": "ICT Smart Money Concepts Analysis",
         "direction": "LONG",
         "points": [
             ("📌 1. RETAIL TRAP ANALYSIS", "Retail Support Floor (Engineered SSL Pool)", "Retail double bottom attracts obvious stop clusters.", (255, 215, 0)),
             ("⚡ 2. LIQUIDITY PURGE & DISPLACEMENT", "Judas Swing Sweeps Stops · MSS Breakout Confirmed", "Smart money absorbs selling, leaving an Order Block.", (255, 82, 82)),
-            ("🎯 3. CONFIRMED ORDER BLOCK ENTRY", "Mitigation Retest at 20-EMA · Stop Loss Protected", "Enter on pullback with stop safely below sweep wick.", (41, 98, 255)),
+            ("🎯 3. ORDER BLOCK MITIGATION", "Retest at Order Block (OB) · Protected SL", "Enter on pullback with stop safely below sweep wick.", (41, 98, 255)),
             ("📐 4. INSTITUTIONAL TRADE PROJECTION", "Targeting Opposing Buy-Side Liquidity (BSL)", "1:1.50R mathematical risk-to-reward ratio locked.", (0, 230, 118)),
             ("💎 5. TRADE RESULT: +1.50R SECURED", "Subscribe & Join Telegram: @ccrs_forex_signals", "Real Institutional Order Flow · Zero Emotional Guesswork", (255, 215, 0))
         ],
@@ -98,7 +98,7 @@ INCHART_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Step-by-step breakdown of today's institutional liquidity hunt:\n"
             "1️⃣ Analysis First: Retail Support Floor creates Sell-Side Liquidity (SSL)\n"
             "2️⃣ The Stop Run: Judas Swing purges stops → Market Structure Shift (MSS) + Order Block\n"
-            "3️⃣ Confirmed Entry: Mitigation retest at 20-EMA with protected SL\n"
+            "3️⃣ Confirmed Entry: Mitigation retest at Order Block (OB) with protected SL\n"
             "4️⃣ Trade Projection: Targeting opposing Buy-Side Liquidity (1:1.50R)\n"
             "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
             "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
@@ -112,7 +112,7 @@ INCHART_SCRIPTS: Dict[str, Dict[str, Any]] = {
         "points": [
             ("📌 1. RETAIL TRAP ANALYSIS", "Retail Resistance Ceiling (Engineered BSL Pool)", "Retail breakout buyers cluster stops above the highs.", (255, 215, 0)),
             ("⚡ 2. LIQUIDITY PURGE & DISPLACEMENT", "Judas Swing Sweeps BSL · Bearish MSS Breakdown", "Smart money absorbs buying, leaving a Bearish Order Block.", (255, 82, 82)),
-            ("🎯 3. CONFIRMED ORDER BLOCK ENTRY", "Mitigation Retest at 20-EMA · Stop Loss Protected", "Enter short on pullback with stop safely above sweep wick.", (41, 98, 255)),
+            ("🎯 3. ORDER BLOCK MITIGATION", "Retest at Bearish Order Block (-OB) · Protected SL", "Enter short on pullback with stop safely above sweep wick.", (41, 98, 255)),
             ("📐 4. INSTITUTIONAL TRADE PROJECTION", "Targeting Opposing Sell-Side Liquidity (SSL)", "1:1.50R mathematical risk-to-reward ratio locked.", (0, 230, 118)),
             ("💎 5. TRADE RESULT: +1.50R SECURED", "Subscribe & Join Telegram: @ccrs_forex_signals", "Real Institutional Order Flow · Zero Emotional Guesswork", (255, 215, 0))
         ],
@@ -128,7 +128,7 @@ INCHART_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Step-by-step breakdown of today's institutional short setup:\n"
             "1️⃣ Analysis First: Retail Resistance Ceiling creates Buy-Side Liquidity (BSL)\n"
             "2️⃣ The Stop Run: Judas Swing purges stops → Bearish MSS + Order Block\n"
-            "3️⃣ Confirmed Entry: Mitigation retest at 20-EMA with protected SL\n"
+            "3️⃣ Confirmed Entry: Mitigation retest at Order Block (OB) with protected SL\n"
             "4️⃣ Trade Projection: Targeting opposing Sell-Side Liquidity (1:1.50R)\n"
             "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
             "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
@@ -142,7 +142,7 @@ INCHART_SCRIPTS: Dict[str, Dict[str, Any]] = {
         "points": [
             ("📌 1. RETAIL TRAP ANALYSIS", "Retail Resistance Ceiling (Engineered BSL Pool)", "Retail breakout buyers cluster stops above the highs.", (255, 215, 0)),
             ("⚡ 2. LIQUIDITY PURGE & DISPLACEMENT", "Judas Swing Sweeps BSL · Bearish MSS Breakdown", "Smart money absorbs buying, leaving a Bearish Order Block.", (255, 82, 82)),
-            ("🎯 3. CONFIRMED ORDER BLOCK ENTRY", "Mitigation Retest at 20-EMA · Stop Loss Protected", "Enter short on pullback with stop safely above sweep wick.", (41, 98, 255)),
+            ("🎯 3. ORDER BLOCK MITIGATION", "Retest at Bearish Order Block (-OB) · Protected SL", "Enter short on pullback with stop safely above sweep wick.", (41, 98, 255)),
             ("📐 4. INSTITUTIONAL TRADE PROJECTION", "Targeting Opposing Sell-Side Liquidity (SSL)", "1:1.50R mathematical risk-to-reward ratio locked.", (0, 230, 118)),
             ("💎 5. TRADE RESULT: +1.50R SECURED", "Subscribe & Join Telegram: @ccrs_forex_signals", "Real Institutional Order Flow · Zero Emotional Guesswork", (255, 215, 0))
         ],
@@ -158,10 +158,9 @@ INCHART_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Step-by-step breakdown of today's institutional short setup:\n"
             "1️⃣ Analysis First: Retail Resistance Ceiling creates Buy-Side Liquidity (BSL)\n"
             "2️⃣ The Stop Run: Judas Swing purges stops → Bearish MSS + Order Block\n"
-            "3️⃣ Confirmed Entry: Mitigation retest at 20-EMA with protected SL\n"
+            "3️⃣ Confirmed Entry: Mitigation retest at Order Block (OB) with protected SL\n"
             "4️⃣ Trade Projection: Targeting opposing Sell-Side Liquidity (1:1.50R)\n"
             "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
-            "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
             "#USDCHF #Forex #TradingStrategy #PriceActionTrading #SmartMoneyConcepts #ICT"
         )
     },
@@ -172,7 +171,7 @@ INCHART_SCRIPTS: Dict[str, Dict[str, Any]] = {
         "points": [
             ("📌 1. RETAIL TRAP ANALYSIS", "Retail Support Floor (Engineered SSL Pool)", "Retail double bottom attracts obvious stop clusters.", (255, 215, 0)),
             ("⚡ 2. LIQUIDITY PURGE & DISPLACEMENT", "Judas Swing Sweeps Stops · MSS Breakout Confirmed", "Smart money absorbs selling, leaving an Order Block.", (255, 82, 82)),
-            ("🎯 3. CONFIRMED ORDER BLOCK ENTRY", "Mitigation Retest at 20-EMA · Stop Loss Protected", "Enter on pullback with stop safely below sweep wick.", (41, 98, 255)),
+            ("🎯 3. ORDER BLOCK MITIGATION", "Retest at Order Block (OB) · Protected SL", "Enter on pullback with stop safely below sweep wick.", (41, 98, 255)),
             ("📐 4. INSTITUTIONAL TRADE PROJECTION", "Targeting Opposing Buy-Side Liquidity (BSL)", "1:1.50R mathematical risk-to-reward ratio locked.", (0, 230, 118)),
             ("💎 5. TRADE RESULT: +1.50R SECURED", "Subscribe & Join Telegram: @ccrs_forex_signals", "Real Institutional Order Flow · Zero Emotional Guesswork", (255, 215, 0))
         ],
@@ -188,7 +187,7 @@ INCHART_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Step-by-step breakdown of today's institutional liquidity hunt:\n"
             "1️⃣ Analysis First: Retail Support Floor creates Sell-Side Liquidity (SSL)\n"
             "2️⃣ The Stop Run: Judas Swing purges stops → Market Structure Shift (MSS) + Order Block\n"
-            "3️⃣ Confirmed Entry: Mitigation retest at 20-EMA with protected SL\n"
+            "3️⃣ Confirmed Entry: Mitigation retest at Order Block (OB) with protected SL\n"
             "4️⃣ Trade Projection: Targeting opposing Buy-Side Liquidity (1:1.50R)\n"
             "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
             "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
@@ -223,9 +222,9 @@ def render_inchart_replay_charts(
 ) -> List[Image.Image]:
     """
     Renders 5 authentic ICT progressive replay stages on real candle data:
-      Stage 0: Analysis First (Retail Support/Resistance & Liquidity Pool + 20-EMA)
-      Stage 1: The Stop Run (Judas Swing sweep wick + MSS breakout line + Order Block)
-      Stage 2: Confirmed Entry (Retest at 20-EMA/OB + Protected Stop Loss)
+      Stage 0: Analysis First (Retail Support/Resistance & Liquidity Pool)
+      Stage 1: The Stop Run (Judas Swing sweep wick + MSS breakout line + Order Block & FVG)
+      Stage 2: Confirmed Entry (Retest at Order Block/OB + Protected Stop Loss)
       Stage 3: The Projection (TradingView Position Tool targeting opposing liquidity)
       Stage 4: Trade Result (Candle progression expanding into Take Profit Hit)
     """
@@ -234,7 +233,6 @@ def render_inchart_replay_charts(
     highs = bars["high"].values
     lows = bars["low"].values
     opens = bars["open"].values
-    ema20 = pd.Series(closes).ewm(span=20, adjust=False).mean().values
 
     is_long = (direction.upper() == "LONG")
     is_gold = ("XAU" in pair.upper() or "GOLD" in pair.upper())
@@ -302,9 +300,6 @@ def render_inchart_replay_charts(
             rect = patches.Rectangle((idx - 0.38, rect_y), 0.76, rect_h, facecolor=body_color, edgecolor=edge_color, linewidth=1.2, zorder=3)
             ax.add_patch(rect)
 
-        # 20-EMA Dynamic Equilibrium Curve
-        ax.plot(range(max_idx), ema20[:max_idx], color="#ff9800", linewidth=3.0, zorder=4)
-
         # 1. Retail Floor / Ceiling Line (Analysis First)
         pool_label = "Retail Support Floor (SSL Pool)" if is_long else "Retail Resistance Ceiling (BSL Pool)"
         ax.axhline(eq_level, xmin=0.20, xmax=0.65, color="#787b86", linestyle="--", linewidth=2.0, alpha=0.75)
@@ -326,7 +321,7 @@ def render_inchart_replay_charts(
         # 2. Phase >= 1: Sweep Wick & MSS Line & Order Block with Visual Guidance Arrows
         if phase >= 1:
             sweep_offset = -risk_dist * 0.28 if is_long else risk_dist * 0.28
-            sweep_txt = "✕ SSL Liquidity Sweep" if is_long else "✕ BSL Liquidity Sweep"
+            sweep_txt = "✕ Judas Swing · SSL Purge" if is_long else "✕ Judas Swing · BSL Purge"
             ax.annotate(
                 sweep_txt,
                 xy=(sweep_idx, sweep_level),
@@ -336,7 +331,7 @@ def render_inchart_replay_charts(
             )
 
             # MSS Line & Breakout Guidance Arrow
-            mss_txt = "MSS ▴ Breakout" if is_long else "MSS ▾ Breakdown"
+            mss_txt = "MSS / CHoCH ▴ Shift" if is_long else "MSS / CHoCH ▾ Shift"
             mss_rad = 0.2 if is_long else -0.2
             mss_ytext = mss_level + risk_dist * 0.35 if is_long else mss_level - risk_dist * 0.35
             ax.axhline(mss_level, xmin=0.35, xmax=0.65, color="#00e5ff", linestyle=":", linewidth=2.0, alpha=0.85)
@@ -356,6 +351,19 @@ def render_inchart_replay_charts(
             ax.add_patch(ob_rect)
             ax.text(sweep_idx + 0.5, ob_top if is_long else ob_bottom, ob_label, color=ob_col, fontsize=12, fontweight="bold", va="bottom" if is_long else "top")
 
+            # Fair Value Gap (FVG / Imbalance Zone)
+            if is_long:
+                fvg_bot = float(highs[sweep_idx])
+                fvg_top = float(max(fvg_bot + risk_dist * 0.25, min(highs[min(len(bars)-1, sweep_idx + 1)], entry_price)))
+            else:
+                fvg_top = float(lows[sweep_idx])
+                fvg_bot = float(min(fvg_top - risk_dist * 0.25, max(lows[min(len(bars)-1, sweep_idx + 1)], entry_price)))
+            fvg_h = abs(fvg_top - fvg_bot)
+            fvg_rect = patches.Rectangle((sweep_idx + 1.2, min(fvg_bot, fvg_top)), 10, fvg_h,
+                                        facecolor="#ffb300", edgecolor="#ffb300", alpha=0.16, linestyle=":", linewidth=1.2, zorder=2)
+            ax.add_patch(fvg_rect)
+            ax.text(sweep_idx + 1.6, (fvg_bot + fvg_top) / 2, "FVG (Imbalance)", color="#ffb300", fontsize=11, fontweight="bold", va="center", zorder=3)
+
         # 3. Phase >= 2: Confirmed Entry & Stop Loss with Precision Retest Arrow
         if phase >= 2:
             ax.axhline(entry_price, color="#2962ff", linestyle="-", linewidth=2.0, alpha=0.9)
@@ -365,7 +373,7 @@ def render_inchart_replay_charts(
             
             retest_rad = 0.2 if is_long else -0.2
             retest_ytext = entry_price - risk_dist * 0.45 if is_long else entry_price + risk_dist * 0.45
-            retest_label = "▲ Retest Entry" if is_long else "▼ Retest Entry"
+            retest_label = "▲ OB Mitigation Entry" if is_long else "▼ OB Mitigation Entry"
             ax.annotate(
                 retest_label,
                 xy=(entry_idx, entry_price),
@@ -386,7 +394,7 @@ def render_inchart_replay_charts(
             ax.axhline(tp_price, color="#00e676", linestyle="--", linewidth=2.0, alpha=0.9)
             target_txt = f"  TARGET (BSL): {tp_price:.{digits}f}" if is_long else f"  TARGET (SSL): {tp_price:.{digits}f}"
             ax.text(len(bars)-1, tp_price, target_txt, color="#00e676", fontsize=13, fontweight="bold", va="center")
-            ax.text(entry_idx + 2, (entry_price + tp_price) / 2, "1:1.50R RR", color="#2962ff", fontsize=13, fontweight="bold",
+            ax.text(entry_idx + 2, (entry_price + tp_price) / 2, "1:1.50R OTE Target", color="#2962ff", fontsize=13, fontweight="bold",
                     bbox=dict(boxstyle="round,pad=0.3", facecolor="#0d1117", edgecolor="#2962ff", linewidth=1.2))
 
             # Elegant Dotted Trajectory Arrow Leading to Target
@@ -441,7 +449,6 @@ def render_progressive_candle_charts(
     highs = bars["high"].values
     lows = bars["low"].values
     opens = bars["open"].values
-    ema20 = pd.Series(closes).ewm(span=20, adjust=False).mean().values
 
     is_long = (direction.upper() == "LONG")
     is_gold = ("XAU" in pair.upper() or "GOLD" in pair.upper())
@@ -509,7 +516,7 @@ def render_progressive_candle_charts(
         # Phase 1: Sweep Wick & MSS Line & Order Block
         if k > sweep_idx:
             sweep_offset = -risk_dist * 0.28 if is_long else risk_dist * 0.28
-            sweep_txt = "✕ SSL Liquidity Sweep" if is_long else "✕ BSL Liquidity Sweep"
+            sweep_txt = "✕ Judas Swing · SSL Purge" if is_long else "✕ Judas Swing · BSL Purge"
             ax.annotate(
                 sweep_txt,
                 xy=(sweep_idx, sweep_level),
@@ -519,7 +526,7 @@ def render_progressive_candle_charts(
             )
 
         if k >= sweep_idx + 3:
-            mss_txt = "MSS ▴ Breakout" if is_long else "MSS ▾ Breakdown"
+            mss_txt = "MSS / CHoCH ▴ Shift" if is_long else "MSS / CHoCH ▾ Shift"
             mss_rad = 0.2 if is_long else -0.2
             mss_ytext = mss_level + risk_dist * 0.35 if is_long else mss_level - risk_dist * 0.35
             ax.axhline(mss_level, xmin=0.35, xmax=0.65, color="#00e5ff", linestyle=":", linewidth=2.0, alpha=0.85)
@@ -538,6 +545,19 @@ def render_progressive_candle_charts(
             ax.add_patch(ob_rect)
             ax.text(sweep_idx + 0.5, ob_top if is_long else ob_bottom, ob_label, color=ob_col, fontsize=12, fontweight="bold", va="bottom" if is_long else "top")
 
+            # Fair Value Gap (FVG / Imbalance Zone)
+            if is_long:
+                fvg_bot = float(highs[sweep_idx])
+                fvg_top = float(max(fvg_bot + risk_dist * 0.25, min(highs[min(len(bars)-1, sweep_idx + 1)], entry_price)))
+            else:
+                fvg_top = float(lows[sweep_idx])
+                fvg_bot = float(min(fvg_top - risk_dist * 0.25, max(lows[min(len(bars)-1, sweep_idx + 1)], entry_price)))
+            fvg_h = abs(fvg_top - fvg_bot)
+            fvg_rect = patches.Rectangle((sweep_idx + 1.2, min(fvg_bot, fvg_top)), 10, fvg_h,
+                                        facecolor="#ffb300", edgecolor="#ffb300", alpha=0.16, linestyle=":", linewidth=1.2, zorder=2)
+            ax.add_patch(fvg_rect)
+            ax.text(sweep_idx + 1.6, (fvg_bot + fvg_top) / 2, "FVG (Imbalance)", color="#ffb300", fontsize=11, fontweight="bold", va="center", zorder=3)
+
         # Phase 2: Confirmed Entry & Stop Loss
         if k > entry_idx:
             ax.axhline(entry_price, color="#2962ff", linestyle="-", linewidth=2.0, alpha=0.9)
@@ -547,7 +567,7 @@ def render_progressive_candle_charts(
 
             retest_rad = 0.2 if is_long else -0.2
             retest_ytext = entry_price - risk_dist * 0.45 if is_long else entry_price + risk_dist * 0.45
-            retest_label = "▲ Retest Entry" if is_long else "▼ Retest Entry"
+            retest_label = "▲ OB Mitigation Entry" if is_long else "▼ OB Mitigation Entry"
             ax.annotate(
                 retest_label,
                 xy=(entry_idx, entry_price),
@@ -568,6 +588,8 @@ def render_progressive_candle_charts(
             ax.axhline(tp_price, color="#00e676", linestyle="--", linewidth=2.0, alpha=0.9)
             target_txt = f"  TARGET (BSL): {tp_price:.{digits}f}" if is_long else f"  TARGET (SSL): {tp_price:.{digits}f}"
             ax.text(len(bars)-1, tp_price, target_txt, color="#00e676", fontsize=13, fontweight="bold", va="center")
+            ax.text(entry_idx + 2, (entry_price + tp_price) / 2, "1:1.50R OTE Target", color="#2962ff", fontsize=13, fontweight="bold",
+                    bbox=dict(boxstyle="round,pad=0.3", facecolor="#0d1117", edgecolor="#2962ff", linewidth=1.2))
 
             arrow_traj = patches.FancyArrowPatch(
                 (entry_idx, entry_price), (len(bars) - 5, tp_price),
@@ -596,9 +618,6 @@ def render_progressive_candle_charts(
             rect_h = max(abs(c - o), 0.0001)
             rect = patches.Rectangle((idx - 0.38, rect_y), 0.76, rect_h, facecolor=body_color, edgecolor=edge_color, linewidth=1.2, zorder=3)
             ax.add_patch(rect)
-
-        # 20-EMA curve up to k
-        ax.plot(range(k), ema20[:k], color="#ff9800", linewidth=3.0, zorder=4)
 
         # TradingView Live Price Line & Quote Badge on Active Candle
         cur_price = closes[k - 1]
@@ -661,7 +680,7 @@ def generate_trading_short_video(
     Follows strict sequence:
       1. Analysis First (Retail Support/Resistance & Liquidity Pool)
       2. The Stop Run (Sweep + MSS + Order Block)
-      3. Then Entry (Retest at 20-EMA/OB + Protected SL)
+      3. Then Entry (Retest at Order Block/OB + Protected SL)
       4. Then Projection (TradingView Position Tool)
       5. Then Trade Result (Take Profit Hit & Telegram Credits)
     """
