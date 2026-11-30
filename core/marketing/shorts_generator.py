@@ -830,7 +830,8 @@ def render_progressive_candle_charts(
     pair: str,
     direction: str = "LONG",
     num_bars: int = 45,
-    style: str = "smc"
+    style: str = "smc",
+    trade: Optional[Dict[str, Any]] = None
 ) -> Tuple[Dict[int, Image.Image], Tuple[int, int, int, int]]:
     """
     Renders progressive bar-by-bar replay candle frames tailored to the selected methodology:
@@ -847,6 +848,9 @@ def render_progressive_candle_charts(
     highs = bars["high"].values
     lows = bars["low"].values
     opens = bars["open"].values
+
+    if trade and "direction" in trade:
+        direction = str(trade["direction"]).upper()
 
     is_long = (direction.upper() == "LONG")
     is_gold = ("XAU" in pair.upper() or "GOLD" in pair.upper())
@@ -884,6 +888,16 @@ def render_progressive_candle_charts(
         ob_top = highs[sweep_idx]
         ob_bottom = min(opens[sweep_idx], closes[sweep_idx])
         eq_level = sweep_level - risk_dist * 0.08
+
+    # If real trade parameters are provided from live bot, honor them exactly
+    if trade:
+        if trade.get("entry"):
+            entry_price = float(trade["entry"])
+        if trade.get("stop_loss"):
+            sl_price = float(trade["stop_loss"])
+        if trade.get("take_profit"):
+            tp_price = float(trade["take_profit"])
+        risk_dist = abs(entry_price - sl_price) if abs(entry_price - sl_price) > 0 else min_risk
 
     start_bar = max(5, sweep_idx - 2)
     end_bar = len(bars)
@@ -1129,7 +1143,8 @@ def generate_trading_short_video(
     timeframe: str = "15M",
     voice_enabled: bool = True,
     candle_df: Optional[pd.DataFrame] = None,
-    style: str = "smc"
+    style: str = "smc",
+    trade: Optional[Dict[str, Any]] = None
 ) -> Tuple[Optional[bytes], Dict[str, Any]]:
     """
     Renders an authentic, full-screen vertical (1080x1920, 38-48s) trading short video.
@@ -1137,6 +1152,7 @@ def generate_trading_short_video(
       - 'pa': Pure Price Action (Key Horizontal S/R & Retest)
       - 'smc': Smart Money Concepts (Liquidity Pools, Sweep & Order Block)
       - 'ict': Inner Circle Trader (Draw on Liquidity, Displacement, MSS & FVG)
+    When a real bot trade is provided, anchors entry, SL, TP, and direction to live execution.
     Follows strict sequence:
       1. Analysis First (Key Levels / Liquidity Pool)
       2. The Move / Stop Run (Breakout / Sweep / MSS)
@@ -1153,7 +1169,8 @@ def generate_trading_short_video(
             "style": st,
             "title": f"AUTHENTIC {st.upper()} REPLAY",
             "ig_caption": "Test IG Caption",
-            "duration": 48.0
+            "duration": 48.0,
+            "trade": trade
         }
         return b"\x00\x00\x00 ftypmp42\x00\x00\x00\x00test", dummy_meta
 
@@ -1186,8 +1203,9 @@ def generate_trading_short_video(
             duration = 48.0
 
         # 3. Render Progressive Bar Replay Stages (1080x1650)
+        dir_to_use = str(trade.get("direction", config["direction"])).upper() if trade else config["direction"]
         progressive_charts, (start_bar, sweep_idx, entry_idx, end_bar) = render_progressive_candle_charts(
-            candle_df, norm_pair, direction=config["direction"], style=st
+            candle_df, norm_pair, direction=dir_to_use, style=st, trade=trade
         )
 
         # 4. Stream 1080x1920 Frames into ffmpeg with Continuous Live Candle Replay
@@ -1227,7 +1245,17 @@ def generate_trading_short_video(
 
         proc = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-        points = config["points"]
+        points = list(config["points"])
+        if trade and trade.get("entry"):
+            is_gold = ("XAU" in norm_pair or "GOLD" in norm_pair)
+            dgts = 2 if is_gold else (3 if "JPY" in norm_pair else 5)
+            e_val = float(trade["entry"])
+            points[2] = (
+                points[2][0],
+                f"Live Execution Entry: {e_val:.{dgts}f}",
+                points[2][2],
+                points[2][3]
+            )
 
         # Timeline mapping for continuous bar replay
         phase_ranges = [

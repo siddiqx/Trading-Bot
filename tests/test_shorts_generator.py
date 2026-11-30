@@ -223,6 +223,67 @@ class TestShortsGenerator(unittest.TestCase):
 
         self.assertEqual(mock_vid.call_count, 3)
 
+    def test_select_dynamic_market_pair_anti_repetition(self):
+        """Verify dynamic pair selection NEVER repeats consecutive pairs across 10 sequential calls."""
+        from core.marketing.contents_bot import select_dynamic_market_pair, ACTIVE_PAIRS
+        selected_sequence = []
+        for _ in range(10):
+            pair = select_dynamic_market_pair()
+            self.assertIn(pair, ACTIVE_PAIRS)
+            if selected_sequence:
+                self.assertNotEqual(pair, selected_sequence[-1], f"Consecutive repeat detected: {pair} followed {selected_sequence[-1]}")
+            selected_sequence.append(pair)
+
+        # Confirm universe diversity: at least 4 distinct assets picked across 10 calls
+        unique_assets = set(selected_sequence)
+        self.assertGreaterEqual(len(unique_assets), 4)
+
+    @patch("core.marketing.contents_bot.get_latest_active_trade")
+    def test_select_dynamic_market_pair_active_trade(self, mock_active):
+        """Verify dynamic pair selection prioritizes open active trade when available."""
+        from core.marketing.contents_bot import select_dynamic_market_pair
+        mock_active.return_value = {
+            "pair": "USDCAD",
+            "direction": "LONG",
+            "entry": 1.3650,
+            "stop_loss": 1.3620,
+            "take_profit": 1.3695
+        }
+        # Reset history so USDCAD isn't disqualified as last_featured
+        from core.marketing import contents_bot
+        contents_bot._RECENT_PAIRS_HISTORY = ["EURUSD"]
+        chosen = select_dynamic_market_pair()
+        self.assertEqual(chosen, "USDCAD")
+
+    @patch("core.marketing.contents_bot.send_contents_video")
+    @patch("core.marketing.contents_bot.send_contents_photo")
+    @patch("core.marketing.contents_bot.send_contents_message")
+    @patch.dict(os.environ, {"TELEGRAM_CHAT_ID": "8142877259"})
+    def test_dispatch_automated_market_content_renders_trade_video(self, mock_msg, mock_photo, mock_vid):
+        """Verify dispatch_automated_market_content automatically triggers video short for real bot trade."""
+        from core.marketing.contents_bot import dispatch_automated_market_content
+        mock_msg.return_value = True
+        mock_photo.return_value = True
+        mock_vid.return_value = True
+
+        trade = {
+            "pair": "EURUSD",
+            "direction": "SHORT",
+            "entry": 1.08500,
+            "stop_loss": 1.08750,
+            "take_profit": 1.08125,
+            "timeframe": "15M"
+        }
+
+        res = dispatch_automated_market_content(trade, event_type="SIGNAL")
+        self.assertTrue(res)
+        self.assertEqual(mock_photo.call_count, 1)
+        self.assertGreaterEqual(mock_msg.call_count, 1)
+        self.assertEqual(mock_vid.call_count, 1)
+        args, kwargs = mock_vid.call_args
+        self.assertEqual(args[0], "8142877259")
+        self.assertIn("EUR/USD (SHORT)", kwargs.get("caption", ""))
+
 
 if __name__ == "__main__":
     unittest.main()

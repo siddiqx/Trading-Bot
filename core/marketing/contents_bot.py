@@ -42,6 +42,47 @@ ACTIVE_PAIRS = ["XAUUSD", "EURUSD", "USDCAD", "USDCHF", "AUDUSD"]
 _RECENT_PAIRS_HISTORY: List[str] = []
 
 
+def _load_recent_pairs_history() -> List[str]:
+    """Loads recent marketing pair selection history from persistent state file."""
+    global _RECENT_PAIRS_HISTORY
+    state_file = "market_scanner_state.json"
+    if os.path.exists(state_file):
+        try:
+            with open(state_file, "r") as f:
+                data = json.load(f)
+                hist = data.get("recent_marketing_pairs", [])
+                if isinstance(hist, list) and hist:
+                    _RECENT_PAIRS_HISTORY = [p for p in hist if p in ACTIVE_PAIRS]
+        except Exception as e:
+            logger.debug(f"Could not load recent marketing pairs: {e}")
+    return list(_RECENT_PAIRS_HISTORY)
+
+
+def _record_pair_selection(pair: str) -> None:
+    """Records pair selection in-memory and persists to state file."""
+    global _RECENT_PAIRS_HISTORY
+    if pair not in ACTIVE_PAIRS:
+        return
+    _RECENT_PAIRS_HISTORY.append(pair)
+    if len(_RECENT_PAIRS_HISTORY) > 10:
+        _RECENT_PAIRS_HISTORY = _RECENT_PAIRS_HISTORY[-10:]
+
+    state_file = "market_scanner_state.json"
+    try:
+        data = {}
+        if os.path.exists(state_file):
+            try:
+                with open(state_file, "r") as f:
+                    data = json.load(f)
+            except Exception:
+                data = {}
+        data["recent_marketing_pairs"] = list(_RECENT_PAIRS_HISTORY)
+        with open(state_file, "w") as f:
+            json.dump(data, f, indent=2)
+    except Exception as e:
+        logger.debug(f"Could not persist recent marketing pairs: {e}")
+
+
 def normalize_asset_symbol(raw: str) -> str:
     """Normalizes asset symbols and aliases (e.g. 'gold', 'xau' -> 'XAUUSD')."""
     s = (raw or "").upper().replace("/", "").replace("=", "").strip()
@@ -61,70 +102,81 @@ def normalize_asset_symbol(raw: str) -> str:
 def select_dynamic_market_pair(preferred_pair: Optional[str] = None) -> str:
     """
     Intelligently selects an asset based on live market conditions, recent volatility,
-    and anti-repetition tracking across the active portfolio (XAUUSD, EURUSD, USDCAD, USDCHF, AUDUSD).
+    and persistent anti-repetition tracking across the active portfolio:
+    (XAUUSD, EURUSD, USDCAD, USDCHF, AUDUSD).
     
-    If preferred_pair is provided, honors that choice.
-    Otherwise:
-      1. Evaluates live price action / ATR volatility / liquidity sweep proximity.
-      2. Penalizes pairs that were recently posted to guarantee continuous dynamic variety.
-      3. Never gets stuck on any single asset (neither Gold nor EURUSD).
+    Invariants:
+      1. If preferred_pair is explicitly passed by user, honors that choice and records it.
+      2. If an active trade is newly open in the ledger and was NOT the immediately preceding featured pair,
+         prioritizes that live trade pair.
+      3. Anti-Repetition Hard Rule: The candidate pool strictly DISQUALIFIES the immediately preceding
+         featured pair (last_featured) so consecutive selections NEVER pick the same asset.
+      4. Smooth Universe Cycling: Remaining eligible pairs are scored by Least Recently Used (LRU)
+         recency distance plus live 14-period ATR volatility and Donchian liquidity proximity.
     """
-    global _RECENT_PAIRS_HISTORY
     if preferred_pair:
         norm = normalize_asset_symbol(preferred_pair)
         if norm in ACTIVE_PAIRS:
-            _RECENT_PAIRS_HISTORY.append(norm)
-            if len(_RECENT_PAIRS_HISTORY) > 5:
-                _RECENT_PAIRS_HISTORY.pop(0)
+            _record_pair_selection(norm)
             return norm
 
-    # Real-time market condition scoring across active pairs
+    history = _load_recent_pairs_history()
+    last_featured = history[-1] if history else None
+
+    # Check for active live trade
+    try:
+        active_trade = get_latest_active_trade()
+        if active_trade:
+            raw_p = active_trade.get("pair") or active_trade.get("symbol")
+            trade_pair = normalize_asset_symbol(raw_p) if raw_p else None
+            if trade_pair in ACTIVE_PAIRS and trade_pair != last_featured:
+                _record_pair_selection(trade_pair)
+                return trade_pair
+    except Exception as e:
+        logger.debug(f"Error checking active trade for pair selection: {e}")
+
+    # Strict anti-repetition: exclude immediately preceding pair
+    eligible_pairs = [p for p in ACTIVE_PAIRS if p != last_featured]
+    if not eligible_pairs:
+        eligible_pairs = list(ACTIVE_PAIRS)
+
     scores: Dict[str, float] = {}
-    for pair in ACTIVE_PAIRS:
+    for pair in eligible_pairs:
         try:
             df = fetch_candles_for_pair(pair, interval="1h", range_days="4d")
             if df is not None and len(df) >= 15:
                 highs = df["high"].values
                 lows = df["low"].values
                 closes = df["close"].values
-                # 14-bar ATR calculation
                 tr = np.maximum(highs[1:] - lows[1:], np.maximum(np.abs(highs[1:] - closes[:-1]), np.abs(lows[1:] - closes[:-1])))
                 atr = float(np.mean(tr[-14:]))
                 recent_range = float(np.max(highs[-3:]) - np.min(lows[-3:]))
                 vol_ratio = (recent_range / atr) if atr > 0 else 1.0
 
-                # Proximity to 20-bar Donchian high/low (liquidity boundary)
                 recent_max = float(np.max(highs[-20:]))
                 recent_min = float(np.min(lows[-20:]))
                 cur_px = float(closes[-1])
                 pos = (cur_px - recent_min) / (recent_max - recent_min) if (recent_max - recent_min) > 0 else 0.5
                 sweep_proximity = 1.0 - 2.0 * abs(pos - 0.5)
 
-                score = vol_ratio * 1.5 + sweep_proximity * 1.0
+                market_score = vol_ratio * 1.5 + sweep_proximity * 1.0
             else:
-                score = random.uniform(1.0, 2.0)
+                market_score = 1.0
         except Exception:
-            score = random.uniform(1.0, 2.0)
+            market_score = 1.0
 
-        # Anti-repetition penalty: strongly penalize recent pairs to prevent repeat posts
-        if _RECENT_PAIRS_HISTORY:
-            if pair == _RECENT_PAIRS_HISTORY[-1]:
-                score -= 10.0  # Cannot be the exact same pair back-to-back
-            elif len(_RECENT_PAIRS_HISTORY) >= 2 and pair == _RECENT_PAIRS_HISTORY[-2]:
-                score -= 4.0
-            elif len(_RECENT_PAIRS_HISTORY) >= 3 and pair == _RECENT_PAIRS_HISTORY[-3]:
-                score -= 2.0
+        # LRU recency score: pairs not in history or appearing further back get higher bonus
+        if pair not in history:
+            lru_bonus = 20.0
+        else:
+            idx_from_end = len(history) - 1 - max(i for i, p in enumerate(history) if p == pair)
+            lru_bonus = float(idx_from_end) * 3.0
 
-        scores[pair] = score
+        scores[pair] = market_score + lru_bonus
 
-    # Pick the pair with highest dynamic market score
     sorted_pairs = sorted(scores.items(), key=lambda x: x[1], reverse=True)
     best_pair = sorted_pairs[0][0]
-
-    _RECENT_PAIRS_HISTORY.append(best_pair)
-    if len(_RECENT_PAIRS_HISTORY) > 5:
-        _RECENT_PAIRS_HISTORY.pop(0)
-
+    _record_pair_selection(best_pair)
     return best_pair
 
 
@@ -948,27 +1000,45 @@ def dispatch_automated_market_content(
     Structured as:
       1. Chart Photo with concise summary caption.
       2. Master Social Hub containing clean Twitter & Reddit copy-blocks with inline buttons.
+      3. High-definition 1080x1920 Video Short using live candle replay and exact trade levels.
     Never messy, never flooding.
     """
-    admin_id = TELEGRAM_CHAT_ID.split(",")[0].strip() if TELEGRAM_CHAT_ID else ""
+    admin_id = (
+        (os.environ.get("TELEGRAM_CHAT_ID") or TELEGRAM_CHAT_ID).split(",")[0].strip()
+        if (os.environ.get("TELEGRAM_CHAT_ID") or TELEGRAM_CHAT_ID)
+        else ""
+    )
     if not admin_id or admin_id.startswith("@"):
         return False
 
     pair = trade.get("pair") or trade.get("symbol") or "EURUSD"
     display_pair = f"{pair[:3]}/{pair[3:]}" if len(pair) == 6 else pair
-    direction = trade.get("direction", "LONG").upper()
+    direction = str(trade.get("direction", "LONG")).upper()
     tf = str(trade.get("timeframe", "15M")).upper()
 
     status = "TP_HIT" if (event_type == "TP_HIT" or (realized_r is not None and realized_r > 0)) else "OPEN"
 
+    # Normalize trade coordinates
+    entry = trade.get("entry") or trade.get("entry_price") or 0.0
+    tp = trade.get("take_profit") or trade.get("tp_price") or 0.0
+    sl = trade.get("stop_loss") or trade.get("sl_price") or 0.0
+
+    trade_norm = dict(trade)
+    trade_norm["pair"] = pair
+    trade_norm["symbol"] = pair
+    trade_norm["direction"] = direction
+    trade_norm["entry"] = entry
+    trade_norm["entry_price"] = entry
+    trade_norm["take_profit"] = tp
+    trade_norm["tp_price"] = tp
+    trade_norm["stop_loss"] = sl
+    trade_norm["sl_price"] = sl
+
     # 1. Generate chart if not supplied
     if not chart_bytes:
-        chart_bytes = generate_chart_bytes(trade, trade_status=status, df=df)
+        chart_bytes = generate_chart_bytes(trade_norm, trade_status=status, df=df)
 
     # 2. Dispatch chart photo first
-    entry = trade.get("entry", 0.0)
-    tp = trade.get("take_profit", 0.0)
-    sl = trade.get("stop_loss", 0.0)
     caption_title = "🎯 <b>TAKE PROFIT RESOLVED</b>" if status == "TP_HIT" else "⚡ <b>NEW MARKET SIGNAL</b>"
     photo_caption = (
         f"{caption_title} · <b>{display_pair} ({direction})</b> • <code>{tf}</code>\n"
@@ -980,9 +1050,45 @@ def dispatch_automated_market_content(
         send_contents_photo(admin_id, chart_bytes, caption=photo_caption, bot_token=bot_token)
 
     # 3. Dispatch Master Social Hub with clean copy blocks & inline buttons
-    hub_text = format_master_social_hub(trade, realized_pips=realized_pips, realized_r=realized_r)
+    hub_text = format_master_social_hub(trade_norm, realized_pips=realized_pips, realized_r=realized_r)
     inline_kb = get_inline_action_keyboard(pair)
-    return send_contents_message(admin_id, hub_text, reply_markup=inline_kb, bot_token=bot_token)
+    hub_sent = send_contents_message(admin_id, hub_text, reply_markup=inline_kb, bot_token=bot_token)
+
+    # 4. Automatically generate 1080x1920 video short using real market data and exact execution parameters
+    try:
+        from core.marketing.shorts_generator import generate_trading_short_video
+        v_bytes, v_meta = generate_trading_short_video(
+            pair=pair,
+            timeframe=tf,
+            candle_df=df,
+            style="smc",
+            trade=trade_norm
+        )
+        if v_bytes:
+            v_title = "TAKE PROFIT RESOLVED" if status == "TP_HIT" else "LIVE EXECUTION SIGNAL"
+            v_caption = (
+                f"🎬 <b>{v_title} · {display_pair} ({direction})</b>\n"
+                f"<i>1080x1920 (9:16) · Real Live Execution Replay</i>\n\n"
+                f"Ready to publish to <b>YouTube Shorts</b> & <b>Instagram Reels</b>!"
+            )
+            send_contents_video(
+                admin_id,
+                v_bytes,
+                caption=v_caption,
+                reply_markup=get_methodology_keyboard(pair, current_style="smc"),
+                bot_token=bot_token
+            )
+            short_caption = v_meta.get("ig_caption", "")
+            if short_caption:
+                send_contents_message(
+                    admin_id,
+                    f"📱 <b>VIDEO REEL / SHORTS CAPTION (Tap to copy)</b>\n━━━━━━━━━━━━━━━━━━\n<code>{short_caption}</code>",
+                    bot_token=bot_token
+                )
+    except Exception as e:
+        logger.warning(f"Automated video short dispatch failed: {e}")
+
+    return hub_sent
 
 
 def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) -> bool:

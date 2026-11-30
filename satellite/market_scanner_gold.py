@@ -636,7 +636,7 @@ def check_active_gold_trades(records: Dict[str, Any], cur_bar: pd.Series, record
     return closed_any
 
 
-def send_signal_alert(sig: Dict[str, Any]) -> None:
+def send_signal_alert(sig: Dict[str, Any], df: Optional[pd.DataFrame] = None) -> None:
     """Formats and dispatches Telegram notification for fresh Gold entries."""
     is_test = sig.get("is_test") or "TEST" in str(sig.get("id", "")).upper()
     test_banner = (
@@ -663,8 +663,15 @@ def send_signal_alert(sig: Dict[str, Any]) -> None:
     )
     send_telegram_alert(text)
 
+    # Automated marketing pack & video short dispatch for live bot trades
+    try:
+        from core.marketing.contents_bot import dispatch_automated_market_content
+        dispatch_automated_market_content(trade=sig, event_type="SIGNAL", df=df)
+    except Exception as e:
+        logger.debug(f"Contents bot signal dispatch error for Gold: {e}")
 
-def send_exit_alert(tr: Dict[str, Any], reason: str) -> None:
+
+def send_exit_alert(tr: Dict[str, Any], reason: str, df: Optional[pd.DataFrame] = None) -> None:
     """Formats and dispatches Telegram notification for Gold trade exits."""
     emoji = "🟢" if tr["net_pnl"] > 0 else "🔴"
     text = (
@@ -678,6 +685,20 @@ def send_exit_alert(tr: Dict[str, Any], reason: str) -> None:
         f"• <b>Transaction Friction:</b> ${tr['friction']:.2f}"
     )
     send_telegram_alert(text)
+
+    # If trade was profitable (Take Profit hit), dispatch celebration pack and video short
+    if tr.get("net_pnl", 0) > 0 or reason == "TAKE_PROFIT":
+        try:
+            from core.marketing.contents_bot import dispatch_automated_market_content
+            dispatch_automated_market_content(
+                trade=tr,
+                event_type="TP_HIT",
+                realized_pips=abs(tr.get("exit_price", 0) - tr.get("entry_price", 0)),
+                realized_r=tr.get("r", 1.50),
+                df=df
+            )
+        except Exception as e:
+            logger.debug(f"Contents bot TP dispatch error for Gold: {e}")
 
 
 def run_gold_scan_cycle() -> None:
@@ -960,7 +981,7 @@ def run_gold_scan_cycle() -> None:
     records["alerted_bars"] = alerted_bars[-100:]  # Keep last 100 bars to prevent file growth
     save_gold_records(records)
     logger.info(f"Opened Gold Position: {direction} {lots:.2f} lots @ ${entry_price:.2f} (SL: ${sl_price:.2f}, TP: ${tp_price:.2f})")
-    send_signal_alert(sig_payload)
+    send_signal_alert(sig_payload, df=df_gold)
     sync_gold_worker(records)
 
 
