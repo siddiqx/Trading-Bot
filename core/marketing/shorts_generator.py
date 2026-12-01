@@ -1113,7 +1113,7 @@ def render_progressive_candle_charts(
         plt.savefig(buf, format="png", facecolor="#0d1117", edgecolor="none", dpi=80)
         plt.close(fig)
         buf.seek(0)
-        progressive_charts[k] = Image.open(buf).resize((1080, 1650), Image.Resampling.LANCZOS)
+        progressive_charts[k] = Image.open(buf).resize((1080, 1620), Image.Resampling.LANCZOS)
 
     return progressive_charts, (start_bar, sweep_idx, entry_idx, end_bar)
 
@@ -1272,11 +1272,11 @@ def generate_trading_short_video(
         ]
 
         if st in ("pa", "priceaction", "price_action"):
-            method_badge = "📈 PRICE ACTION"
+            method_badge = "◆ PRICE ACTION"
         elif st in ("ict", "innercircle", "inner_circle"):
-            method_badge = "🎯 ICT MODEL"
+            method_badge = "◆ ICT MODEL"
         else:
-            method_badge = "🏦 SMART MONEY"
+            method_badge = "◆ SMART MONEY"
 
         for frame_idx in range(total_frames):
             progress = (frame_idx + 1) / total_frames
@@ -1297,13 +1297,14 @@ def generate_trading_short_video(
             canvas = Image.new("RGB", (w, h), color=(13, 17, 23))
             draw = ImageDraw.Draw(canvas)
 
-            # Minimalist Top Header (Clean, sleek, no giant borders)
-            draw.text((60, 45), f"{method_badge} · {norm_pair} · {timeframe}", font=font_bold_lg, fill=(255, 215, 0))
-            draw.text((w - 60, 48), config["title"], font=font_bold_md, fill=(200, 205, 215), anchor="ra")
-            draw.line([60, 95, w - 60, 95], fill=(30, 34, 45), width=1)
+            # Two-row Top Header (Zero text overlap, clean QuantFlow FX branding)
+            draw.text((60, 32), f"{method_badge} · {norm_pair} · {timeframe}", font=font_bold_md, fill=(255, 215, 0))
+            draw.text((w - 60, 34), "QUANTFLOW FX", font=font_bold_sm, fill=(0, 229, 255), anchor="ra")
+            draw.text((60, 72), config["title"], font=font_bold_md, fill=(215, 220, 230))
+            draw.line([60, 112, w - 60, 112], fill=(30, 34, 45), width=1)
 
-            # Paste Full-Screen Unobstructed Chart (y: 100 to 1750)
-            canvas.paste(active_chart, (0, 100))
+            # Paste Full-Screen Unobstructed Chart (y: 120 to 1740)
+            canvas.paste(active_chart, (0, 120))
 
             # Bottom Lower-Third Points (NO BOXES! Clean, hyper-professional open typography)
             tag_text, main_text, sub_text, tag_color = points[cur_phase]
