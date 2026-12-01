@@ -1102,7 +1102,7 @@ def dispatch_automated_market_content(
                 )
                 publish_to_youtube_shorts(
                     v_bytes,
-                    title=f"{display_pair} {direction} {v_title} | CCRS Institutional",
+                    title=f"{display_pair} {direction} {v_title} | QuantFlow FX",
                     description=yt_caption,
                 )
                 publish_reel_to_instagram_bytes(

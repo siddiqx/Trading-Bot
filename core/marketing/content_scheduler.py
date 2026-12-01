@@ -290,7 +290,7 @@ def run_automated_content_schedule(
             if dry_run
             else publish_to_youtube_shorts(
                 v_bytes,
-                title=f"{pair} {methodology.upper()} Live Analysis | CCRS Institutional",
+                title=f"{pair} {methodology.upper()} Live Analysis | QuantFlow FX",
                 description=caption,
             )
         )
