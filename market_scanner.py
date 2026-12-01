@@ -50,38 +50,23 @@ else:
     logger.warning("TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not configured in environment. Outbound alerts will be suppressed.")
 
 
-def is_forex_market_open(dt: datetime | None = None) -> bool:
-    """
-    Checks whether global institutional Forex markets are open.
-    Forex markets close:
-      - Every Friday at 17:00 New York time (21:00 UTC during EDT / 22:00 UTC during EST).
-    Markets reopen:
-      - Every Sunday at 17:00 New York time (21:00 UTC during EDT / 22:00 UTC during EST).
-    Saturday and Sunday morning/afternoon are 100% CLOSED.
-    """
-    if dt is None:
-        dt = datetime.now(timezone.utc)
-    elif dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-
-    ny_tz = ZoneInfo("America/New_York")
-    ny_time = dt.astimezone(ny_tz)
-
-    day = ny_time.weekday()  # 0=Mon, 1=Tue, 2=Wed, 3=Thu, 4=Fri, 5=Sat, 6=Sun
-    hour = ny_time.hour
-    minute = ny_time.minute
-
-    # Closed all day Saturday (day 5)
-    if day == 5:
-        return False
-    # Closed Friday after 17:00 NY (day 4)
-    if day == 4 and (hour > 17 or (hour == 17 and minute >= 0)):
-        return False
-    # Closed Sunday before 17:00 NY (day 6)
-    if day == 6 and hour < 17:
-        return False
-
-    return True
+from core.engine import (
+    SYMBOLS,
+    TIMEFRAMES,
+    fetch_candles,
+    get_live_price,
+    is_forex_market_open,
+    is_forex_weekend_flat_cutoff,
+    validate_candle_freshness,
+    compute_indicators,
+    get_session_quality,
+    _count_distinct_unprotected_slots,
+    calculate_liquidity_bounds_tp_sl,
+    count_usd_direction_exposure,
+    get_usd_directional_bias,
+    is_pair_in_post_loss_cooldown,
+    calculate_consecutive_wins,
+)
 
 
 from core.instrument_validator import (
@@ -307,95 +292,7 @@ def ensure_telegram_webhook_active() -> bool:
     return False
 
 
-def get_usd_directional_bias(symbol: str, direction: str) -> int:
-    """
-    Evaluates net USD directional bias (+1 for Long USD, -1 for Short USD).
-    EURUSD, GBPUSD, AUDUSD: Quote is USD.
-      LONG pair -> Short USD (-1)
-      SHORT pair -> Long USD (+1)
-    USDJPY, USDCHF, USDCAD: Base is USD.
-      LONG pair -> Long USD (+1)
-      SHORT pair -> Short USD (-1)
-    """
-    clean = (symbol or "").strip().upper().replace("=X", "").replace("/", "").replace("_", "").replace(".", "")
-    is_long = direction.strip().upper() in ["LONG", "BUY"]
-
-    if clean in ["EURUSD", "GBPUSD", "AUDUSD"]:
-        return -1 if is_long else 1
-    if clean in ["USDJPY", "USDCHF", "USDCAD"]:
-        return 1 if is_long else -1
-    return 0
-
-
-def _count_distinct_unprotected_slots(active_trades: dict) -> int:
-    """Count unique logical trade slots (PAIR_TIMEFRAME) that are currently unprotected.
-
-    Prevents multi-account mirrored positions (e.g., EURUSD_15M_acc1, EURUSD_15M_acc2)
-    from artificially inflating the concurrent portfolio cap.
-    """
-    distinct_slots = set()
-    for k, t in active_trades.items():
-        if not isinstance(t, dict) or t.get("be_active", False):
-            continue
-        sym = (t.get("pair") or t.get("symbol") or k.split("_")[0]).strip().upper()
-        tf = (t.get("timeframe") or "15M").strip().upper()
-        distinct_slots.add(f"{sym}_{tf}")
-    return len(distinct_slots)
-
-
-def count_usd_direction_exposure(active_trades: dict, target_bias: int) -> int:
-    """
-    Counts distinct unprotected trading slots sharing the target USD bias.
-    Positions that have de-risked to Breakeven (+1.0R banked) are excluded from floating risk.
-    """
-    distinct_slots = set()
-    for k, t in active_trades.items():
-        if not isinstance(t, dict) or t.get("be_active", False):
-            continue
-        sym = t.get("symbol") or t.get("pair") or k.split("_")[0]
-        dir_str = t.get("direction", "")
-        if get_usd_directional_bias(sym, dir_str) == target_bias:
-            tf = (t.get("timeframe") or "15M").strip().upper()
-            distinct_slots.add(f"{sym.strip().upper()}_{tf}")
-    return len(distinct_slots)
-
-
-def is_pair_in_post_loss_cooldown(records: dict, pair_name: str, cooldown_minutes: float = 60.0) -> tuple[bool, float]:
-    """
-    Checks if a currency pair is in a mandatory post-loss lockout period (e.g. 60 min on 15M).
-    Prevents repeated stop-outs caused by choppy range consolidation or whipsaws.
-    """
-    completed = records.get("completed_trades", [])
-    if not completed:
-        return False, 0.0
-
-    clean_pair = pair_name.strip().upper()
-    pair_trades = [
-        t for t in completed 
-        if (t.get("pair") or t.get("symbol") or "").strip().upper() == clean_pair
-    ]
-    if not pair_trades:
-        return False, 0.0
-
-    last_trade = pair_trades[-1]
-    if last_trade.get("outcome") != "LOSS":
-        return False, 0.0
-
-    closed_at_str = last_trade.get("closed_at")
-    if not closed_at_str:
-        return False, 0.0
-
-    try:
-        closed_dt = datetime.fromisoformat(closed_at_str.replace("Z", "+00:00"))
-        now_dt = datetime.now(timezone.utc)
-        elapsed_mins = (now_dt - closed_dt).total_seconds() / 60.0
-        if elapsed_mins < cooldown_minutes:
-            remaining = cooldown_minutes - elapsed_mins
-            return True, remaining
-    except Exception:
-        pass
-
-    return False, 0.0
+# Risk & exposure helpers imported from core.engine.risk_manager
 
 
 def load_state():
@@ -2108,47 +2005,7 @@ def broadcast_commercial_signal(sig: dict, state: dict, extra_footer: str = "", 
     return results
 
 
-def calculate_consecutive_wins(
-    completed_trades: list,
-    current_outcome: str = "WIN",
-    current_trade_id: str = ""
-) -> int:
-    """
-    Calculate the consecutive win streak including the current resolved trade.
-    Break-even and cancelled trades are treated as neutral and do not break the streak.
-    A loss resets the streak.
-    """
-    if str(current_outcome).upper() != "WIN":
-        return 0
-
-    streak = 0
-    already_appended = False
-    if completed_trades and current_trade_id and completed_trades[-1].get("trade_id") == current_trade_id:
-        already_appended = True
-
-    if not already_appended:
-        streak += 1
-
-    for tr in reversed(completed_trades):
-        if already_appended and tr.get("trade_id") == current_trade_id:
-            streak += 1
-            continue
-
-        outcome = str(tr.get("outcome", "")).upper()
-        if outcome == "WIN":
-            streak += 1
-        elif outcome in ("BREAK_EVEN", "CANCELLED", "EXPIRED_UNFILLED", "EXPIRED"):
-            continue
-        elif outcome == "LOSS":
-            break
-        else:
-            r = float(tr.get("realized_r", 0.0))
-            if r > 0.05:
-                streak += 1
-            elif r < -0.05:
-                break
-
-    return streak
+# calculate_consecutive_wins imported from core.engine.trade_lifecycle
 
 
 def format_public_tp_celebration(
@@ -2526,78 +2383,7 @@ def check_and_send_periodic_vip_broadcast(state: dict, now_dt: datetime | None =
     return False
 
 
-def get_live_price(ticker: str, pip: float, digits: int) -> float | None:
-    """
-    Fetch the true current live price for a forex ticker via Yahoo Finance.
-    Gold (XAUUSD) is strictly excluded.
-    """
-    if is_gold_symbol(ticker):
-        logger.warning(f"get_live_price rejected for {ticker}: Gold is strictly excluded.")
-        return None
-
-    try:
-        yf_url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?range=1d&interval=5m"
-        with httpx.Client(timeout=6.0) as c:
-            r = c.get(yf_url, headers={"User-Agent": "Mozilla/5.0"})
-            if r.status_code == 200:
-                result = r.json().get("chart", {}).get("result")
-                if result:
-                    quotes = result[0].get("indicators", {}).get("quote", [{}])[0]
-                    closes = [x for x in (quotes.get("close") or []) if x is not None]
-                    if closes:
-                        return round(closes[-1], digits)
-        return None
-    except Exception as e:
-        logger.debug(f"get_live_price notice for {ticker}: {e}")
-        return None
-
-
-
-def fetch_candles(ticker: str, interval: str, range_days: str = "7d") -> pd.DataFrame:
-
-    """Fetch candles from Yahoo Finance for approved Forex pairs only."""
-    if is_gold_symbol(ticker):
-        logger.warning(f"fetch_candles rejected for {ticker}: Gold is strictly excluded.")
-        return pd.DataFrame()
-
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?range={range_days}&interval={interval}"
-    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
-    
-    try:
-        with httpx.Client(timeout=15.0) as client:
-            resp = client.get(url, headers=headers)
-            if resp.status_code != 200:
-                logger.warning(f"Fetch failed for {ticker} ({interval}): HTTP {resp.status_code}")
-                return pd.DataFrame()
-            
-            data = resp.json()
-            result = data.get("chart", {}).get("result")
-            if not result:
-                return pd.DataFrame()
-            
-            timestamps = result[0].get("timestamp", [])
-            quotes = result[0].get("indicators", {}).get("quote", [{}])[0]
-            
-            if not timestamps or "close" not in quotes:
-                return pd.DataFrame()
-            
-            df = pd.DataFrame({
-                "timestamp": timestamps,
-                "open": quotes.get("open", []),
-                "high": quotes.get("high", []),
-                "low": quotes.get("low", []),
-                "close": quotes.get("close", []),
-                "volume": quotes.get("volume", [0] * len(timestamps))
-            })
-            
-            # Clean missing data (weekends / empty ticks)
-            df = df.dropna(subset=["open", "high", "low", "close"]).copy()
-            df["time"] = pd.to_datetime(df["timestamp"], unit="s", utc=True)
-            df = df.sort_values("time").reset_index(drop=True)
-            return df
-    except Exception as e:
-        logger.error(f"Error fetching {ticker} ({interval}): {e}")
-        return pd.DataFrame()
+# get_live_price & fetch_candles imported from core.engine.data_feed
 
 
 def compute_ccrs_matrix(range_days: str = "30d", as_of: datetime | None = None) -> dict | None:
@@ -2851,105 +2637,7 @@ def fetch_5m_entry_trigger(
         return None
 
 
-def compute_indicators(df: pd.DataFrame, donchian_len: int = 20) -> pd.DataFrame:
-    """Compute technical indicators matching strategy specifications."""
-    df = df.copy()
-    
-    # EMAs
-    df["ema20"] = df["close"].ewm(span=20, adjust=False).mean()
-    df["ema50"] = df["close"].ewm(span=50, adjust=False).mean()
-    df["ema20_slope"] = df["ema20"] - df["ema20"].shift(2)
-
-    # Statistical Bollinger Bands (20-EMA, 2.0 std for Asian Night Scalper)
-    df["std20"] = df["close"].rolling(20).std()
-    df["bb_upper"] = df["ema20"] + (2.0 * df["std20"])
-    df["bb_lower"] = df["ema20"] - (2.0 * df["std20"])
-    
-    # Donchian Breakout Levels (using previous completed bars)
-    df["donch_high"] = df["high"].shift(1).rolling(donchian_len).max()
-    df["donch_low"] = df["low"].shift(1).rolling(donchian_len).min()
-    df["donch_high10"] = df["high"].shift(1).rolling(10).max()
-    df["donch_low10"] = df["low"].shift(1).rolling(10).min()
-    
-    # ATR (14) — Wilder smoothing
-    tr = pd.concat([
-        df["high"] - df["low"],
-        (df["high"] - df["close"].shift(1)).abs(),
-        (df["low"] - df["close"].shift(1)).abs()
-    ], axis=1).max(axis=1)
-    df["atr"] = tr.ewm(alpha=1.0/14.0, adjust=False).mean()
-    
-    # RSI (14)
-    delta = df["close"].diff()
-    gain = delta.clip(lower=0)
-    loss = -delta.clip(upper=0)
-    avg_gain = gain.ewm(alpha=1.0/14.0, adjust=False).mean()
-    avg_loss = loss.ewm(alpha=1.0/14.0, adjust=False).mean()
-    rs = avg_gain / (avg_loss + 1e-9)
-    df["rsi"] = 100.0 - (100.0 / (1.0 + rs))
-
-    # ADX (14) — Wilder smoothing
-    high = df["high"]
-    low = df["low"]
-    prev_high = high.shift(1)
-    prev_low = low.shift(1)
-    plus_dm = (high - prev_high).clip(lower=0)
-    minus_dm = (prev_low - low).clip(lower=0)
-    cond_plus = plus_dm > minus_dm
-    cond_minus = minus_dm > plus_dm
-    plus_dm_clean = np.where(cond_plus, plus_dm, 0.0)
-    minus_dm_clean = np.where(cond_minus, minus_dm, 0.0)
-    tr14 = tr.ewm(alpha=1.0/14.0, adjust=False).mean()
-    plus_di = 100.0 * pd.Series(plus_dm_clean, index=df.index).ewm(alpha=1.0/14.0, adjust=False).mean() / (tr14 + 1e-9)
-    minus_di = 100.0 * pd.Series(minus_dm_clean, index=df.index).ewm(alpha=1.0/14.0, adjust=False).mean() / (tr14 + 1e-9)
-    dx = 100.0 * (plus_di - minus_di).abs() / (plus_di + minus_di + 1e-9)
-    df["adx"] = dx.ewm(alpha=1.0/14.0, adjust=False).mean()
-    df["plus_di"] = plus_di
-    df["minus_di"] = minus_di
-
-    # ICT 10-Bar Fractal Swing High/Low Levels (Completed Bars Only)
-    df["sw10_high"] = high.where(high == high.rolling(15, center=True).max()).shift(8).ffill()
-    df["sw10_low"] = low.where(low == low.rolling(15, center=True).min()).shift(8).ffill()
-
-    # ICT Asian Session Range (00:00 - 06:00 UTC)
-    if "time" in df.columns:
-        times_dt = pd.to_datetime(df["time"], utc=True)
-        asian_mask = (times_dt.dt.hour >= 0) & (times_dt.dt.hour < 6)
-        asian_bars = df[asian_mask]
-        if not asian_bars.empty:
-            asia_h_map = asian_bars.groupby(times_dt[asian_mask].dt.date)["high"].max().to_dict()
-            asia_l_map = asian_bars.groupby(times_dt[asian_mask].dt.date)["low"].min().to_dict()
-            df["asia_high"] = times_dt.dt.date.map(asia_h_map).ffill()
-            df["asia_low"] = times_dt.dt.date.map(asia_l_map).ffill()
-        else:
-            df["asia_high"] = np.nan
-            df["asia_low"] = np.nan
-    else:
-        df["asia_high"] = np.nan
-        df["asia_low"] = np.nan
-    
-    return df
-
-
-def get_session_quality(now_utc: datetime) -> tuple[str, float, str]:
-    """
-    Returns (session_name, score_multiplier, session_icon) based on UTC hour.
-    Score multipliers derived from forensic audit session performance:
-      London          : 51.1% WR, +0.272R expectancy, 1.63 PF  -> best active session
-      NY Afternoon    : 52.8% WR, +0.099R expectancy, 1.28 PF  -> solid
-      Asian/Tokyo     : 47.8% WR, +0.187R expectancy, 1.43 PF  -> decent
-      London/NY Overlap: 33.3% WR, -0.218R expectancy, 0.62 PF -> blocked upstream
-      Late NY/Pacific : 66.7% WR, +0.833R expectancy (n=3, too small) -> allow cautiously
-    """
-    h = now_utc.hour
-    if 6 <= h < 12:
-        return "London Institutional Session", 1.05, "🇬🇧"
-    elif 12 <= h < 17:
-        return "London/NY Overlap Session", 1.0, "🇬🇧🇺🇸"
-    elif 17 <= h < 21:
-        return "Late New York (Off-Peak)", 0.85, "🇺🇸"
-    else:
-        return "Asian Night Mean-Reversion Session", 1.15, "🌏🌙"
+# compute_indicators & get_session_quality imported from core.engine.ccrs_model
 
 
 def find_ict_liquidity_target(
@@ -3020,127 +2708,7 @@ def find_ict_liquidity_target(
         return None, 0.0, None
 
 
-def calculate_liquidity_bounds_tp_sl(
-    df: pd.DataFrame,
-    entry: float,
-    is_long: bool,
-    pair_name: str,
-    pip: float,
-    digits: int,
-    invalidation_level: float | None = None,
-    min_pips: float = 15.0,
-    max_pips: float = 25.0
-) -> tuple[float, float, float, float, float, str]:
-    """
-    Computes Take Profit and Stop Loss based on Strong Institutional Liquidity Zones,
-    strictly bounded between 15.0 and 25.0 pips (never above 25p, never below 15p).
-
-    Liquidity Architecture:
-      - Longs: Targets Buy-Side Liquidity (BSL) pools (5-bar fractal swing highs, Asian session high,
-        10-bar swing high, or Donchian resistance).
-      - Shorts: Targets Sell-Side Liquidity (SSL) pools (5-bar fractal swing lows, Asian session low,
-        10-bar swing low, or Donchian support).
-      - Invalidation: Anchored to origin Order Block boundaries or liquidity sweep extremes.
-      - Mathematical bounds: 15.0 <= tp_pips <= 25.0 and 15.0 <= sl_pips <= 25.0.
-      - Positive Expectancy: Ensures R:R >= 1.0 (typically 1.10R - 1.50R).
-
-    Returns:
-      (take_profit, stop_loss, tp_pips, sl_pips, rr, target_type)
-    """
-    # Enforce Canonical Strategy Exits: Fixed Canonical SL / TP (Pure Binary 1:1.50 R:R)
-    dir_str = "LONG" if is_long else "SHORT"
-    tp, sl = calculate_tp_sl(entry, dir_str, pair_name, CANONICAL_TAKE_PROFIT_PIPS, CANONICAL_STOP_LOSS_PIPS)
-    return float(tp), float(sl), CANONICAL_TAKE_PROFIT_PIPS, CANONICAL_STOP_LOSS_PIPS, CANONICAL_RISK_REWARD_RATIO, f"Canonical 1:1.50 Target ({CANONICAL_TAKE_PROFIT_PIPS}p TP / {CANONICAL_STOP_LOSS_PIPS}p SL)"
-
-    if isinstance(df, list):
-        df = pd.DataFrame(df)
-
-    highs = df["high"].values
-    lows = df["low"].values
-    n = len(df)
-    closed_idx = n - 1
-
-    if is_long:
-        # Invalidation (Stop Loss) for LONG
-        if invalidation_level is not None and invalidation_level < entry:
-            raw_sl_pips = ((entry - invalidation_level) + (1.5 * pip)) / pip
-        else:
-            atr_val = float(df["atr"].iloc[-1]) if "atr" in df.columns else (12.0 * pip)
-            raw_sl_pips = (1.5 * atr_val) / pip
-        sl_pips = round(max(min_pips, min(max_pips, raw_sl_pips)), 1)
-
-        # Take Profit: Search for confirmed Buy-Side Liquidity (BSL)
-        bsl_candidates = []
-        for k in range(closed_idx - 3, max(2, closed_idx - 80), -1):
-            if (highs[k] >= highs[k-1] and highs[k] >= highs[k-2] and
-                    highs[k] >= highs[k+1] and highs[k] >= highs[k+2]):
-                dist = (highs[k] - entry) / pip
-                if min_pips <= dist <= max_pips:
-                    bsl_candidates.append(dist)
-
-        if "asia_high" in df.columns:
-            asia_h = df["asia_high"].iloc[-1]
-            if not pd.isna(asia_h) and asia_h > entry:
-                dist_asia = (asia_h - entry) / pip
-                if min_pips <= dist_asia <= max_pips:
-                    bsl_candidates.append(dist_asia)
-
-        if bsl_candidates:
-            # Nearest qualifying BSL pool (avoids reversals before deep targets)
-            tp_pips = round(min(bsl_candidates), 1)
-            target_name = f"Structural BSL Pool ({tp_pips}p)"
-        else:
-            tp_pips = round(min(max_pips, max(min_pips, sl_pips * 1.25)), 1)
-            target_name = f"Calibrated Institutional Target ({tp_pips}p)"
-
-        if tp_pips < sl_pips:
-            tp_pips = round(min(max_pips, max(tp_pips, sl_pips)), 1)
-
-        tp = round(entry + (tp_pips * pip), digits)
-        sl = round(entry - (sl_pips * pip), digits)
-        rr = round(tp_pips / sl_pips, 2)
-        return float(tp), float(sl), float(tp_pips), float(sl_pips), float(rr), target_name
-
-    else:
-        # Invalidation (Stop Loss) for SHORT
-        if invalidation_level is not None and invalidation_level > entry:
-            raw_sl_pips = ((invalidation_level - entry) + (1.5 * pip)) / pip
-        else:
-            atr_val = float(df["atr"].iloc[-1]) if "atr" in df.columns else (12.0 * pip)
-            raw_sl_pips = (1.5 * atr_val) / pip
-        sl_pips = round(max(min_pips, min(max_pips, raw_sl_pips)), 1)
-
-        # Take Profit: Search for confirmed Sell-Side Liquidity (SSL)
-        ssl_candidates = []
-        for k in range(closed_idx - 3, max(2, closed_idx - 80), -1):
-            if (lows[k] <= lows[k-1] and lows[k] <= lows[k-2] and
-                    lows[k] <= lows[k+1] and lows[k] <= lows[k+2]):
-                dist = (entry - lows[k]) / pip
-                if min_pips <= dist <= max_pips:
-                    ssl_candidates.append(dist)
-
-        if "asia_low" in df.columns:
-            asia_l = df["asia_low"].iloc[-1]
-            if not pd.isna(asia_l) and asia_l < entry:
-                dist_asia = (entry - asia_l) / pip
-                if min_pips <= dist_asia <= max_pips:
-                    ssl_candidates.append(dist_asia)
-
-        if ssl_candidates:
-            # Nearest qualifying SSL pool (avoids reversals before deep targets)
-            tp_pips = round(min(ssl_candidates), 1)
-            target_name = f"Structural SSL Pool ({tp_pips}p)"
-        else:
-            tp_pips = round(min(max_pips, max(min_pips, sl_pips * 1.25)), 1)
-            target_name = f"Calibrated Institutional Target ({tp_pips}p)"
-
-        if tp_pips < sl_pips:
-            tp_pips = round(min(max_pips, max(tp_pips, sl_pips)), 1)
-
-        tp = round(entry - (tp_pips * pip), digits)
-        sl = round(entry + (sl_pips * pip), digits)
-        rr = round(tp_pips / sl_pips, 2)
-        return float(tp), float(sl), float(tp_pips), float(sl_pips), float(rr), target_name
+# calculate_liquidity_bounds_tp_sl imported from core.engine.risk_manager
 
 
 def check_htf_alignment(ticker: str, tf: str, is_long: bool) -> tuple[bool, str]:
