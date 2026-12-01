@@ -1,7 +1,9 @@
 """TradingView and Telegram Webhook API endpoints."""
 
 import hmac
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+import json
+import os
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
 from app.config import get_settings, Settings
 from app.database.database import get_db
@@ -126,4 +128,43 @@ async def receive_contents_bot_update(
     handled = handle_contents_bot_update(update)
     return {"ok": True, "handled": bool(handled)}
 
-    return {"ok": True}
+
+@router.post(
+    "/whop",
+    summary="Receive Whop membership lifecycle webhooks (VIP activation & revocation)",
+)
+async def receive_whop_webhook(
+    request: Request,
+    db: Session = Depends(get_db),
+    x_whop_signature: str | None = Header(default=None),
+    whop_signature: str | None = Header(default=None),
+):
+    """Verifies Whop HMAC-SHA256 signature and updates VIP Telegram/Discord entitlements."""
+    from core.vip_entitlements import process_whop_webhook_event, verify_whop_signature
+
+    raw_body = await request.body()
+    whop_secret = (os.environ.get("WHOP_WEBHOOK_SECRET") or "").strip()
+    sig_header = x_whop_signature or whop_signature
+    if whop_secret and not verify_whop_signature(raw_body, sig_header, whop_secret):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid Whop webhook signature",
+        )
+
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid JSON payload")
+
+    return process_whop_webhook_event(payload, session=db)
+
+
+@router.get(
+    "/vip/stats",
+    summary="Get active and expired VIP membership counts",
+)
+def get_vip_membership_stats(db: Session = Depends(get_db)):
+    from app.database.models import VipMembershipModel
+    active_count = db.query(VipMembershipModel).filter(VipMembershipModel.status == "ACTIVE").count()
+    expired_count = db.query(VipMembershipModel).filter(VipMembershipModel.status != "ACTIVE").count()
+    return {"active_vip_members": active_count, "inactive_vip_members": expired_count}

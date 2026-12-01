@@ -169,3 +169,32 @@ class AuditEventModel(Base):
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
+
+
+class VipMembershipModel(Base):
+    """Commercial VIP subscription entitlements synchronized from Whop webhooks."""
+
+    __tablename__ = "vip_memberships"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    whop_membership_id = Column(String(128), unique=True, index=True, nullable=False)
+    whop_user_id = Column(String(128), index=True, nullable=True)
+    email = Column(String(255), index=True, nullable=True)
+    telegram_user_id = Column(String(64), index=True, nullable=True)
+    discord_user_id = Column(String(64), index=True, nullable=True)
+    plan_id = Column(String(128), nullable=True)
+    status = Column(String(24), index=True, nullable=False, default="ACTIVE")  # ACTIVE | EXPIRED | CANCELLED
+    invite_link = Column(String(255), nullable=True)
+    expires_at = Column(DateTime, nullable=True)
+    metadata_json = Column(Text, nullable=False, default="{}")
+    created_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+    updated_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
