@@ -559,78 +559,60 @@ def build_live_youtube_comments(
     timeframe: str,
     timeline: str,
     candle_df: Optional[pd.DataFrame] = None,
+    variant: int = 0,
 ) -> Dict[str, Any]:
     """
-    Generates natural, human-sounding YouTube comments anchored to real market
-    candles for (pair, timeframe, date+session) — zero links, zero spam.
+    Instantaneously generates natural, human, engagement-focused YouTube comments
+    tailored to (pair, timeframe, date+session) — zero prices, zero signal spam, zero HTTP lag.
     """
+    from datetime import datetime, timedelta, timezone
+
     norm_pair = normalize_asset_symbol(pair)
     display_pair = "Gold" if norm_pair == "XAUUSD" else (
         f"{norm_pair[:3]}/{norm_pair[3:]}" if len(norm_pair) == 6 else norm_pair
     )
     tf = timeframe.upper()
-    tf_map = {
-        "5M": ("5m", "3d"),
-        "15M": ("15m", "5d"),
-        "1H": ("1h", "10d"),
-        "4H": ("1h", "20d"),
-    }
-    interval, rng = tf_map.get(tf, ("15m", "5d"))
+    tl = timeline.lower().strip()
+    now_utc = datetime.now(timezone.utc)
 
-    df = candle_df if (candle_df is not None and not candle_df.empty) else fetch_candles_for_pair(
-        norm_pair, interval=interval, range_days=rng
-    )
-    is_gold = norm_pair == "XAUUSD"
-    digits = 2 if is_gold else (3 if "JPY" in norm_pair else 5)
+    if tl == "week-all":
+        tl_phrase = "this week's price action"
+    else:
+        if tl.startswith("yest-"):
+            days_back = 3 if now_utc.weekday() == 0 else (2 if now_utc.weekday() == 6 else 1)
+            target_date = (now_utc - timedelta(days=days_back)).date()
+            day_word = "yesterday's"
+        else:
+            target_date = now_utc.date()
+            day_word = "today's"
+        date_str = target_date.strftime("%b %d")
+        if tl.endswith("-london"):
+            tl_phrase = f"{day_word} London session ({date_str})"
+        elif tl.endswith("-ny"):
+            tl_phrase = f"{day_word} NY session ({date_str})"
+        else:
+            tl_phrase = f"today's live session ({date_str})"
 
-    if df is None or len(df) < 10:
-        tl_fallback = timeline.replace("-", " ")
-        return {
-            "ok": False,
-            "pair": display_pair,
-            "tf": tf,
-            "timeline": tl_fallback,
-            "comments": [
-                f"Clean breakdown on {display_pair} {tf}. Personally waiting for a clear liquidity sweep and {tf} displacement close before committing during {tl_fallback}.",
-                f"Agreed on the {display_pair} structure here — patience around {tl_fallback} saves so many premature stop-outs when liquidity hasn't been purged yet.",
-            ],
-        }
+    insight_pool = [
+        f"Great {tf} breakdown on {display_pair}. Waiting out the early chop during {tl_phrase} instead of forcing the first move is what separates consistent traders from over-traders.",
+        f"Really clean read on {display_pair} ({tf}). Most people get caught chasing mid-range candles in {tl_phrase} — letting structure confirm first saves so much drawdown.",
+        f"Appreciate how clear you kept this {display_pair} {tf} review. Staying disciplined through {tl_phrase} when volatility spikes is underrated.",
+        f"Solid perspective on {display_pair} for {tl_phrase}. On the {tf}, patience for clean confirmation beats trying to catch the exact tick every time.",
+    ]
+    question_pool = [
+        f"When {display_pair} moves like this on the {tf} during {tl_phrase}, do you prefer scaling risk down slightly or sticking to your normal lot size?",
+        f"Clean {tf} walkthrough on {display_pair} — on days like {tl_phrase}, do you wait for a full {tf} candle close before entering or use limit orders?",
+        f"On {display_pair} {tf} setups around {tl_phrase}, what usually invalidates your bias faster — a sudden news spike or a slow range?",
+        f"Nice breakdown for {tl_phrase}. Do you stay strictly on the {tf} for execution on {display_pair}, or drop down to a lower timeframe for confirmation?",
+    ]
 
-    recent, tl_phrase = _slice_df_for_session_window(df, timeline)
-    recent = recent.tail(30).copy()
-    closes = recent["close"].astype(float)
-    highs = recent["high"].astype(float)
-    lows = recent["low"].astype(float)
-
-    last_px = float(closes.iloc[-1])
-    ema20 = float(closes.ewm(span=min(20, len(closes)), adjust=False).mean().iloc[-1])
-    bsl = float(highs.iloc[:-1].max()) if len(highs) > 1 else float(highs.max())
-    ssl = float(lows.iloc[:-1].min()) if len(lows) > 1 else float(lows.min())
-    bullish = last_px >= ema20
-    bias_word = "holding above the 20-EMA" if bullish else "heavy below the 20-EMA"
-    key_pool = bsl if bullish else ssl
-    opp_pool = ssl if bullish else bsl
-    pool_side = "buy-side highs" if bullish else "sell-side lows"
-    sweep_side = "sell-side lows" if bullish else "buy-side highs"
-
-    c1 = (
-        f"Watching that exact {display_pair} {tf} area from {tl_phrase}. "
-        f"Price was {bias_word} near {last_px:.{digits}f}, so tapping liquidity around {opp_pool:.{digits}f} first before targeting "
-        f"{key_pool:.{digits}f} makes total sense."
-    )
-    c2 = (
-        f"Solid {tf} read on {display_pair} for {tl_phrase} — key thing was whether it sweeps {sweep_side} at {opp_pool:.{digits}f} "
-        f"or expands straight for the {pool_side} resting around {key_pool:.{digits}f}. Did you wait for the {tf} close before entering?"
-    )
+    idx = int(variant) % len(insight_pool)
     return {
         "ok": True,
         "pair": display_pair,
         "tf": tf,
         "timeline": tl_phrase,
-        "last_px": f"{last_px:.{digits}f}",
-        "bsl": f"{bsl:.{digits}f}",
-        "ssl": f"{ssl:.{digits}f}",
-        "comments": [c1, c2],
+        "comments": [insight_pool[idx], question_pool[idx]],
     }
 
 
@@ -1415,23 +1397,20 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
             parts = data.split("_")
             if len(parts) >= 5:
                 p, tf_sel, tl_sel = parts[2].upper(), parts[3].upper(), parts[4].lower()
-                res = build_live_youtube_comments(p, tf_sel, tl_sel)
-                live_meta = (
-                    f"Live: <code>{res['last_px']}</code> | BSL: <code>{res['bsl']}</code> | SSL: <code>{res['ssl']}</code>\n"
-                    if res.get("ok")
-                    else "<i>Live feed unavailable — generated structure-safe comments:</i>\n"
-                )
+                var_idx = int(parts[5]) if len(parts) >= 6 and parts[5].isdigit() else 0
+                res = build_live_youtube_comments(p, tf_sel, tl_sel, variant=var_idx)
+                next_var = (var_idx + 1) % 4
                 txt = (
-                    f"💬 <b>READY YOUTUBE COMMENTS · {res['pair']} ({res['tf']})</b>\n"
-                    f"{live_meta}"
+                    f"💬 <b>YOUTUBE COMMENTS · {res['pair']} ({res['tf']})</b>\n"
+                    f"🕒 <i>{res['timeline']}</i>\n"
                     f"━━━━━━━━━━━━━━━━━━\n\n"
-                    f"<b>Option 1 (Tap to copy):</b>\n<code>{res['comments'][0]}</code>\n\n"
-                    f"<b>Option 2 (Question / Reply Magnet):</b>\n<code>{res['comments'][1]}</code>"
+                    f"<b>Option 1 (Engagement Insight — Tap to copy):</b>\n<code>{res['comments'][0]}</code>\n\n"
+                    f"<b>Option 2 (Reply Magnet Question):</b>\n<code>{res['comments'][1]}</code>"
                 )
                 kb = {
                     "inline_keyboard": [
                         [
-                            {"text": "🔄 Refresh Live Data", "callback_data": f"cmt_go_{p}_{tf_sel}_{tl_sel}"},
+                            {"text": "🔄 New Variations", "callback_data": f"cmt_go_{p}_{tf_sel}_{tl_sel}_{next_var}"},
                             {"text": "🆕 New Pair", "callback_data": "cmt_start"},
                         ]
                     ]
@@ -1935,13 +1914,13 @@ def process_contents_bot_pending_updates(bot_token: Optional[str] = None, offset
     if os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules:
         return None
 
-    url = f"https://api.telegram.org/bot{token}/getUpdates?timeout=2"
+    url = f"https://api.telegram.org/bot{token}/getUpdates?timeout=25"
     if offset:
         url += f"&offset={offset}"
 
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "ContentsBot/1.0"})
-        with urllib.request.urlopen(req, timeout=8) as resp:
+        with urllib.request.urlopen(req, timeout=32) as resp:
             data = json.loads(resp.read().decode())
             updates = data.get("result", [])
             return _dispatch_updates_batch(updates, bot_token=token, offset=offset)
@@ -1951,7 +1930,7 @@ def process_contents_bot_pending_updates(bot_token: Optional[str] = None, offset
 
 
 def run_contents_bot_loop(
-    poll_interval: float = 2.0,
+    poll_interval: float = 0.05,
     bot_token: Optional[str] = None,
     max_runtime_sec: Optional[float] = None
 ) -> None:
