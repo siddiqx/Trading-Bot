@@ -8,6 +8,7 @@ from sqlalchemy import (
     Float,
     Boolean,
     DateTime,
+    Text,
     Index,
 )
 from app.database.database import Base
@@ -60,4 +61,111 @@ class SignalModel(Base):
     __table_args__ = (
         Index("idx_symbol_direction", "symbol", "direction"),
         Index("idx_received_at", "received_at"),
+    )
+
+
+class TradeRecordModel(Base):
+    """ACID-transactional ledger of active and completed trades across Forex & Gold engines."""
+
+    __tablename__ = "trade_records"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    trade_id = Column(String(128), unique=True, index=True, nullable=False)
+    slot_key = Column(String(64), index=True, nullable=True)
+    engine = Column(String(16), index=True, nullable=False, default="FOREX")  # FOREX | GOLD
+    account_id = Column(String(64), index=True, nullable=True)
+    pair = Column(String(20), index=True, nullable=False)
+    timeframe = Column(String(16), nullable=False, default="15M")
+    direction = Column(String(10), nullable=False)
+    status = Column(String(20), index=True, nullable=False, default="OPEN")  # OPEN | CLOSED
+
+    entry_price = Column(Float, nullable=False, default=0.0)
+    stop_loss = Column(Float, nullable=False, default=0.0)
+    take_profit = Column(Float, nullable=False, default=0.0)
+    current_sl = Column(Float, nullable=True)
+    current_tp = Column(Float, nullable=True)
+    exit_price = Column(Float, nullable=True)
+
+    lots = Column(Float, nullable=True)
+    units = Column(Integer, nullable=True)
+    risk_usd = Column(Float, nullable=True)
+    realized_pnl_usd = Column(Float, nullable=True)
+    realized_pips = Column(Float, nullable=True)
+    realized_r = Column(Float, nullable=True)
+    outcome = Column(String(24), nullable=True)
+    exit_reason = Column(String(64), nullable=True)
+    ctrader_position_id = Column(String(64), nullable=True)
+    be_active = Column(Boolean, nullable=False, default=False)
+    cushion_stage = Column(Integer, nullable=False, default=0)
+
+    opened_at = Column(String(64), nullable=True)
+    closed_at = Column(String(64), nullable=True)
+    payload_json = Column(Text, nullable=False, default="{}")
+    updated_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    __table_args__ = (
+        Index("idx_trade_engine_status", "engine", "status"),
+    )
+
+
+class IdempotencyKeyModel(Base):
+    """Atomic DB-level deduplication keys for signals, orders, and marketing dispatches."""
+
+    __tablename__ = "idempotency_keys"
+
+    key = Column(String(160), primary_key=True)
+    engine = Column(String(24), nullable=False, default="CCRS")
+    metadata_json = Column(Text, nullable=False, default="{}")
+    created_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+
+class ScannerStateModel(Base):
+    """Key-value transactional state replacing ephemeral JSON/cache state files."""
+
+    __tablename__ = "scanner_state"
+
+    namespace = Column(String(64), primary_key=True)
+    state_json = Column(Text, nullable=False, default="{}")
+    updated_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+
+class DistributedLockModel(Base):
+    """Lease-based distributed mutex preventing concurrent cron race conditions."""
+
+    __tablename__ = "distributed_locks"
+
+    lock_name = Column(String(128), primary_key=True)
+    owner_id = Column(String(128), nullable=False)
+    acquired_at = Column(DateTime, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+
+
+class AuditEventModel(Base):
+    """Append-only immutable audit trail for broker orders, fills, and entitlements."""
+
+    __tablename__ = "audit_events"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    event_type = Column(String(64), index=True, nullable=False)
+    entity_id = Column(String(128), index=True, nullable=False)
+    actor = Column(String(64), nullable=False, default="system")
+    payload_json = Column(Text, nullable=False, default="{}")
+    created_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
     )

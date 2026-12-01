@@ -399,6 +399,16 @@ def is_pair_in_post_loss_cooldown(records: dict, pair_name: str, cooldown_minute
 
 
 def load_state():
+    if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
+        try:
+            from core.persistence import is_postgres_configured, load_scanner_state
+            if is_postgres_configured():
+                db_state = load_scanner_state("forex_scanner")
+                if isinstance(db_state, dict):
+                    return db_state
+        except Exception as e:
+            logger.debug(f"DB load_state fallback to JSON: {e}")
+
     if os.path.exists(STATE_FILE):
         try:
             with open(STATE_FILE, "r") as f:
@@ -415,6 +425,10 @@ def save_state(state):
             state["alerted_signals"] = state["alerted_signals"][-500:]
         with open(STATE_FILE, "w") as f:
             json.dump(state, f, indent=2)
+        if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
+            from core.persistence import is_postgres_configured, save_scanner_state
+            if is_postgres_configured():
+                save_scanner_state("forex_scanner", state)
     except Exception as e:
         logger.error(f"Error saving state: {e}")
 
@@ -507,6 +521,10 @@ def save_trade_records(records):
     try:
         with open(TRADE_RECORDS_FILE, "w") as f:
             json.dump(records, f, indent=2)
+        if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
+            from core.persistence import is_postgres_configured, save_trade_ledger
+            if is_postgres_configured():
+                save_trade_ledger(records, engine="FOREX")
     except Exception as e:
         logger.error(f"Error saving trade records: {e}")
 

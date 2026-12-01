@@ -107,6 +107,7 @@ jobs:
           CTRADER_PROXY: ${{ secrets.CTRADER_PROXY || '' }}
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
           WORKER_ADMIN_SECRET: ${{ secrets.WORKER_ADMIN_SECRET }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
           echo "=== [1/2] Scanning Forex Markets (4 Active Institutional Pairs) ==="
           python market_scanner.py

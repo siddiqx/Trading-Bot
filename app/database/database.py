@@ -1,4 +1,4 @@
-"""SQLAlchemy database engine and session configuration."""
+"""SQLAlchemy database engine and session configuration (SQLite & Supabase PostgreSQL)."""
 
 from typing import Generator
 from sqlalchemy import create_engine
@@ -7,14 +7,30 @@ from app.config import get_settings
 
 settings = get_settings()
 
-# SQLite connect_args
-connect_args = {"check_same_thread": False} if settings.DATABASE_URL.startswith("sqlite") else {}
 
-engine = create_engine(
-    settings.DATABASE_URL,
-    connect_args=connect_args,
-    echo=settings.DEBUG,
-)
+def normalize_database_url(url: str) -> str:
+    """Normalizes postgres:// scheme to postgresql:// for SQLAlchemy 2.x compatibility."""
+    clean = (url or "").strip()
+    if clean.startswith("postgres://"):
+        return "postgresql://" + clean[len("postgres://"):]
+    return clean
+
+
+DATABASE_URL = normalize_database_url(settings.DATABASE_URL)
+IS_SQLITE = DATABASE_URL.startswith("sqlite")
+
+engine_kwargs = {
+    "echo": settings.DEBUG,
+    "pool_pre_ping": True,
+}
+if IS_SQLITE:
+    engine_kwargs["connect_args"] = {"check_same_thread": False}
+else:
+    engine_kwargs["pool_recycle"] = 300
+    engine_kwargs["pool_size"] = 5
+    engine_kwargs["max_overflow"] = 10
+
+engine = create_engine(DATABASE_URL, **engine_kwargs)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
@@ -31,5 +47,7 @@ def get_db() -> Generator[Session, None, None]:
 
 
 def init_db() -> None:
-    """Initialize database tables."""
+    """Initialize all registered database tables."""
+    # Ensure all ORM models are imported before create_all
+    import app.database.models  # noqa: F401
     Base.metadata.create_all(bind=engine)

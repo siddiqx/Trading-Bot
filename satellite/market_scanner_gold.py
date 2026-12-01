@@ -176,12 +176,19 @@ def load_gold_records() -> Dict[str, Any]:
 
 
 def save_gold_records(records: Dict[str, Any]) -> None:
-    """Saves state atomically to data/gold_trade_records.json."""
+    """Saves state atomically to data/gold_trade_records.json and mirrors to DB if configured."""
     GOLD_TRADE_RECORDS_PATH.parent.mkdir(parents=True, exist_ok=True)
     temp_path = GOLD_TRADE_RECORDS_PATH.with_suffix(".tmp")
     with open(temp_path, "w", encoding="utf-8") as f:
         json.dump(records, f, indent=2)
     temp_path.replace(GOLD_TRADE_RECORDS_PATH)
+    if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
+        try:
+            from core.persistence import is_postgres_configured, save_trade_ledger
+            if is_postgres_configured():
+                save_trade_ledger(records, engine="GOLD")
+        except Exception as e:
+            logger.debug(f"DB save_gold_records sync skipped/failed: {e}")
 
 
 def sync_gold_worker(records: Dict[str, Any]) -> None:
