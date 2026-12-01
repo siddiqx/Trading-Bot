@@ -4405,6 +4405,25 @@ def write_step_summary(telemetry: dict, scan_start: datetime):
         f"Guard: {telemetry['circuit_breaker']}"
     )
 
+    if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
+        try:
+            from core.persistence import is_postgres_configured
+            if is_postgres_configured():
+                from core.observability import record_scanner_heartbeat
+                record_scanner_heartbeat(
+                    engine="FOREX",
+                    status="OK",
+                    metadata={
+                        "duration_sec": round(duration_sec, 2),
+                        "signals_generated": telemetry.get("signals_generated", 0),
+                        "active_trades_count": telemetry.get("active_trades_count", 0),
+                        "circuit_breaker": telemetry.get("circuit_breaker"),
+                    },
+                    now_utc=scan_end,
+                )
+        except Exception as hb_err:
+            logger.debug(f"Heartbeat recording skipped: {hb_err}")
+
     summary_file = os.environ.get("GITHUB_STEP_SUMMARY")
     if not summary_file:
         return
