@@ -1,8 +1,14 @@
 name: 24/7 Contents Marketing Bot Daemon
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'core/marketing/contents_bot.py'
+      - 'contents_bot.py'
+      - '.github/workflows/contents_bot.yml'
   schedule:
-    # Automatically triggers every 4 hours to guarantee continuous, 24/7 listener uptime
+    # Automatically triggers every 4 hours for continuous 24/7 cloud uptime
     - cron: '0 */4 * * *'
   workflow_dispatch:
 
@@ -44,5 +50,5 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
           echo "Starting 24/7 Contents Bot live Telegram listener..."
-          # Run for 14,000 seconds (~3.88 hours) before clean handoff to next runner
-          python contents_bot.py --loop --max-runtime 14000
+          # Run for 14,400 seconds (4 hours) until next scheduled handoff cancels/replaces cleanly
+          python contents_bot.py --loop --max-runtime 14400
