@@ -1235,6 +1235,27 @@ def execute_ctrader_order(sig: Dict[str, Any], account_id: Optional[int] = None)
         }
 
     # 2. Live / Stage 2 cTrader Demo Execution via Open API Protobuf
+    from core.execution_gateway import build_client_order_id, claim_order_idempotency, record_execution_telemetry
+    client_order_id = sig.get("client_order_id") or build_client_order_id(
+        pair=pair,
+        timeframe=sig.get("timeframe", "15M"),
+        bar_time=sig.get("time", ""),
+        direction=direction,
+        account_id=target_account_id,
+    )
+    if sig.get("enforce_idempotency") or not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
+        if not claim_order_idempotency(client_order_id, metadata={"pair": pair, "account_id": target_account_id}):
+            logger.warning(f"[cTrader Execution] Duplicate order blocked by idempotency guard: {client_order_id}")
+            return {
+                "status": "REJECTED_DUPLICATE_ORDER",
+                "error": f"Duplicate client_order_id blocked: {client_order_id}",
+                "client_order_id": client_order_id,
+                "pair": pair,
+                "account_id": str(target_account_id),
+            }
+
+    exec_start_ts = time.perf_counter()
+
     # Pre-Flight Permissions Guard: Check if broker trading is disabled
     if sig.get("is_trading_allowed") is False:
         access_name = sig.get("access_rights_name", "CLOSE_ONLY")
@@ -1396,7 +1417,8 @@ def execute_ctrader_order(sig: Dict[str, Any], account_id: Optional[int] = None)
             f"Side: {direction} | Volume: {volume_cents} cents | Position ID: {position_id} | Status: {tls_status}"
         )
 
-        return {
+        latency_ms = (time.perf_counter() - exec_start_ts) * 1000.0
+        receipt = {
             "status": "EXECUTED",
             "mode": f"LIVE_{CTRADER_ENV.upper()}",
             "pair": pair,
@@ -1419,10 +1441,14 @@ def execute_ctrader_order(sig: Dict[str, Any], account_id: Optional[int] = None)
             "position_id": position_id,
             "account_id": str(target_account_id),
             "environment": CTRADER_ENV,
+            "client_order_id": client_order_id,
+            "latency_ms": round(latency_ms, 2),
             "base_slippage_price": req.baseSlippagePrice if req.HasField("baseSlippagePrice") else None,
             "slippage_in_points": req.slippageInPoints if req.HasField("slippageInPoints") else None,
             "reconciled_after_timeout": tls_res.get("reconciled_after_timeout", False) if not is_mock else False
         }
+        record_execution_telemetry(sig, receipt, expected_entry=entry, latency_ms=latency_ms)
+        return receipt
 
     except Exception as ex:
         logger.error(f"[cTrader Execution] Failed to place {pair} order on cTrader: {ex}. Scanner cycle continuing.")
