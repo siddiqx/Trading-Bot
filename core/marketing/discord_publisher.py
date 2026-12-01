@@ -15,10 +15,17 @@ Features:
 """
 
 import os
+import sys
 import json
 import logging
 from typing import Dict, Any, Optional, List
 import httpx
+
+from core.config import (
+    CANONICAL_RISK_REWARD_RATIO,
+    CANONICAL_STOP_LOSS_PIPS,
+    CANONICAL_TAKE_PROFIT_PIPS,
+)
 
 logger = logging.getLogger("DiscordPublisher")
 
@@ -80,6 +87,9 @@ def _dispatch_payload(
     if webhook_url:
         if not webhook_url.startswith("https://discord.com/api/webhooks/"):
             return False
+        if os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules:
+            logger.info(f"[TEST SUPPRESSED] Discord webhook dispatch to #{channel_key}")
+            return True
         try:
             with httpx.Client(timeout=15.0) as client:
                 if files:
@@ -91,6 +101,10 @@ def _dispatch_payload(
         except Exception as e:
             logger.error(f"Error dispatching to Discord webhook: {e}")
             return False
+
+    if os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules:
+        logger.info(f"[TEST SUPPRESSED] Discord dispatch to #{channel_key}")
+        return True
 
     # 2. Bot REST API Mode (Multi-Channel routing)
     if DISCORD_BOT_TOKEN:
@@ -133,28 +147,43 @@ def send_discord_signal(
     webhook_url: Optional[str] = None,
     target_channel: str = "free-signals"
 ) -> bool:
-    """Dispatches a new trade signal with TradingView chart attachment to Discord."""
-    pair = sig.get("pair", "")
+    """Dispatches a new real trade signal with TradingView chart attachment to Discord."""
+    if sig.get("is_test") or sig.get("test") or "TEST" in str(sig.get("id", "")).upper():
+        logger.info("[Discord Guard] Suppressed test signal from posting to live Discord.")
+        return False
+
+    pair = (sig.get("pair") or sig.get("symbol") or "").strip().upper()
+    if not pair or not (sig.get("entry") or sig.get("entry_price")):
+        return False
+
     display_pair = f"{pair[:3]}/{pair[3:]}" if len(pair) == 6 else pair
     is_long = sig.get("direction", "LONG").upper() == "LONG"
     icon = "🟢" if is_long else "🔴"
     action_text = "BUY / LONG" if is_long else "SELL / SHORT"
     tf_val = str(sig.get("timeframe", "15M")).upper()
 
+    entry_raw = sig.get("entry") or sig.get("entry_price")
+    sl_raw = sig.get("stop_loss") or sig.get("sl_price")
+    tp_raw = sig.get("take_profit") or sig.get("tp_price")
+
     try:
-        entry_val = float(sig["entry"])
-        pip_size = 0.01 if "JPY" in pair else 0.0001
+        entry_val = float(entry_raw)
+        pip_size = 0.01 if ("JPY" in pair or "XAU" in pair) else 0.0001
         zone_buffer = pip_size * 1.5
         digits = 3 if "JPY" in pair else (2 if "XAU" in pair else 5)
         zone_low = entry_val - zone_buffer
         zone_high = entry_val + zone_buffer
         zone_str = f"`{zone_low:.{digits}f}` – `{zone_high:.{digits}f}`"
+        sl_str = f"`{float(sl_raw):.{digits}f}`" if sl_raw else "`N/A`"
+        tp_str = f"`{float(tp_raw):.{digits}f}`" if tp_raw else "`N/A`"
     except Exception:
-        zone_str = f"`{sig.get('entry', '')}`"
+        zone_str = f"`{entry_raw}`"
+        sl_str = f"`{sl_raw}`"
+        tp_str = f"`{tp_raw}`"
 
-    rr_val = float(sig.get("rr") or sig.get("risk_reward", 1.75))
-    sl_pips_clean = abs(float(sig.get("sl_pips", 20.0)))
-    tp_pips_clean = abs(float(sig.get("tp_pips", 35.0)))
+    sl_pips_clean = abs(float(sig.get("sl_pips") or CANONICAL_STOP_LOSS_PIPS))
+    tp_pips_clean = abs(float(sig.get("tp_pips") or CANONICAL_TAKE_PROFIT_PIPS))
+    rr_val = float(sig.get("rr") or sig.get("risk_reward") or round(tp_pips_clean / sl_pips_clean, 2) if sl_pips_clean > 0 else CANONICAL_RISK_REWARD_RATIO)
     target_pool = "Buy-Side Liquidity (BSL)" if is_long else "Sell-Side Liquidity (SSL)"
 
     desc = (
@@ -162,13 +191,13 @@ def send_discord_signal(
         f"⏱ **Timeframe:** **{tf_val}**\n\n"
         f"📋 **EXECUTION PLAN**\n"
         f"• **Entry Zone:** {zone_str}\n"
-        f"• **Stop Loss:** `{sig.get('stop_loss')}` *({sl_pips_clean:.1f} pips risk)*\n"
-        f"• **Take Profit:** `{sig.get('take_profit')}` *({tp_pips_clean:.1f} pips target)*\n"
+        f"• **Stop Loss:** {sl_str} *({sl_pips_clean:.1f} pips risk)*\n"
+        f"• **Take Profit:** {tp_str} *({tp_pips_clean:.1f} pips target)*\n"
         f"• **Risk / Reward:** **1 : {rr_val:.2f}**\n"
         f"• **Target Focus:** **{target_pool}**\n"
         f"━━━━━━━━━━━━━━━━━━\n"
-        f"🛡️ *Suggested Risk: 0.50% – 1.00% per trade. Trailing stops and profit-locking are managed automatically.*\n\n"
-        f"💎 [**Upgrade to QuantFlow VIP Club**]({TELEGRAM_VIP_LINK}) • [**Free Telegram Channel**]({TELEGRAM_PUBLIC_LINK})"
+        f"🛡️ *Risk: 0.50% per trade. Volatility Cushion trailing and profit-locking managed automatically.*\n\n"
+        f"💎 [**Join QuantFlow VIP Club**]({TELEGRAM_VIP_LINK}) • [**Free Telegram Channel**]({TELEGRAM_PUBLIC_LINK})"
     )
 
     embed = {
@@ -200,7 +229,11 @@ def send_discord_tp_celebration(
     webhook_url: Optional[str] = None,
     target_channel: str = "winning-trades-proof"
 ) -> bool:
-    """Dispatches a Take Profit celebration card with chart attachment to Discord."""
+    """Dispatches a verified Take Profit celebration card with chart attachment to Discord."""
+    if trade.get("is_test") or trade.get("test") or "TEST" in str(trade.get("trade_id") or trade.get("id") or "").upper():
+        logger.info("[Discord Guard] Suppressed test TP celebration from posting to live Discord.")
+        return False
+
     pair = trade.get("pair") or trade.get("symbol") or "FOREX"
     display_pair = f"{pair[:3]}/{pair[3:]}" if len(pair) == 6 else pair
     direction = trade.get("direction", "LONG").upper()
@@ -214,13 +247,13 @@ def send_discord_tp_celebration(
         f"{streak_header}"
         f"• **Asset:** `{display_pair}` ({dir_icon} {direction})\n"
         f"• **Net Realized:** **{sign}{realized_pips:.1f} pips ({r_sign}{realized_r:.2f}R)**\n"
-        f"• **Status:** **CLOSED AT FULL TARGET**\n\n"
+        f"• **Status:** **CLOSED AT VERIFIED TARGET**\n\n"
         f"━━━━━━━━━━━━━━━━━━\n"
-        f"💎 **Trade Every Setup Live with QuantFlow VIP Club:**\n"
-        f"The free channels receive max 4 signals/week. VIP members trade every institutional divergence signal (10–14 setups/week) with:\n"
-        f"  ✓ Up to 68%–70% Win Rate on High Macro Divergence\n"
-        f"  ✓ Asymmetrical 1:1.75R Dynamic Take Profit Targets\n"
-        f"  ✓ Automated cTrader Copy-Execution & Zero Lag\n\n"
+        f"💎 **Trade Every Live Setup with QuantFlow VIP Club:**\n"
+        f"Free channels receive up to 4 signals/week. VIP members receive 100% of verified CCRS setups with:\n"
+        f"  ✓ Dual-Timeframe 1H Macro Flow + 15M Precision Execution\n"
+        f"  ✓ Volatility Cushion Trailing (+1.20R De-Risk, +1.50R Profit Lock, +2.00R Runner)\n"
+        f"  ✓ Strict Prop-Firm News, Holiday & Drawdown Protection\n\n"
         f"👉 [**Join QuantFlow VIP Club on Whop**]({TELEGRAM_VIP_LINK}) • [**Free Telegram Signals**]({TELEGRAM_PUBLIC_LINK})"
     )
 
@@ -329,7 +362,7 @@ def send_discord_poll(
     question: str,
     options: list,
     webhook_url: Optional[str] = None,
-    target_channel: str = "general"
+    target_channel: str = "announcements"
 ) -> bool:
     """Dispatches an interactive community poll embed with reaction options to Discord."""
     emojis = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣"]

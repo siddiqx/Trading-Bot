@@ -708,7 +708,7 @@ def check_and_dispatch_engagement_content(
         d_ok = send_discord_poll(
             question=poll_data["question"],
             options=poll_data["options"],
-            target_channel="general"
+            target_channel="announcements"
         )
         if t_ok or d_ok:
             state["engagement_poll_idx"] = poll_idx + 1

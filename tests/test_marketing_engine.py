@@ -367,3 +367,38 @@ def test_ai_content_generator():
     assert "subreddit" in rd
     assert "pair" in rd
 
+
+def test_discord_hygiene_no_test_spam_or_general_clutter(monkeypatch):
+    """Ensure test signals are never sent to Discord, polls avoid #general, and copy is canonical."""
+    from core.marketing import discord_publisher
+
+    dispatched = []
+
+    def mock_dispatch(channel_key, payload, files=None, webhook_url=None):
+        dispatched.append((channel_key, payload))
+        return True
+
+    monkeypatch.setattr(discord_publisher, "_dispatch_payload", mock_dispatch)
+
+    # Test signals must be strictly suppressed
+    assert discord_publisher.send_discord_signal({"id": "TEST-1", "pair": "EURUSD", "entry": 1.085, "is_test": True}) is False
+    assert discord_publisher.send_discord_tp_celebration({"trade_id": "TEST-TP", "pair": "EURUSD"}, 35.0, 1.59) is False
+    assert len(dispatched) == 0
+
+    # Real signal uses canonical fields and routes to #free-signals
+    assert discord_publisher.send_discord_signal({
+        "id": "REAL-1", "pair": "EURUSD", "direction": "LONG",
+        "entry": 1.08500, "stop_loss": 1.08280, "take_profit": 1.08850,
+    }) is True
+    assert dispatched[-1][0] == "free-signals"
+
+    # Real TP celebration contains zero fabricated win-rate claims
+    assert discord_publisher.send_discord_tp_celebration({"trade_id": "REAL-1", "pair": "EURUSD", "direction": "LONG"}, 35.0, 1.59) is True
+    tp_desc = dispatched[-1][1]["embeds"][0]["description"]
+    assert "68%" not in tp_desc
+    assert "1:1.75R" not in tp_desc
+
+    # Polls default to #announcements instead of cluttering #general
+    assert discord_publisher.send_discord_poll("Session Focus?", ["London", "NY"]) is True
+    assert dispatched[-1][0] == "announcements"
+

@@ -1986,12 +1986,14 @@ def broadcast_commercial_signal(sig: dict, state: dict, extra_footer: str = "", 
         results["public_sent"] = _safe_send_telegram_alert(teaser_msg, specific_chat_id=pub_chat, protect_content=False)
         logger.info(f"Weekly public quota reached ({public_count}/{TELEGRAM_MAX_PUBLIC_SIGNALS_PER_WEEK}). Dispatched locked VIP teaser.")
 
-    # 4. Dispatch to Discord Marketing Community (Non-blocking)
-    try:
-        from core.marketing import send_discord_signal
-        send_discord_signal(sig, chart_bytes=chart_bytes)
-    except Exception as e:
-        logger.debug(f"Discord signal dispatch non-critical error: {e}")
+    # 4. Dispatch to Discord Marketing Community (Non-blocking, real signals within weekly quota only)
+    is_test_sig = bool(sig.get("is_test") or sig.get("test") or "TEST" in str(sig.get("id", "")).upper())
+    if not is_test_sig and public_count < TELEGRAM_MAX_PUBLIC_SIGNALS_PER_WEEK:
+        try:
+            from core.marketing import send_discord_signal
+            send_discord_signal(sig, chart_bytes=chart_bytes)
+        except Exception as e:
+            logger.debug(f"Discord signal dispatch non-critical error: {e}")
 
     # 5. Dispatch Complete Social Media Pack (Twitter/X, Reddit, TradingView) to Contents Bot (@contents7_bot)
     try:
