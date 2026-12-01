@@ -146,3 +146,15 @@ def test_run_automated_content_schedule_dry_run_writes_nothing(db_session, monke
     assert res["daily_published"][0]["youtube"]["reason"] == "dry_run"
     assert res["education_published"]["youtube"]["reason"] == "dry_run"
     assert db_session.query(ContentPublicationLogModel).count() == 0
+
+
+def test_youtube_oauth_auth_url_builder():
+    from scripts.setup_youtube_oauth import build_youtube_auth_url, YOUTUBE_UPLOAD_SCOPE
+
+    url = build_youtube_auth_url("cid_123")
+    assert "https://accounts.google.com/o/oauth2/v2/auth?" in url
+    assert "client_id=cid_123" in url
+    assert "access_type=offline" in url
+    assert "prompt=consent" in url
+    assert "youtube.upload" in url
+    assert YOUTUBE_UPLOAD_SCOPE == "https://www.googleapis.com/auth/youtube.upload"
