@@ -7,7 +7,7 @@
 ![cTrader Open API](https://img.shields.io/badge/cTrader-Automated_Execution-green?logo=tradingview)
 ![License](https://img.shields.io/badge/License-Proprietary-red)
 ![System Version](https://img.shields.io/badge/System-v3.3.0--Production-success)
-![Test Suite](https://img.shields.io/badge/Tests-239%20Passing-brightgreen)
+![Test Suite](https://img.shields.io/badge/Tests-337%20Passing-brightgreen)
 
 An institutional-grade, **24/7 autonomous systematic algorithmic trading bot, trade journal, and execution gateway** engineered for Forex markets.
 
@@ -76,7 +76,7 @@ The engine operates fully serverless in the cloud with **zero hardware dependenc
 The platform includes an automated two-tier signal distribution engine:
 
 1. **Public Channel (`QuantFlow Institutional FX` - `@ccrs_forex_signals`):**
-   * Delivers weekly verified performance journals, milestone celebrations, and up to 4 free sample trades per week.
+   * Delivers weekly verified performance journals, milestone celebrations, and up to 10 free sample trades per week.
    * Automatically switches to high-converting **Locked VIP Teasers** once the weekly quota is reached, withholding exact Entry and SL levels.
    * Educational market insights broadcast on a 72-hour cooldown.
 
@@ -109,14 +109,26 @@ The Telegram terminal provides mobile surveillance and trade management via the 
 ```
 trading-bot/
 ├── .github/workflows/
-│   └── scanner.yml              # GitHub Actions 24/7 automated runner
-├── core/                        # Core quantitative, risk & execution modules
+│   ├── scanner.yml              # GitHub Actions 24/7 market scanner & reconciler
+│   └── content_autopost.yml     # Automated YouTube Shorts & Instagram Reels scheduler
+├── app/                         # FastAPI webhook service & SQLAlchemy ORM (Supabase PostgreSQL)
+│   └── database/                # Models (trades, signals, VIP, cross-promo, content_publication_log)
+├── core/                        # Core quantitative, risk, execution & marketing modules
 │   ├── config.py                # System configuration & risk rules
+│   ├── chart_generator.py       # Institutional TradingView-style dark chart renderer
 │   ├── ctrader_executor.py      # cTrader Open API TLS Protobuf engine
 │   ├── instrument_validator.py  # Pip math & position sizing engine
 │   ├── news_filter.py           # Real-time economic calendar filter
 │   ├── holiday_filter.py        # Institutional bank holiday filter
-│   └── post_mortem.py           # Trade diagnostics & excursion analytics
+│   ├── persistence.py           # Supabase PostgreSQL state & ledger persistence
+│   ├── post_mortem.py           # Trade diagnostics & excursion analytics
+│   └── marketing/               # Growth & automated media suite
+│       ├── contents_bot.py      # @contents7_bot on-demand & signal content studio
+│       ├── shorts_generator.py  # 1080x1920 vertical Shorts/Reels renderer (PA/ICT/SMC)
+│       ├── content_scheduler.py # Non-repeating daily/weekly Reel & Short scheduler
+│       ├── social_autopublisher.py # YouTube Data API v3 + Supabase/Make IG Reels publisher
+│       ├── discord_publisher.py # Discord signal & TP celebration webhooks
+│       └── organic_growth.py    # Telegram share CTAs, cross-promo & engagement engine
 ├── satellite/                   # Isolated commodity engines
 │   ├── market_scanner_gold.py   # Gold satellite scanner (de-whitelisted by default)
 │   ├── gold_config.py           # Commodity specifications
@@ -124,11 +136,12 @@ trading-bot/
 ├── cloudflare_worker.js         # Cloudflare Edge Worker & Telegram router
 ├── market_scanner.py            # 24/7 Market Scanner & position reconciler
 ├── trade_records.json           # Live trade ledger & execution state
-├── scripts/                     # Account validation & diagnostic utilities
+├── scripts/                     # Account validation, OAuth & diagnostic utilities
 │   ├── check_ctrader_account.py # Broker permissions & account inspector
+│   ├── setup_youtube_oauth.py   # One-time YouTube Data API v3 OAuth2 setup & verify
 │   ├── run_canonical_backtest.py# 70/30 out-of-sample backtest engine
 │   └── forward_test_tracker.py  # Forward validation performance tracker
-├── tests/                       # Automated unit test suite (239 tests)
+├── tests/                       # Automated unit test suite (337 tests)
 └── README.md                    # System documentation
 ```
 

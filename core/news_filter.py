@@ -123,17 +123,27 @@ def is_news_window_active(
         impact = str(ev.get("impact") or "")
         title = str(ev.get("title") or "")
         title_lower = title.lower()
+        country = str(ev.get("country") or "").upper()
 
         is_high = (impact == "High")
         is_flash_pmi = ("flash" in title_lower and "pmi" in title_lower)
+        is_tier1_us_catalyst = (
+            country == "USD"
+            and impact == "Medium"
+            and (
+                ("ism " in title_lower and "pmi" in title_lower)
+                or "jolts" in title_lower
+                or ("adp" in title_lower and ("non-farm" in title_lower or "employment" in title_lower))
+            )
+        )
 
-        # Suppress trading for High-Impact macro events and high-volatility preliminary Flash PMIs.
-        # Regular Medium/Low events (consumer sentiment, wholesale trade, PPI sub-indices, etc.)
-        # are intentionally ignored to guarantee zero impact on trade frequency during regular market days.
-        if not (is_high or is_flash_pmi):
+        # Suppress trading for High-Impact macro events, preliminary Flash PMIs, and
+        # Tier-1 USD catalysts (ISM PMI, JOLTS, ADP) that are occasionally tagged Medium.
+        # Regular Medium/Low events (Retail Sales, Final PMI, Consumer Sentiment, etc.)
+        # remain ignored to preserve normal trade frequency.
+        if not (is_high or is_flash_pmi or is_tier1_us_catalyst):
             continue
 
-        country = str(ev.get("country") or "").upper()
         if country not in target_currencies:
             continue
 
@@ -156,7 +166,12 @@ def is_news_window_active(
 
         if start_win <= now_utc <= end_win:
             diff_min = int((ev_time - now_utc).total_seconds() / 60)
-            event_type = "Flash PMI Release" if (is_flash_pmi and not is_high) else "High-Impact News"
+            if is_high:
+                event_type = "High-Impact News"
+            elif is_flash_pmi:
+                event_type = "Flash PMI Release"
+            else:
+                event_type = "Tier-1 Macro Catalyst"
             if diff_min > 0:
                 reason = f"{event_type} '{title}' ({country}) in {diff_min}m"
             elif diff_min < 0:

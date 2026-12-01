@@ -50,7 +50,10 @@ The system operates primarily via a **24/7 Serverless Cloud Architecture**:
 * **Trade Ledger:** `trade_records.json` (Atomic live forward trade state)
 * **Volume Journal:** `journals/VOLUME_BENCHMARKS.md`, `data/patterns/volume_index.json`
 * **Test Suites:** `tests/test_canonical_strategy.py`, `tests/test_position_sizing.py`, `tests/test_market_scanner.py`, `tests/test_post_mortem.py`, `tests/test_telegram.py`
-* **Cron Runner:** `.github/workflows/scanner.yml` (Runs `*/15 5-21 * * 1-5`)
+* **Cron Runner:** `.github/workflows/scanner.yml` (Runs `*/15 5-21 * * 1-5`) and `.github/workflows/content_autopost.yml` (Mon–Fri `12:35` & `16:35 UTC` Reels/Shorts publisher)
+* **Marketing & Auto-Publishing Engine:** `core/marketing/` (`contents_bot.py`, `shorts_generator.py`, `content_scheduler.py`, `social_autopublisher.py`, `discord_publisher.py`, `organic_growth.py`, `telegram_growth.py`)
+* **Database Persistence:** `core/persistence.py`, `app/database/models.py` (Supabase PostgreSQL ledger, VIP memberships, and `content_publication_log` non-repeating content tracker)
+* **YouTube OAuth Setup Utility:** `scripts/setup_youtube_oauth.py`
 * **Dedicated Gold Satellite Module:** `satellite/market_scanner_gold.py`, `satellite/gold_config.py`, `satellite/gold_validator.py` (Decoupled commodity alpha engine with cross-engine correlation interlock)
 * **Gold Trade Ledger:** `data/gold_trade_records.json`
 * **Legacy Webhook Service:** `app/main.py`, `app/config.py`, `app/api/webhook.py`

@@ -190,3 +190,46 @@ def test_regular_medium_and_low_impact_events_ignored():
         is_active, reason = is_news_window_active(pair, now_utc=now_utc, buffer_minutes=30, events=mock_events)
         assert is_active is False, f"Expected {pair} to be active, but blocked by {reason}"
         assert reason == ""
+
+
+@pytest.mark.parametrize("title", [
+    "ISM Manufacturing PMI",
+    "ISM Services PMI",
+    "JOLTS Job Openings",
+    "ADP Non-Farm Employment Change",
+])
+def test_tier1_us_medium_catalysts_block_usd_pairs(title):
+    """Verify Tier-1 USD catalysts (ISM PMI, JOLTS, ADP) tagged Medium still block USD pairs within buffer."""
+    now_utc = datetime(2026, 12, 1, 14, 45, tzinfo=timezone.utc)
+    mock_events = [
+        {
+            "title": title,
+            "country": "USD",
+            "date": "2026-12-01T15:00:00Z",  # 15 minutes away
+            "impact": "Medium",
+        }
+    ]
+
+    for pair in ["EURUSD", "USDCAD", "USDCHF", "AUDUSD"]:
+        is_active, reason = is_news_window_active(pair, now_utc=now_utc, buffer_minutes=30, events=mock_events)
+        assert is_active is True, f"Expected {pair} to be blocked by {title}"
+        assert "Tier-1 Macro Catalyst" in reason
+        assert title in reason
+
+
+def test_tier1_us_medium_catalyst_outside_buffer_permits_trade():
+    """Verify Tier-1 USD catalysts do not block trades outside the 30-minute buffer."""
+    now_utc = datetime(2026, 12, 1, 9, 45, tzinfo=timezone.utc)
+    mock_events = [
+        {
+            "title": "ISM Manufacturing PMI",
+            "country": "USD",
+            "date": "2026-12-01T15:00:00Z",  # 5h15m away
+            "impact": "Medium",
+        }
+    ]
+
+    is_active, reason = is_news_window_active("USDCAD", now_utc=now_utc, buffer_minutes=30, events=mock_events)
+    assert is_active is False
+    assert reason == ""
+
