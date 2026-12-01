@@ -1,6 +1,7 @@
 """TradingView and Telegram Webhook API endpoints."""
 
-from fastapi import APIRouter, Depends, HTTPException, status
+import hmac
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 from app.config import get_settings, Settings
 from app.database.database import get_db
@@ -72,8 +73,18 @@ async def receive_telegram_update(
     update: dict,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
+    x_telegram_bot_api_secret_token: str | None = Header(default=None),
 ):
     """Handle incoming Telegram commands (/status, /last, /stats, /help, /strategy)."""
+    expected_secret = (settings.WEBHOOK_SECRET or "").strip()
+    if expected_secret:
+        provided = (x_telegram_bot_api_secret_token or "").strip()
+        if not provided or not hmac.compare_digest(provided, expected_secret):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid Telegram webhook secret token",
+            )
+
     message = update.get("message", {})
     text = message.get("text", "").strip()
     chat_id = str(message.get("chat", {}).get("id", ""))

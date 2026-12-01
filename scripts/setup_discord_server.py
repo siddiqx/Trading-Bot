@@ -23,10 +23,7 @@ import httpx
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("DiscordArchitect")
 
-DISCORD_WEBHOOK_URL = os.environ.get(
-    "DISCORD_WEBHOOK_URL",
-    "https://discord.com/api/webhooks/1575940060841377852/qB9wjpzKjS4wvDPN99FG1tjev52mIL47tmk__NQI9IMtS_PHDNk0V5MKJK40NVcHZaAc"
-).strip()
+DISCORD_WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_URL", "").strip()
 
 DISCORD_BOT_TOKEN = os.environ.get("DISCORD_BOT_TOKEN", "").strip()
 DISCORD_GUILD_ID = os.environ.get("DISCORD_GUILD_ID", "").strip()

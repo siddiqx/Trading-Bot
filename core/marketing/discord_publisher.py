@@ -37,10 +37,7 @@ if not DISCORD_BOT_TOKEN and os.path.exists(".env"):
     except Exception:
         pass
 
-DISCORD_WEBHOOK_URL = os.environ.get(
-    "DISCORD_WEBHOOK_URL",
-    "https://discord.com/api/webhooks/1575940060841377852/qB9wjpzKjS4wvDPN99FG1tjev52mIL47tmk__NQI9IMtS_PHDNk0V5MKJK40NVcHZaAc"
-).strip()
+DISCORD_WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_URL", "").strip()
 
 # Target channel mapping for QuantFlow FX Discord Server
 DISCORD_CHANNELS = {

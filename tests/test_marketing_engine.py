@@ -307,6 +307,11 @@ def test_contents_bot_callback_queries(monkeypatch):
 
 
 def test_dispatch_social_media_pack(monkeypatch):
+    import market_scanner
+    from core.marketing import contents_bot
+    monkeypatch.setenv("TELEGRAM_MARKETING_BOT_TOKEN", "9196801543:TEST_MARKETING_TOKEN")
+    monkeypatch.setattr(market_scanner, "TELEGRAM_MARKETING_BOT_TOKEN", "9196801543:TEST_MARKETING_TOKEN")
+    monkeypatch.setattr(contents_bot, "TELEGRAM_MARKETING_BOT_TOKEN", "9196801543:TEST_MARKETING_TOKEN")
     from market_scanner import dispatch_social_media_pack
     alerts = []
     photos = []

@@ -30,9 +30,16 @@ import pandas as pd
 logger = logging.getLogger("ContentsBot")
 logger.setLevel(logging.INFO)
 
-TELEGRAM_MARKETING_BOT_TOKEN = (
-    os.environ.get("TELEGRAM_MARKETING_BOT_TOKEN") or "9196801543:AAE3Q4mecG9EKrzCWFo6x-kzr9vBxwdKLxs"
-).strip()
+TELEGRAM_MARKETING_BOT_TOKEN = (os.environ.get("TELEGRAM_MARKETING_BOT_TOKEN") or "").strip()
+if not TELEGRAM_MARKETING_BOT_TOKEN and os.path.exists(".env") and not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
+    try:
+        with open(".env") as _f:
+            for _line in _f:
+                if _line.startswith("TELEGRAM_MARKETING_BOT_TOKEN="):
+                    TELEGRAM_MARKETING_BOT_TOKEN = _line.split("=", 1)[1].strip()
+                    break
+    except Exception:
+        pass
 TELEGRAM_CHAT_ID = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
 DEFAULT_CHANNEL_URL = "https://t.me/ccrs_forex_signals"
 
@@ -278,14 +285,9 @@ def send_contents_message(
     if reply_markup:
         payload["reply_markup"] = reply_markup
 
-    try:
-        data = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            return resp.status == 200
-    except Exception as e:
-        logger.error(f"Contents bot sendMessage error: {e}")
-        return False
+    from core.telegram_client import telegram_post_with_retry
+    data = json.dumps(payload).encode("utf-8")
+    return telegram_post_with_retry(url, data=data, headers={"Content-Type": "application/json"}, timeout=10.0)
 
 
 def send_contents_photo(
@@ -325,17 +327,16 @@ def send_contents_photo(
     body.extend(b"\r\n")
     body.extend(f"--{boundary}--\r\n".encode())
 
-    try:
-        req = urllib.request.Request(
-            url, data=bytes(body),
-            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"}
-        )
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            return resp.status == 200
-    except Exception as e:
-        logger.error(f"Contents bot sendPhoto error: {e}")
-        # Fallback to text message
+    from core.telegram_client import telegram_post_with_retry
+    ok = telegram_post_with_retry(
+        url,
+        data=bytes(body),
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        timeout=15.0,
+    )
+    if not ok:
         return send_contents_message(chat_id, caption, reply_markup=reply_markup, bot_token=token)
+    return True
 
 
 def send_contents_video(
@@ -378,16 +379,13 @@ def send_contents_video(
     body.extend(b"\r\n")
     body.extend(f"--{boundary}--\r\n".encode())
 
-    try:
-        req = urllib.request.Request(
-            url, data=bytes(body),
-            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"}
-        )
-        with urllib.request.urlopen(req, timeout=35) as resp:
-            return resp.status == 200
-    except Exception as e:
-        logger.error(f"Contents bot sendVideo error: {e}")
-        return False
+    from core.telegram_client import telegram_post_with_retry
+    return telegram_post_with_retry(
+        url,
+        data=bytes(body),
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        timeout=35.0,
+    )
 
 
 def setup_contents_bot_commands(bot_token: Optional[str] = None) -> bool:

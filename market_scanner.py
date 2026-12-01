@@ -40,9 +40,7 @@ except ImportError:
 # Plaintext credentials removed for security compliance.
 
 TELEGRAM_BOT_TOKEN = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
-TELEGRAM_MARKETING_BOT_TOKEN = (
-    os.environ.get("TELEGRAM_MARKETING_BOT_TOKEN") or "9196801543:AAE3Q4mecG9EKrzCWFo6x-kzr9vBxwdKLxs"
-).strip()
+TELEGRAM_MARKETING_BOT_TOKEN = (os.environ.get("TELEGRAM_MARKETING_BOT_TOKEN") or "").strip()
 TELEGRAM_CHAT_ID = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
 if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID:
     logger.info(f"Telegram notification dispatch operational (Chat ID: {TELEGRAM_CHAT_ID}).")
@@ -2369,7 +2367,7 @@ def dispatch_social_media_pack(
         realized_r=realized_r,
         chart_bytes=chart_bytes,
         df=df,
-        bot_token=TELEGRAM_MARKETING_BOT_TOKEN
+        bot_token=(os.environ.get("TELEGRAM_MARKETING_BOT_TOKEN") or TELEGRAM_MARKETING_BOT_TOKEN or None),
     )
 
 
@@ -5091,6 +5089,18 @@ def run_scan_cycle():
                     telemetry["slots_scanned"].append({"pair": pair_name, "tf": tf, "status": "SIGNALS_FOUND", "detail": f"{len(signals)} setup(s)"})
 
                 for sig in signals:
+                    from core.idempotency import build_signal_idempotency_key, is_duplicate_signal, mark_signal_dispatched
+                    idem_key = build_signal_idempotency_key(
+                        pair=sig.get("pair", pair_name),
+                        timeframe=sig.get("timeframe", tf),
+                        bar_time_iso=sig.get("time", ""),
+                        direction=sig.get("direction", ""),
+                        engine="CCRS",
+                    )
+                    if is_duplicate_signal(state, idem_key):
+                        logger.info(f"Idempotency guard skipped duplicate signal: {idem_key}")
+                        continue
+
                     # In-cycle guard: Re-verify unprotected cap before accepting new trade
                     if _count_distinct_unprotected_slots(active_trades_map) >= 3:
                         logger.warning(f"Rejecting signal for {sig['pair']}: Maximum 3 unprotected positions already reached in this cycle.")
@@ -5187,6 +5197,7 @@ def run_scan_cycle():
 
                     telemetry["telegram_attempts"] += 1
                     dispatch_res = broadcast_commercial_signal(sig, state, extra_footer=multi_acc_text, df=sig.get("_df"))
+                    mark_signal_dispatched(state, idem_key)
                     if any(dispatch_res.values()):
                         telemetry["telegram_successes"] += 1
 
