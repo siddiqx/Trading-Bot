@@ -250,7 +250,7 @@ def send_discord_tp_celebration(
         f"• **Status:** **CLOSED AT VERIFIED TARGET**\n\n"
         f"━━━━━━━━━━━━━━━━━━\n"
         f"💎 **Trade Every Live Setup with QuantFlow VIP Club:**\n"
-        f"Free channels receive up to 4 signals/week. VIP members receive 100% of verified CCRS setups with:\n"
+        f"Free channels receive up to 10 signals/week. VIP members receive 100% of verified CCRS & ICT Liquidity setups with:\n"
         f"  ✓ Dual-Timeframe 1H Macro Flow + 15M Precision Execution\n"
         f"  ✓ Volatility Cushion Trailing (+1.20R De-Risk, +1.50R Profit Lock, +2.00R Runner)\n"
         f"  ✓ Strict Prop-Firm News, Holiday & Drawdown Protection\n\n"

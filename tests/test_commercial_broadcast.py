@@ -63,7 +63,7 @@ def test_public_channel_under_quota(monkeypatch):
 
     # Check public payload includes quota note and content protection
     pub_alert = next(a for a in sent_alerts if a["chat_id"] == "@ccrs_forex_signals")
-    assert "Free Public Signal (2/4 this week)" in pub_alert["text"]
+    assert "Free Public Signal (2/10 this week)" in pub_alert["text"]
     assert pub_alert["protect_content"] is True
 
 
@@ -72,7 +72,7 @@ def test_public_channel_quota_exceeded_sends_locked_teaser(monkeypatch):
     state = {
         "alerted_signals": [],
         "public_signals_week": datetime.now(timezone.utc).strftime("%Y-W%W"),
-        "public_signals_count": 4,  # Quota full
+        "public_signals_count": 10,  # Quota full
     }
     sig = {
         "pair": "USDCAD",
@@ -105,13 +105,13 @@ def test_public_channel_quota_exceeded_sends_locked_teaser(monkeypatch):
 
     res = broadcast_commercial_signal(sig, state)
     assert res["public_sent"] is True
-    # Count should remain at 4 (not increment further)
-    assert state["public_signals_count"] == 4
+    # Count should remain at 10 (not increment further)
+    assert state["public_signals_count"] == 10
 
     pub_alert = next(a for a in sent_alerts if a["chat_id"] == "@ccrs_forex_signals")
     # Verify locked teaser content
     assert "ACTIVE EXCLUSIVELY IN VIP CHANNEL" in pub_alert["text"]
-    assert "Weekly public quota reached (4/4 signals shared this week)" in pub_alert["text"]
+    assert "Weekly public quota reached (10/10 signals shared this week)" in pub_alert["text"]
     # Exact entry and SL must NOT be in the teaser text
     assert "Ideal Entry:" not in pub_alert["text"]
     assert "1.3450" not in pub_alert["text"]

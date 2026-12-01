@@ -20,7 +20,9 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 
 from core.config import (
+    TELEGRAM_MAX_PUBLIC_SIGNALS_PER_WEEK,
     TELEGRAM_PUBLIC_CHAT_ID,
+    TELEGRAM_VIP_CHAT_ID,
     TELEGRAM_VIP_INVITE_LINK,
 )
 from core.engine.data_feed import SYMBOLS, fetch_candles
@@ -237,13 +239,23 @@ def dispatch_nonvip_ict_signals(
     candles_override: Optional[Dict[str, pd.DataFrame]] = None,
 ) -> int:
     """
-    Scans the 6 Forex pairs for Non-VIP ICT sweeps and broadcasts ONLY to
-    Public Telegram (`TELEGRAM_PUBLIC_CHAT_ID`) and Discord `#free-signals`.
+    Scans the 6 Forex pairs for ICT Liquidity Sweeps (PDH/PDL + Asia Sweep, ~14.5/wk, PF 1.08):
+      - VIP Channel (`TELEGRAM_VIP_CHAT_ID`): Receives 100% of ICT Sweep signals (uncapped, DRM-protected)
+        alongside 100% of Canonical CCRS signals (~18-20 total signals/week).
+      - Non-VIP Public Telegram (`TELEGRAM_PUBLIC_CHAT_ID`) & Discord `#free-signals`:
+        Strictly capped at `TELEGRAM_MAX_PUBLIC_SIGNALS_PER_WEEK` (default 10/week), sharing the
+        weekly counter in `state["public_signals_count"]`. Posts locked VIP teaser once quota is reached.
+      - Personal cTrader execution & `trade_records.json` remain strictly on Canonical CCRS v3.3.0.
     """
     dispatched = 0
     ref_now = now_utc or datetime.now(timezone.utc)
     if ref_now.tzinfo is None:
         ref_now = ref_now.replace(tzinfo=timezone.utc)
+
+    current_week = ref_now.strftime("%Y-W%W")
+    if state.get("public_signals_week") != current_week:
+        state["public_signals_week"] = current_week
+        state["public_signals_count"] = 0
 
     for pair in NONVIP_UNIVERSE:
         cfg = SYMBOLS.get(pair)
@@ -277,20 +289,47 @@ def dispatch_nonvip_ict_signals(
             logger.debug(f"Non-VIP ICT chart generation skipped: {e}")
 
         pub_chat = TELEGRAM_PUBLIC_CHAT_ID or "@ccrs_forex_signals"
+        vip_chat = (TELEGRAM_VIP_CHAT_ID or os.environ.get("TELEGRAM_VIP_CHAT_ID", "")).strip()
         msg = format_nonvip_telegram_message(sig)
+        public_count = int(state.get("public_signals_count", 0))
 
-        if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
+        # 1. VIP Channel: Always receives 100% of ICT Liquidity Sweep setups (uncapped)
+        if vip_chat and not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
             try:
                 from market_scanner import _safe_send_telegram_photo
-                _safe_send_telegram_photo(chart_bytes, msg, specific_chat_id=pub_chat, protect_content=True)
+                vip_msg = msg + "\n\n🔒 <i>QuantFlow VIP Club · High-Frequency ICT Feed</i>"
+                _safe_send_telegram_photo(chart_bytes, vip_msg, specific_chat_id=vip_chat, protect_content=True)
             except Exception as e:
-                logger.warning(f"Non-VIP Public Telegram dispatch error: {e}")
+                logger.warning(f"VIP ICT Telegram dispatch error: {e}")
 
-        try:
-            from core.marketing import send_discord_signal
-            send_discord_signal(sig, chart_bytes=chart_bytes, target_channel="free-signals")
-        except Exception as e:
-            logger.debug(f"Non-VIP Discord dispatch error: {e}")
+        # 2. Non-VIP Public Telegram + Discord #free-signals: Capped at 10/week
+        if public_count < TELEGRAM_MAX_PUBLIC_SIGNALS_PER_WEEK:
+            pub_msg = (
+                msg
+                + f"\n\n🎁 <b>Free Public Signal ({public_count + 1}/{TELEGRAM_MAX_PUBLIC_SIGNALS_PER_WEEK} this week)</b>"
+            )
+            if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
+                try:
+                    from market_scanner import _safe_send_telegram_photo
+                    _safe_send_telegram_photo(chart_bytes, pub_msg, specific_chat_id=pub_chat, protect_content=True)
+                except Exception as e:
+                    logger.warning(f"Non-VIP Public Telegram dispatch error: {e}")
+
+            try:
+                from core.marketing import send_discord_signal
+                send_discord_signal(sig, chart_bytes=chart_bytes, target_channel="free-signals")
+            except Exception as e:
+                logger.debug(f"Non-VIP Discord dispatch error: {e}")
+
+            state["public_signals_count"] = public_count + 1
+        else:
+            if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
+                try:
+                    from market_scanner import _safe_send_telegram_alert, format_locked_teaser_message
+                    teaser_msg = format_locked_teaser_message(sig)
+                    _safe_send_telegram_alert(teaser_msg, specific_chat_id=pub_chat, protect_content=False)
+                except Exception as e:
+                    logger.warning(f"Non-VIP teaser Telegram dispatch error: {e}")
 
         mark_signal_dispatched(state, idem_key)
         dispatched += 1

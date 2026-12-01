@@ -105,3 +105,17 @@ def test_dispatch_nonvip_ict_signals_isolated_and_idempotent(mock_discord):
     cnt2 = dispatch_nonvip_ict_signals(state, now_utc=now_utc, candles_override={"EURUSD": df})
     assert cnt2 == 0
     assert mock_discord.call_count == 1
+
+
+@patch("core.marketing.send_discord_signal")
+def test_nonvip_respects_10_per_week_public_quota(mock_discord):
+    mock_discord.return_value = True
+    df, now_utc = _build_synthetic_pdh_sweep_15m()
+    state = {
+        "public_signals_week": now_utc.strftime("%Y-W%W"),
+        "public_signals_count": 10,
+    }
+    cnt = dispatch_nonvip_ict_signals(state, now_utc=now_utc, candles_override={"EURUSD": df})
+    assert cnt == 1
+    assert state["public_signals_count"] == 10
+    assert mock_discord.call_count == 0
