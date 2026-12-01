@@ -284,6 +284,19 @@ class TestShortsGenerator(unittest.TestCase):
         self.assertEqual(args[0], "8142877259")
         self.assertIn("EUR/USD (SHORT)", kwargs.get("caption", ""))
 
+    @patch("core.marketing.contents_bot.handle_contents_bot_update")
+    def test_dispatch_updates_batch_advances_offset_on_error(self, mock_handle):
+        """Verify failed update handler does NOT stall Telegram update_id offset."""
+        from core.marketing.contents_bot import _dispatch_updates_batch
+        mock_handle.side_effect = [FileNotFoundError("ffmpeg missing"), True]
+        updates = [
+            {"update_id": 1001, "message": {"text": "/short"}},
+            {"update_id": 1002, "message": {"text": "/help"}},
+        ]
+        next_offset = _dispatch_updates_batch(updates, bot_token="dummy", offset=None)
+        self.assertEqual(next_offset, 1003)
+        self.assertEqual(mock_handle.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

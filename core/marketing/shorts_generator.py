@@ -22,6 +22,7 @@ import io
 import json
 import logging
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1126,11 +1127,13 @@ async def _generate_natural_audio(script_text: str, output_path: str) -> float:
             comm = edge_tts.Communicate(script_text, v, rate="-4%", pitch="+0Hz")
             await comm.save(output_path)
             if os.path.exists(output_path) and os.path.getsize(output_path) > 1000:
-                proc = subprocess.run(
-                    ["ffprobe", "-i", output_path, "-show_entries", "format=duration", "-v", "quiet", "-of", "csv=p=0"],
-                    stdout=subprocess.PIPE, text=True
-                )
-                return float(proc.stdout.strip()) if proc.stdout else 48.0
+                if shutil.which("ffprobe"):
+                    proc = subprocess.run(
+                        ["ffprobe", "-i", output_path, "-show_entries", "format=duration", "-v", "quiet", "-of", "csv=p=0"],
+                        stdout=subprocess.PIPE, text=True
+                    )
+                    return float(proc.stdout.strip()) if proc.stdout else 48.0
+                return 48.0
         except Exception as e:
             logger.warning(f"Voice generation with {v} failed: {e}. Trying fallback...")
             continue
@@ -1173,6 +1176,10 @@ def generate_trading_short_video(
             "trade": trade
         }
         return b"\x00\x00\x00 ftypmp42\x00\x00\x00\x00test", dummy_meta
+
+    if not shutil.which("ffmpeg"):
+        logger.error("ffmpeg binary not found in PATH. Cannot render trading short video.")
+        return None, {}
 
     config = get_script_for_pair_and_style(norm_pair, style=st)
 

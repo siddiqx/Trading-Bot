@@ -41,7 +41,7 @@ except ImportError:
 
 TELEGRAM_BOT_TOKEN = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
 TELEGRAM_MARKETING_BOT_TOKEN = (
-    os.environ.get("TELEGRAM_MARKETING_BOT_TOKEN") or "9196801543:AAH7wqm8U4H98KD61Wsw7X5OYHZ5cQhXjJE"
+    os.environ.get("TELEGRAM_MARKETING_BOT_TOKEN") or "9196801543:AAE3Q4mecG9EKrzCWFo6x-kzr9vBxwdKLxs"
 ).strip()
 TELEGRAM_CHAT_ID = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
 if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID:
@@ -4871,12 +4871,13 @@ def run_scan_cycle():
     # 0. Watchdog: Guarantee 24/7 Telegram bot responsiveness
     ensure_telegram_webhook_active()
 
-    # 0.1 Contents Marketing Bot Command Processor (Processes any pending user commands)
-    try:
-        from core.marketing.contents_bot import process_contents_bot_pending_updates
-        process_contents_bot_pending_updates()
-    except Exception as e:
-        logger.warning(f"Error checking Contents bot updates: {e}")
+    # 0.1 Contents Marketing Bot Command Processor (Disabled by default when 24/7 contents_bot daemon is active)
+    if os.environ.get("CONTENTS_BOT_POLL_IN_SCANNER", "false").lower() == "true":
+        try:
+            from core.marketing.contents_bot import process_contents_bot_pending_updates
+            process_contents_bot_pending_updates()
+        except Exception as e:
+            logger.warning(f"Error checking Contents bot updates: {e}")
 
     # 0.15 Community Engagement & Educational Content Engine (Context-Aware & Data-Aligned)
     try:

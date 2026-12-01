@@ -31,7 +31,7 @@ logger = logging.getLogger("ContentsBot")
 logger.setLevel(logging.INFO)
 
 TELEGRAM_MARKETING_BOT_TOKEN = (
-    os.environ.get("TELEGRAM_MARKETING_BOT_TOKEN") or "9196801543:AAH7wqm8U4H98KD61Wsw7X5OYHZ5cQhXjJE"
+    os.environ.get("TELEGRAM_MARKETING_BOT_TOKEN") or "9196801543:AAE3Q4mecG9EKrzCWFo6x-kzr9vBxwdKLxs"
 ).strip()
 TELEGRAM_CHAT_ID = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
 DEFAULT_CHANNEL_URL = "https://t.me/ccrs_forex_signals"
@@ -1610,6 +1610,20 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
         )
 
 
+def _dispatch_updates_batch(updates: list, bot_token: str, offset: Optional[int] = None) -> Optional[int]:
+    """Processes a batch of Telegram updates, advancing offset even if an update handler fails."""
+    last_id = offset or 0
+    for u in updates:
+        uid = u.get("update_id", 0)
+        if uid >= last_id:
+            last_id = uid
+        try:
+            handle_contents_bot_update(u, bot_token=bot_token)
+        except Exception as item_err:
+            logger.error(f"Error handling Contents bot update {uid}: {item_err}", exc_info=True)
+    return (last_id + 1) if updates else offset
+
+
 def process_contents_bot_pending_updates(bot_token: Optional[str] = None, offset: Optional[int] = None) -> Optional[int]:
     """
     Fetches and processes pending Telegram updates in a single pass.
@@ -1631,11 +1645,7 @@ def process_contents_bot_pending_updates(bot_token: Optional[str] = None, offset
         with urllib.request.urlopen(req, timeout=8) as resp:
             data = json.loads(resp.read().decode())
             updates = data.get("result", [])
-            last_id = offset or 0
-            for u in updates:
-                last_id = max(last_id, u.get("update_id", 0))
-                handle_contents_bot_update(u, bot_token=token)
-            return last_id + 1 if updates else offset
+            return _dispatch_updates_batch(updates, bot_token=token, offset=offset)
     except Exception as e:
         logger.warning(f"Error checking Contents bot updates: {e}")
         return offset
