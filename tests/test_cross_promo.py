@@ -45,8 +45,13 @@ def test_cross_promo_cycle_post_cooldown_and_autodelete(db_session):
     assert res2["posted_partner"] is None
     assert res2["deleted"] == 0
 
-    # After 13h (> auto_delete_hours=12): auto-deletes expired message, respects 24h repost cooldown
-    res3 = run_cross_promo_cycle(now_utc=t0 + timedelta(hours=13), session=db_session)
+    # Default cycle (auto_delete_enabled=False) MUST NOT delete partner posts
+    res_no_del = run_cross_promo_cycle(now_utc=t0 + timedelta(hours=13), session=db_session)
+    assert res_no_del["deleted"] == 0
+    assert res_no_del["posted_partner"] is None
+
+    # Explicit opt-in auto_delete_enabled=True deletes expired post
+    res3 = run_cross_promo_cycle(now_utc=t0 + timedelta(hours=13), auto_delete_enabled=True, session=db_session)
     assert res3["deleted"] == 1
     assert res3["posted_partner"] is None
 

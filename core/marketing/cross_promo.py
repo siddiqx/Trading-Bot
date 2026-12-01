@@ -29,7 +29,7 @@ def upsert_cross_promo_partner(
     promo_text: str,
     button_label: str = "Join Partner Channel",
     cooldown_hours: int = 24,
-    auto_delete_hours: int = 12,
+    auto_delete_hours: int = 0,
     active: bool = True,
     session: Optional[Session] = None,
 ) -> Dict[str, Any]:
@@ -48,7 +48,7 @@ def upsert_cross_promo_partner(
         row.promo_text = str(promo_text).strip()
         row.button_label = str(button_label).strip()[:64]
         row.cooldown_hours = max(1, int(cooldown_hours))
-        row.auto_delete_hours = max(1, int(auto_delete_hours))
+        row.auto_delete_hours = max(0, int(auto_delete_hours))
         row.active = bool(active)
         db.flush()
         return {
@@ -146,11 +146,14 @@ def run_cross_promo_cycle(
     now_utc: Optional[datetime] = None,
     bot_token: Optional[str] = None,
     public_chat_id: Optional[str] = None,
+    auto_delete_enabled: bool = False,
     session: Optional[Session] = None,
 ) -> Dict[str, Any]:
     """
     Executes one cross-promo housekeeping & swap cycle:
-      1. Auto-deletes any expired partner promo posts past `auto_delete_hours`.
+      1. Auto-deletes expired partner promo posts ONLY when `auto_delete_enabled=True`
+         and `p.auto_delete_hours > 0`. Disabled by default so 3rd-party cross-promo bots
+         manage session expiry themselves without penalizing or deleting our posts.
       2. Posts at most 1 eligible partner promo if global 24h swap cooldown has elapsed.
     """
     from app.database.models import CrossPromoPartnerModel
@@ -168,17 +171,18 @@ def run_cross_promo_cycle(
     with _session_scope(session) as db:
         partners = db.query(CrossPromoPartnerModel).order_by(CrossPromoPartnerModel.id.asc()).all()
 
-        # 1. Auto-delete expired promo posts so public channel stays clean
-        for p in partners:
-            if p.last_message_id and p.last_posted_at:
-                lp = p.last_posted_at
-                if lp.tzinfo is None:
-                    lp = lp.replace(tzinfo=timezone.utc)
-                if ref_now >= lp + timedelta(hours=p.auto_delete_hours):
-                    if _delete_telegram_message(p.last_chat_id or pub_chat, p.last_message_id, token):
-                        deleted += 1
-                    p.last_message_id = None
-                    p.last_chat_id = None
+        # 1. Optional auto-delete (OFF by default to protect 3rd-party cross-promo sessions)
+        if auto_delete_enabled:
+            for p in partners:
+                if p.auto_delete_hours > 0 and p.last_message_id and p.last_posted_at:
+                    lp = p.last_posted_at
+                    if lp.tzinfo is None:
+                        lp = lp.replace(tzinfo=timezone.utc)
+                    if ref_now >= lp + timedelta(hours=p.auto_delete_hours):
+                        if _delete_telegram_message(p.last_chat_id or pub_chat, p.last_message_id, token):
+                            deleted += 1
+                        p.last_message_id = None
+                        p.last_chat_id = None
 
         # 2. Enforce global 24h spacing across all partners
         recent_global = any(
