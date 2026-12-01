@@ -31,14 +31,9 @@ jobs:
           python-version: '3.11'
           cache: 'pip'
 
-      - name: Install System Dependencies (ffmpeg)
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-
       - name: Install Dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install --quiet httpx pandas numpy matplotlib Pillow sqlalchemy "psycopg[binary]"
 
       - name: Run 24/7 Contents Bot Real-Time Listener
         env:
