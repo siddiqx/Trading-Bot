@@ -171,6 +171,7 @@ def test_instagram_bytes_publisher_and_storage_upload(monkeypatch):
     assert upload_public_reel_video(b"mp4", "test.mp4") is None
 
     monkeypatch.delenv("ENABLE_INSTAGRAM_AUTOPOST", raising=False)
+    monkeypatch.delenv("INSTAGRAM_WEBHOOK_URL", raising=False)
     res_disabled = publish_reel_to_instagram_bytes(b"mp4", "cap", "test_reel")
     assert res_disabled["ok"] is False and res_disabled["skipped"] is True
 

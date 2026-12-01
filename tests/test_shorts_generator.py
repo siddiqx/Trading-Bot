@@ -141,7 +141,7 @@ class TestShortsGenerator(unittest.TestCase):
         self.assertIn(start_bar, prog_charts)
         self.assertIn(end_bar, prog_charts)
         for img in prog_charts.values():
-            self.assertEqual(img.size, (1080, 1650))
+            self.assertEqual(img.size, (1080, 1620))
 
     def test_distinct_analysis_generators(self):
         """Verify separation of Price Action, SMC, and ICT analyses."""

@@ -2115,43 +2115,49 @@ def broadcast_trade_exit(
         trade, outcome, exit_price, realized_pips, realized_r, pm_record
     )
 
+    is_profit_win = outcome == "WIN" or realized_r >= 0.50
+    tp_chart_bytes = None
+    if is_profit_win and not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
+        if df is None:
+            try:
+                pair = trade.get("pair")
+                tf = str(trade.get("timeframe", "15m")).lower()
+                ticker = SYMBOLS.get(pair, {}).get("ticker")
+                if ticker:
+                    df = fetch_candles(ticker, tf, range_days="3d")
+            except Exception as e:
+                logger.debug(f"Could not auto-fetch candles for TP chart: {e}")
+
+        if df is not None and not df.empty:
+            try:
+                tp_chart_bytes = generate_trade_chart(df, trade, trade_status="TP_HIT")
+            except Exception as e:
+                logger.warning(f"Failed to generate TP celebration chart: {e}")
+
     # 1. Admin Chat
     admin_id = TELEGRAM_CHAT_ID.split(",")[0].strip() if TELEGRAM_CHAT_ID else ""
     if admin_id and not admin_id.startswith("@"):
-        results["admin_sent"] = _safe_send_telegram_alert(base_msg, specific_chat_id=admin_id, protect_content=False)
+        if tp_chart_bytes:
+            results["admin_sent"] = _safe_send_telegram_photo(tp_chart_bytes, base_msg, specific_chat_id=admin_id, protect_content=False)
+        else:
+            results["admin_sent"] = _safe_send_telegram_alert(base_msg, specific_chat_id=admin_id, protect_content=False)
 
     # 2. VIP Channel (QuantFlow VIP Club)
     vip_chat = TELEGRAM_VIP_CHAT_ID or os.environ.get("TELEGRAM_VIP_CHAT_ID", "").strip()
     if vip_chat:
         vip_msg = base_msg + "\n\n🔒 <i>QuantFlow VIP Club · VIP Channel Exclusive Trade Lifecycle · Protected</i>"
-        results["vip_sent"] = _safe_send_telegram_alert(vip_msg, specific_chat_id=vip_chat, protect_content=True)
+        if tp_chart_bytes:
+            results["vip_sent"] = _safe_send_telegram_photo(tp_chart_bytes, vip_msg, specific_chat_id=vip_chat, protect_content=True)
+        else:
+            results["vip_sent"] = _safe_send_telegram_alert(vip_msg, specific_chat_id=vip_chat, protect_content=True)
 
     # 3. Public Channel on TP / Profit Hit (QuantFlow Institutional FX)
-    is_profit_win = outcome == "WIN" or realized_r >= 0.50
     if is_profit_win:
         completed = records.get("completed_trades", []) if records else []
         tid = trade.get("trade_id", "")
         streak = calculate_consecutive_wins(completed, current_outcome="WIN", current_trade_id=tid)
         pub_msg = format_public_tp_celebration(trade, realized_pips, realized_r, streak=streak)
         pub_chat = TELEGRAM_PUBLIC_CHAT_ID or "@ccrs_forex_signals"
-
-        tp_chart_bytes = None
-        if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
-            if df is None:
-                try:
-                    pair = trade.get("pair")
-                    tf = str(trade.get("timeframe", "15m")).lower()
-                    ticker = SYMBOLS.get(pair, {}).get("ticker")
-                    if ticker:
-                        df = fetch_candles(ticker, tf, range_days="3d")
-                except Exception as e:
-                    logger.debug(f"Could not auto-fetch candles for TP chart: {e}")
-
-            if df is not None and not df.empty:
-                try:
-                    tp_chart_bytes = generate_trade_chart(df, trade, trade_status="TP_HIT")
-                except Exception as e:
-                    logger.warning(f"Failed to generate TP celebration chart: {e}")
 
         results["public_sent"] = _safe_send_telegram_photo(tp_chart_bytes, pub_msg, specific_chat_id=pub_chat, protect_content=False)
         logger.info(f"Public TP celebration dispatched to {pub_chat} ({trade.get('pair')}: +{realized_pips:.1f}p, +{realized_r:.2f}R, streak={streak}).")
