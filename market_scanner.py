@@ -1508,7 +1508,8 @@ def send_telegram_alert(
     specific_chat_id: str | None = None,
     protect_content: bool | None = None,
     bypass_test_mode: bool = False,
-    bot_token: str | None = None
+    bot_token: str | None = None,
+    reply_markup: dict | None = None,
 ) -> bool:
     """Send Telegram message with exponential backoff on rate limit (HTTP 429) and optional content protection."""
     if not bypass_test_mode and (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
@@ -1548,6 +1549,8 @@ def send_telegram_alert(
         }
         if use_protect:
             payload["protect_content"] = True
+        if reply_markup:
+            payload["reply_markup"] = reply_markup
 
         sent = False
         for attempt in range(max_retries):
@@ -1602,7 +1605,8 @@ def send_telegram_photo(
     specific_chat_id: str | None = None,
     protect_content: bool | None = None,
     bypass_test_mode: bool = False,
-    bot_token: str | None = None
+    bot_token: str | None = None,
+    reply_markup: dict | None = None,
 ) -> bool:
     """Send high-resolution chart photo to Telegram with HTML caption and text fallback."""
     if not bypass_test_mode and (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
@@ -1652,6 +1656,8 @@ def send_telegram_photo(
                     }
                     if use_protect:
                         data["protect_content"] = True
+                    if reply_markup:
+                        data["reply_markup"] = json.dumps(reply_markup)
                     resp = client.post(url, data=data, files=files)
 
                     if resp.status_code == 200:
@@ -1766,7 +1772,8 @@ def _safe_send_telegram_photo(
     max_retries: int = 3,
     specific_chat_id: str | None = None,
     protect_content: bool | None = None,
-    bot_token: str | None = None
+    bot_token: str | None = None,
+    reply_markup: dict | None = None,
 ) -> bool:
     """Safe dispatch wrapper that supports sending chart photo with text fallback."""
     if not photo_bytes:
@@ -1775,9 +1782,21 @@ def _safe_send_telegram_photo(
             max_retries=max_retries,
             specific_chat_id=specific_chat_id,
             protect_content=protect_content,
-            bot_token=bot_token
+            bot_token=bot_token,
+            reply_markup=reply_markup,
         )
-    if bot_token:
+    try:
+        kwargs = {
+            "max_retries": max_retries,
+            "specific_chat_id": specific_chat_id,
+            "protect_content": protect_content,
+        }
+        if bot_token:
+            kwargs["bot_token"] = bot_token
+        if reply_markup:
+            kwargs["reply_markup"] = reply_markup
+        return send_telegram_photo(photo_bytes, caption, **kwargs)
+    except TypeError:
         try:
             return send_telegram_photo(
                 photo_bytes,
@@ -1785,18 +1804,9 @@ def _safe_send_telegram_photo(
                 max_retries=max_retries,
                 specific_chat_id=specific_chat_id,
                 protect_content=protect_content,
-                bot_token=bot_token
             )
-        except TypeError:
-            pass
-    try:
-        return send_telegram_photo(
-            photo_bytes,
-            caption,
-            max_retries=max_retries,
-            specific_chat_id=specific_chat_id,
-            protect_content=protect_content
-        )
+        except Exception:
+            return send_telegram_photo(photo_bytes, caption)
     except Exception as e:
         logger.warning(f"_safe_send_telegram_photo error: {e}, falling back to text.")
         return _safe_send_telegram_alert(
@@ -1885,33 +1895,36 @@ def _safe_send_telegram_alert(
     max_retries: int = 3,
     specific_chat_id: str | None = None,
     protect_content: bool | None = None,
-    bot_token: str | None = None
+    bot_token: str | None = None,
+    reply_markup: dict | None = None,
 ) -> bool:
     """Safe dispatch wrapper that supports mocks with varying signatures without failing."""
-    if bot_token:
+    try:
+        kwargs = {
+            "max_retries": max_retries,
+            "specific_chat_id": specific_chat_id,
+            "protect_content": protect_content,
+        }
+        if bot_token:
+            kwargs["bot_token"] = bot_token
+        if reply_markup:
+            kwargs["reply_markup"] = reply_markup
+        return send_telegram_alert(text, **kwargs)
+    except TypeError:
         try:
             return send_telegram_alert(
                 text,
                 max_retries=max_retries,
                 specific_chat_id=specific_chat_id,
-                protect_content=protect_content,
-                bot_token=bot_token
+                protect_content=protect_content
             )
         except TypeError:
-            pass
-
-    try:
-        return send_telegram_alert(
-            text,
-            max_retries=max_retries,
-            specific_chat_id=specific_chat_id,
-            protect_content=protect_content
-        )
-    except TypeError:
-        try:
-            return bool(send_telegram_alert(text))
-        except Exception:
-            return False
+            try:
+                return send_telegram_alert(text, max_retries=max_retries)
+            except TypeError:
+                return bool(send_telegram_alert(text))
+    except Exception:
+        return False
 
 
 def broadcast_commercial_signal(sig: dict, state: dict, extra_footer: str = "", df: pd.DataFrame | None = None) -> dict:
@@ -1974,10 +1987,14 @@ def broadcast_commercial_signal(sig: dict, state: dict, extra_footer: str = "", 
     if public_count < TELEGRAM_MAX_PUBLIC_SIGNALS_PER_WEEK:
         pub_footer = (
             f"\n\n🎁 <b>Free Public Signal ({public_count + 1}/{TELEGRAM_MAX_PUBLIC_SIGNALS_PER_WEEK} this week)</b>\n"
-            f"<i>To trade 100% of setups (10–14 trades/week) + real-time execution, join QuantFlow VIP Club.</i>"
+            f"<i>Forward this setup to a trader friend · Join QuantFlow VIP for all setups + automated cTrader execution.</i>"
         )
         pub_msg = channel_msg + pub_footer
-        results["public_sent"] = _safe_send_telegram_photo(chart_bytes, pub_msg, specific_chat_id=pub_chat, protect_content=True)
+        from core.marketing.organic_growth import build_public_viral_keyboard
+        viral_kb = build_public_viral_keyboard(pair=sig.get("pair", "FOREX"), direction=sig.get("direction", "LONG"))
+        results["public_sent"] = _safe_send_telegram_photo(
+            chart_bytes, pub_msg, specific_chat_id=pub_chat, protect_content=False, reply_markup=viral_kb
+        )
         state["public_signals_count"] = public_count + 1
         save_state(state)
         logger.info(f"Public signal dispatched ({public_count + 1}/{TELEGRAM_MAX_PUBLIC_SIGNALS_PER_WEEK} for week {current_week}).")
@@ -4879,6 +4896,17 @@ def run_scan_cycle():
                 run_cross_promo_cycle(now_utc=scan_start)
         except Exception as cp_err:
             logger.debug(f"Cross-promo cycle skipped: {cp_err}")
+
+        # Automated Weekly Audited Performance Digest & Daily Organic Social Growth Pack
+        try:
+            from core.marketing.organic_growth import (
+                check_and_dispatch_daily_growth_pack,
+                check_and_dispatch_weekly_digest,
+            )
+            check_and_dispatch_weekly_digest(state, records, now_dt=scan_start)
+            check_and_dispatch_daily_growth_pack(state, now_dt=scan_start)
+        except Exception as og_err:
+            logger.debug(f"Organic growth cycle skipped: {og_err}")
 
     save_state(state)
     save_trade_records(records)

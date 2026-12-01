@@ -1324,6 +1324,22 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
         )
         return send_contents_message(chat_id, welcome_text, reply_markup=get_persistent_menu_keyboard(), bot_token=token)
 
+    # Command: /invite or /referral (Personal Deep-Link & Viral Share Button)
+    elif cmd.startswith("/invite") or cmd.startswith("/referral"):
+        user_id = str((message.get("from") or {}).get("id") or chat_id)
+        ref_link = f"https://t.me/contents7_bot?start=ref_{user_id}"
+        channel_link = "https://t.me/ccrs_forex_signals"
+        from core.marketing.organic_growth import build_public_viral_keyboard
+        kb = build_public_viral_keyboard(pair="QUANTFLOW", direction="VIP", channel_url=channel_link)
+        invite_msg = (
+            f"🚀 <b>SHARE QUANTFLOW &amp; EARN REFERRAL ATTRIBUTION</b>\n"
+            f"━━━━━━━━━━━━━━━━━━\n"
+            f"• <b>Your Personal Bot Link:</b>\n<code>{ref_link}</code>\n\n"
+            f"• <b>Free Signals Channel (Up to 10/week):</b>\n<code>{channel_link}</code>\n\n"
+            f"<i>Tap 'Share Signal' below to forward directly to trading groups or friends!</i>"
+        )
+        return send_contents_message(chat_id, invite_msg, reply_markup=kb, bot_token=token)
+
     # Command: /promo (Cross-Promo Partner Dashboard & External Promo Kit)
     elif cmd.startswith("/promo"):
         from core.marketing.cross_promo import generate_external_promo_kit, list_cross_promo_partners

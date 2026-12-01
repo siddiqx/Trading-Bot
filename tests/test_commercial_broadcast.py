@@ -61,10 +61,10 @@ def test_public_channel_under_quota(monkeypatch):
     assert res["public_sent"] is True
     assert state["public_signals_count"] == 2
 
-    # Check public payload includes quota note and content protection
+    # Check public payload includes quota note and allows viral forwarding (protect_content=False)
     pub_alert = next(a for a in sent_alerts if a["chat_id"] == "@ccrs_forex_signals")
     assert "Free Public Signal (2/10 this week)" in pub_alert["text"]
-    assert pub_alert["protect_content"] is True
+    assert pub_alert["protect_content"] is False
 
 
 def test_public_channel_quota_exceeded_sends_locked_teaser(monkeypatch):

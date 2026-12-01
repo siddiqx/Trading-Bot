@@ -311,7 +311,11 @@ def dispatch_nonvip_ict_signals(
             if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
                 try:
                     from market_scanner import _safe_send_telegram_photo
-                    _safe_send_telegram_photo(chart_bytes, pub_msg, specific_chat_id=pub_chat, protect_content=True)
+                    from core.marketing.organic_growth import build_public_viral_keyboard
+                    viral_kb = build_public_viral_keyboard(pair=pair, direction=sig["direction"])
+                    _safe_send_telegram_photo(
+                        chart_bytes, pub_msg, specific_chat_id=pub_chat, protect_content=False, reply_markup=viral_kb
+                    )
                 except Exception as e:
                     logger.warning(f"Non-VIP Public Telegram dispatch error: {e}")
 
