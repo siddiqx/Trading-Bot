@@ -293,10 +293,9 @@ def generate_external_promo_kit(partner_tag: str = "tgstat") -> str:
     bot_deep_link = f"https://t.me/contents7_bot?start=promo_{tag}"
 
     return (
-        f"📊 <b>QuantFlow Institutional FX — Algorithmic Forex &amp; ICT Liquidity Signals</b>\n\n"
+        f"📊 <b>QuantFlow Institutional FX — Free Algorithmic Forex &amp; ICT Signals</b>\n\n"
         f"• <b>Dual-Engine Flow:</b> 1H 7-Currency CCRS Macro Divergence + ICT PDH/PDL &amp; Asia Sweeps\n"
-        f"• <b>Up to 10 Free Signals / Week</b> with clean charts &amp; exact SL/TP levels\n"
+        f"• <b>Up to 10 Free Signals / Week</b> with dark TradingView charts &amp; exact SL/TP levels\n"
         f"• <b>Prop-Firm Risk Discipline:</b> Strict news, holiday &amp; drawdown protection\n\n"
-        f"👉 <b>Join Free Channel:</b> {channel_url}\n"
-        f"🤖 <b>AI Chart &amp; Video Cockpit:</b> {bot_deep_link}"
+        f"👉 <b>Join Free Channel Now:</b> {channel_url}"
     )

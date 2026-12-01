@@ -76,22 +76,5 @@ def test_referral_attribution_and_promo_kit(db_session):
 
     kit = generate_external_promo_kit("tgstat")
     assert "t.me/ccrs_forex_signals" in kit
-    assert "start=promo_tgstat" in kit
+    assert "contents7_bot" not in kit
     assert "68%" not in kit
-
-
-@patch("core.marketing.contents_bot.send_contents_message")
-def test_contents_bot_promo_and_start_referral_commands(mock_send):
-    from core.marketing.contents_bot import handle_contents_bot_update
-    mock_send.return_value = True
-
-    ok_promo = handle_contents_bot_update({
-        "message": {"chat": {"id": "8142877259"}, "from": {"id": 8142877259}, "text": "/promo"}
-    })
-    assert ok_promo is True
-    assert "CROSS-PROMO" in mock_send.call_args[0][1]
-
-    ok_start = handle_contents_bot_update({
-        "message": {"chat": {"id": "8142877259"}, "from": {"id": 8142877259}, "text": "/start promo_tgstat"}
-    })
-    assert ok_start is True

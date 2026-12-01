@@ -1287,19 +1287,8 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
     raw_text = (message.get("text") or "").strip()
     cmd = raw_text.lower()
 
-    # Command: /start (with optional referral/promo attribution) or /help
-    if cmd == "/start" or cmd.startswith("/start ") or cmd in ("/help", "help", "menu", "info"):
-        if cmd.startswith("/start "):
-            start_param = raw_text.split(None, 1)[1].strip()
-            user_id = str((message.get("from") or {}).get("id") or chat_id)
-            try:
-                from core.marketing.cross_promo import record_referral_start
-                from core.persistence import is_postgres_configured
-                if is_postgres_configured():
-                    record_referral_start(start_param, user_id)
-            except Exception as ref_err:
-                logger.debug(f"Referral attribution skipped: {ref_err}")
-
+    # Command: /start or /help
+    if cmd in ("/start", "/help", "help", "menu", "info"):
         status_text = f"🟢 1 Active Trade Live ({active_trade.get('pair')})" if active_trade else "📡 Scanner Monitoring (No Active Setups)"
         welcome_text = (
             f"🚀 <b>QUANTFLOW CONTENTS COCKPIT (@contents7_bot)</b>\n"
@@ -1323,50 +1312,6 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
             f"💡 <i>Tip: Tap the Menu (/) button next to the typing bar to select commands!</i>"
         )
         return send_contents_message(chat_id, welcome_text, reply_markup=get_persistent_menu_keyboard(), bot_token=token)
-
-    # Command: /invite or /referral (Personal Deep-Link & Viral Share Button)
-    elif cmd.startswith("/invite") or cmd.startswith("/referral"):
-        user_id = str((message.get("from") or {}).get("id") or chat_id)
-        ref_link = f"https://t.me/contents7_bot?start=ref_{user_id}"
-        channel_link = "https://t.me/ccrs_forex_signals"
-        from core.marketing.organic_growth import build_public_viral_keyboard
-        kb = build_public_viral_keyboard(pair="QUANTFLOW", direction="VIP", channel_url=channel_link)
-        invite_msg = (
-            f"🚀 <b>SHARE QUANTFLOW &amp; EARN REFERRAL ATTRIBUTION</b>\n"
-            f"━━━━━━━━━━━━━━━━━━\n"
-            f"• <b>Your Personal Bot Link:</b>\n<code>{ref_link}</code>\n\n"
-            f"• <b>Free Signals Channel (Up to 10/week):</b>\n<code>{channel_link}</code>\n\n"
-            f"<i>Tap 'Share Signal' below to forward directly to trading groups or friends!</i>"
-        )
-        return send_contents_message(chat_id, invite_msg, reply_markup=kb, bot_token=token)
-
-    # Command: /promo (Cross-Promo Partner Dashboard & External Promo Kit)
-    elif cmd.startswith("/promo"):
-        from core.marketing.cross_promo import generate_external_promo_kit, list_cross_promo_partners
-        parts = raw_text.split()
-        tag = parts[1].strip().lower() if len(parts) > 1 else "tgstat"
-        kit = generate_external_promo_kit(partner_tag=tag)
-        partners_info = ""
-        try:
-            from core.persistence import is_postgres_configured
-            if is_postgres_configured():
-                partners = list_cross_promo_partners(active_only=False)
-                if partners:
-                    lines = [
-                        f"• <b>{p['channel_name']}</b> (<code>{p['partner_code']}</code>): {p['impressions']} posts | {p['attributed_joins']} joins"
-                        for p in partners[:10]
-                    ]
-                    partners_info = "\n\n📊 <b>Active Swap Partners:</b>\n" + "\n".join(lines)
-        except Exception:
-            pass
-        promo_msg = (
-            f"🤝 <b>TELEGRAM CROSS-PROMO &amp; REFERRAL KIT</b>\n"
-            f"━━━━━━━━━━━━━━━━━━\n"
-            f"<i>Copy &amp; paste this ad into @TgStat, @Telega_io, @CrossPromoBot, or partner channels:</i>\n\n"
-            f"<code>{kit}</code>"
-            f"{partners_info}"
-        )
-        return send_contents_message(chat_id, promo_msg, bot_token=token)
 
     # Command: Dedicated Video Shorts
     elif cmd.startswith("/pa_video"):

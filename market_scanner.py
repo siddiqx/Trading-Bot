@@ -4897,14 +4897,10 @@ def run_scan_cycle():
         except Exception as cp_err:
             logger.debug(f"Cross-promo cycle skipped: {cp_err}")
 
-        # Automated Weekly Audited Performance Digest & Daily Organic Social Growth Pack
+        # Automated Weekly Audited Performance Digest on Public Telegram & Discord
         try:
-            from core.marketing.organic_growth import (
-                check_and_dispatch_daily_growth_pack,
-                check_and_dispatch_weekly_digest,
-            )
+            from core.marketing.organic_growth import check_and_dispatch_weekly_digest
             check_and_dispatch_weekly_digest(state, records, now_dt=scan_start)
-            check_and_dispatch_daily_growth_pack(state, now_dt=scan_start)
         except Exception as og_err:
             logger.debug(f"Organic growth cycle skipped: {og_err}")
 
