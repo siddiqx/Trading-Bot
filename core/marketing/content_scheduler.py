@@ -234,6 +234,7 @@ def run_automated_content_schedule(
     session: Optional[Session] = None,
     include_education: bool = True,
     pairs_pool: Optional[List[str]] = None,
+    dry_run: bool = False,
 ) -> Dict[str, Any]:
     """
     Executes the daily (2 pairs x 2 methodologies, max 3/day) and weekly educational
@@ -283,21 +284,29 @@ def run_automated_content_schedule(
             bullets=bullets,
             is_educational=False,
         )
-        yt_res = publish_to_youtube_shorts(
-            v_bytes,
-            title=f"{pair} {methodology.upper()} Live Analysis | CCRS Institutional",
-            description=caption,
+        yt_res = (
+            {"ok": False, "skipped": True, "reason": "dry_run"}
+            if dry_run
+            else publish_to_youtube_shorts(
+                v_bytes,
+                title=f"{pair} {methodology.upper()} Live Analysis | CCRS Institutional",
+                description=caption,
+            )
         )
-        c_hash = record_content_publication(
-            post_kind="DAILY_ANALYSIS",
-            pair=pair,
-            methodology=methodology,
-            topic_key=None,
-            platform="youtube_shorts",
-            caption_preview=caption,
-            external_post_id=yt_res.get("video_id"),
-            now_utc=ref,
-            session=session,
+        c_hash = (
+            "dry_run"
+            if dry_run
+            else record_content_publication(
+                post_kind="DAILY_ANALYSIS",
+                pair=pair,
+                methodology=methodology,
+                topic_key=None,
+                platform="youtube_shorts",
+                caption_preview=caption,
+                external_post_id=yt_res.get("video_id"),
+                now_utc=ref,
+                session=session,
+            )
         )
         summary["daily_published"].append(
             {
@@ -327,21 +336,29 @@ def run_automated_content_schedule(
                     bullets=topic["bullets"],
                     is_educational=True,
                 )
-                yt_res = publish_to_youtube_shorts(
-                    v_bytes,
-                    title=f"{topic['headline']} ({methodology.upper()})",
-                    description=caption,
+                yt_res = (
+                    {"ok": False, "skipped": True, "reason": "dry_run"}
+                    if dry_run
+                    else publish_to_youtube_shorts(
+                        v_bytes,
+                        title=f"{topic['headline']} ({methodology.upper()})",
+                        description=caption,
+                    )
                 )
-                c_hash = record_content_publication(
-                    post_kind="WEEKLY_EDUCATION",
-                    pair=pair,
-                    methodology=methodology,
-                    topic_key=topic["topic_key"],
-                    platform="youtube_shorts",
-                    caption_preview=caption,
-                    external_post_id=yt_res.get("video_id"),
-                    now_utc=ref,
-                    session=session,
+                c_hash = (
+                    "dry_run"
+                    if dry_run
+                    else record_content_publication(
+                        post_kind="WEEKLY_EDUCATION",
+                        pair=pair,
+                        methodology=methodology,
+                        topic_key=topic["topic_key"],
+                        platform="youtube_shorts",
+                        caption_preview=caption,
+                        external_post_id=yt_res.get("video_id"),
+                        now_utc=ref,
+                        session=session,
+                    )
                 )
                 summary["education_published"] = {
                     "topic_key": topic["topic_key"],
@@ -352,4 +369,24 @@ def run_automated_content_schedule(
                 }
 
     return summary
+
+
+if __name__ == "__main__":
+    import argparse
+    import json
+    from app.database.database import init_db
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+    parser = argparse.ArgumentParser(description="CCRS Automated Content & Reels Scheduler")
+    parser.add_argument("--no-education", action="store_true", help="Skip weekly educational reel")
+    parser.add_argument("--dry-run", action="store_true", help="Render & validate without publishing or logging to DB")
+    args = parser.parse_args()
+
+    init_db()
+    result = run_automated_content_schedule(
+        include_education=not args.no_education,
+        dry_run=args.dry_run,
+    )
+    print(json.dumps(result, indent=2, default=str))
+
 

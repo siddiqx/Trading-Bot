@@ -1,0 +1,66 @@
+name: Automated Content & Reels Publisher
+
+on:
+  schedule:
+    # Twice daily Mon-Fri at London/NY overlap (12:35 UTC) and NY session (16:35 UTC).
+    # content_publication_log enforces max 3 daily analysis reels/day and max 3 weekly
+    # educational reels/week with zero repetition.
+    - cron: '35 12 * * 1-5'
+    - cron: '35 16 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run (render & validate without publishing or logging to DB)'
+        required: false
+        default: 'false'
+        type: boolean
+
+concurrency:
+  group: content-autopost
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish-content:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install System Dependencies (ffmpeg)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Install Python Dependencies
+        run: |
+          pip install --quiet httpx pandas numpy matplotlib Pillow edge-tts sqlalchemy "psycopg[binary]"
+
+      - name: Run Content & Reels Scheduler
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_MARKETING_BOT_TOKEN: ${{ secrets.TELEGRAM_MARKETING_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ENABLE_YOUTUBE_AUTOPOST: ${{ secrets.ENABLE_YOUTUBE_AUTOPOST || 'false' }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          ENABLE_INSTAGRAM_AUTOPOST: ${{ secrets.ENABLE_INSTAGRAM_AUTOPOST || 'false' }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS="--dry-run"
+          fi
+          python -m core.marketing.content_scheduler $EXTRA_ARGS

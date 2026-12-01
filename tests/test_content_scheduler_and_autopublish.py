@@ -128,3 +128,21 @@ def test_run_automated_content_schedule_no_repetition(db_session, monkeypatch):
 
     total_rows = db_session.query(ContentPublicationLogModel).count()
     assert total_rows == 4
+
+
+def test_run_automated_content_schedule_dry_run_writes_nothing(db_session, monkeypatch):
+    from core.marketing.content_scheduler import run_automated_content_schedule
+    from app.database.models import ContentPublicationLogModel
+
+    monkeypatch.setattr(
+        "core.marketing.shorts_generator.generate_trading_short_video",
+        lambda **kwargs: (b"fake_mp4_bytes", {"ig_caption": "cap"}),
+    )
+
+    mon = datetime(2026, 12, 7, 14, 0, tzinfo=timezone.utc)
+    res = run_automated_content_schedule(now_utc=mon, session=db_session, dry_run=True)
+
+    assert len(res["daily_published"]) == 2
+    assert res["daily_published"][0]["youtube"]["reason"] == "dry_run"
+    assert res["education_published"]["youtube"]["reason"] == "dry_run"
+    assert db_session.query(ContentPublicationLogModel).count() == 0
