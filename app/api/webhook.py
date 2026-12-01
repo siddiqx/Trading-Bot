@@ -101,3 +101,29 @@ async def receive_telegram_update(
         return {"ok": True}
 
     return {"ok": True}
+
+
+@router.post(
+    "/contents",
+    summary="Receive Telegram Bot Webhook Updates for @contents7_bot",
+)
+async def receive_contents_bot_update(
+    update: dict,
+    settings: Settings = Depends(get_settings),
+    x_telegram_bot_api_secret_token: str | None = Header(default=None),
+):
+    """Sub-200ms webhook ingress for @contents7_bot with async video queue offloading."""
+    expected_secret = (settings.WEBHOOK_SECRET or "").strip()
+    if expected_secret:
+        provided = (x_telegram_bot_api_secret_token or "").strip()
+        if not provided or not hmac.compare_digest(provided, expected_secret):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid Telegram webhook secret token",
+            )
+
+    from core.marketing.contents_bot import handle_contents_bot_update
+    handled = handle_contents_bot_update(update)
+    return {"ok": True, "handled": bool(handled)}
+
+    return {"ok": True}

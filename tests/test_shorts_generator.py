@@ -72,7 +72,7 @@ class TestShortsGenerator(unittest.TestCase):
     def test_send_contents_video_suppressed(self):
         """Verify send_contents_video is safely suppressed in test mode."""
         dummy_video = b"\x00\x00\x00 ftypmp42\x00\x00\x00\x00test"
-        res = send_contents_video("8142877259", dummy_video, caption="Test Video")
+        res = send_contents_video("8142877259", dummy_video, caption="Test Video", bot_token="9196801543:TEST_DUMMY")
         self.assertTrue(res)
 
     def test_setup_contents_bot_commands(self):

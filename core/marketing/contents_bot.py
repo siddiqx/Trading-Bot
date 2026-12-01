@@ -1089,6 +1089,40 @@ def dispatch_automated_market_content(
     return hub_sent
 
 
+def _enqueue_video_response(
+    chat_id: str,
+    target_pair: str,
+    style_mode: str,
+    style_title: str,
+    voice_mode: bool,
+    token: str,
+    intro_text: Optional[str] = None,
+) -> bool:
+    """Queues async 1080x1920 video rendering with in-flight deduplication."""
+    from core.marketing.media_queue import enqueue_video_render
+
+    accepted, _ = enqueue_video_render(
+        chat_id=chat_id,
+        pair=target_pair,
+        timeframe="15M",
+        voice_enabled=voice_mode,
+        style=style_mode,
+        style_title=style_title,
+        reply_markup=get_methodology_keyboard(target_pair, current_style=style_mode),
+        bot_token=token,
+    )
+    if not accepted:
+        return send_contents_message(
+            chat_id,
+            f"⏳ <i>A {style_title} video render for {target_pair} is already in progress. Please wait a few seconds!</i>",
+            bot_token=token,
+        )
+    msg = intro_text or (
+        f"🎬 <i>Rendering {style_title} 1080x1920 Short for {target_pair}... (~3-4s)</i>"
+    )
+    return send_contents_message(chat_id, msg, bot_token=token)
+
+
 def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) -> bool:
     """
     Handles incoming updates from Telegram for @contents7_bot.
@@ -1214,7 +1248,6 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
             return send_contents_message(chat_id, outlook_text, bot_token=token)
 
         elif data.startswith("btn_sh_pa_") or data.startswith("btn_sh_smc_") or data.startswith("btn_sh_ict_") or data.startswith("btn_sh"):
-            from core.marketing.shorts_generator import generate_trading_short_video
             if data.startswith("btn_sh_pa_"):
                 st = "pa"
                 st_name = "Price Action"
@@ -1225,27 +1258,15 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
                 st = "smc"
                 st_name = "Smart Money"
 
-            send_contents_message(
-                chat_id,
-                f"🎬 <i>Rendering high-definition 1080x1920 video short for {target_pair} ({st_name}, 24fps, neural voiceover)... This takes ~3-4s.</i>",
-                bot_token=token
+            return _enqueue_video_response(
+                chat_id=chat_id,
+                target_pair=target_pair,
+                style_mode=st,
+                style_title=st_name,
+                voice_mode=True,
+                token=token,
+                intro_text=f"🎬 <i>Rendering high-definition 1080x1920 video short for {target_pair} ({st_name}, 24fps, neural voiceover)... This takes ~3-4s.</i>",
             )
-            v_bytes, v_meta = generate_trading_short_video(pair=target_pair, timeframe="15M", voice_enabled=True, style=st)
-            if v_bytes:
-                caption = (
-                    f"🎬 <b>{st_name.upper()} SHORT VIDEO · {target_pair}</b>\n"
-                    f"<i>1080x1920 (9:16) · Watermark-Free · Natural Neural Audio</i>\n\n"
-                    f"Ready to upload directly to <b>YouTube Shorts</b> & <b>Instagram Reels</b>!"
-                )
-                send_contents_video(chat_id, v_bytes, caption=caption, reply_markup=get_methodology_keyboard(target_pair, current_style=st), bot_token=token)
-                copy_pack = (
-                    f"📱 <b>COPY-PASTE CAPTION & HASHTAGS (Tap to copy)</b>\n"
-                    f"━━━━━━━━━━━━━━━━━━\n"
-                    f"<code>{v_meta.get('ig_caption', '')}</code>"
-                )
-                return send_contents_message(chat_id, copy_pack, bot_token=token)
-            else:
-                return send_contents_message(chat_id, f"⚠️ Unable to render video for {target_pair} right now.", bot_token=token)
 
         return True
 
@@ -1286,46 +1307,25 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
 
     # Command: Dedicated Video Shorts
     elif cmd.startswith("/pa_video"):
-        from core.marketing.shorts_generator import generate_trading_short_video
         parts = raw_text.split()
         voice_mode = not any(p.lower() in ("silent", "mute", "no-voice", "novoice") for p in parts[1:])
         req_p = next((p.upper() for p in parts[1:] if p.lower() not in ("silent", "mute", "no-voice", "novoice")), None)
         target_pair = select_dynamic_market_pair(req_p)
-        send_contents_message(chat_id, f"🎬 <i>Rendering Price Action 1080x1920 Short for {target_pair}... (~3-4s)</i>", bot_token=token)
-        v_bytes, v_meta = generate_trading_short_video(pair=target_pair, timeframe="15M", voice_enabled=voice_mode, style="pa")
-        if v_bytes:
-            caption = f"🎬 <b>PRICE ACTION SHORT · {target_pair}</b>\n<i>1080x1920 · 9:16 Vertical HD</i>"
-            send_contents_video(chat_id, v_bytes, caption=caption, reply_markup=get_methodology_keyboard(target_pair, current_style="pa"), bot_token=token)
-            return send_contents_message(chat_id, f"📱 <b>COPY CAPTION:</b>\n<code>{v_meta.get('ig_caption', '')}</code>", bot_token=token)
-        return send_contents_message(chat_id, f"⚠️ Unable to render video for {target_pair}.", bot_token=token)
+        return _enqueue_video_response(chat_id, target_pair, "pa", "Price Action", voice_mode, token)
 
     elif cmd.startswith("/smc_video"):
-        from core.marketing.shorts_generator import generate_trading_short_video
         parts = raw_text.split()
         voice_mode = not any(p.lower() in ("silent", "mute", "no-voice", "novoice") for p in parts[1:])
         req_p = next((p.upper() for p in parts[1:] if p.lower() not in ("silent", "mute", "no-voice", "novoice")), None)
         target_pair = select_dynamic_market_pair(req_p)
-        send_contents_message(chat_id, f"🎬 <i>Rendering Smart Money Concepts 1080x1920 Short for {target_pair}... (~3-4s)</i>", bot_token=token)
-        v_bytes, v_meta = generate_trading_short_video(pair=target_pair, timeframe="15M", voice_enabled=voice_mode, style="smc")
-        if v_bytes:
-            caption = f"🎬 <b>SMART MONEY SHORT · {target_pair}</b>\n<i>1080x1920 · 9:16 Vertical HD</i>"
-            send_contents_video(chat_id, v_bytes, caption=caption, reply_markup=get_methodology_keyboard(target_pair, current_style="smc"), bot_token=token)
-            return send_contents_message(chat_id, f"📱 <b>COPY CAPTION:</b>\n<code>{v_meta.get('ig_caption', '')}</code>", bot_token=token)
-        return send_contents_message(chat_id, f"⚠️ Unable to render video for {target_pair}.", bot_token=token)
+        return _enqueue_video_response(chat_id, target_pair, "smc", "Smart Money Concepts", voice_mode, token)
 
     elif cmd.startswith("/ict_video"):
-        from core.marketing.shorts_generator import generate_trading_short_video
         parts = raw_text.split()
         voice_mode = not any(p.lower() in ("silent", "mute", "no-voice", "novoice") for p in parts[1:])
         req_p = next((p.upper() for p in parts[1:] if p.lower() not in ("silent", "mute", "no-voice", "novoice")), None)
         target_pair = select_dynamic_market_pair(req_p)
-        send_contents_message(chat_id, f"🎬 <i>Rendering ICT Model 1080x1920 Short for {target_pair}... (~3-4s)</i>", bot_token=token)
-        v_bytes, v_meta = generate_trading_short_video(pair=target_pair, timeframe="15M", voice_enabled=voice_mode, style="ict")
-        if v_bytes:
-            caption = f"🎬 <b>ICT MODEL SHORT · {target_pair}</b>\n<i>1080x1920 · 9:16 Vertical HD</i>"
-            send_contents_video(chat_id, v_bytes, caption=caption, reply_markup=get_methodology_keyboard(target_pair, current_style="ict"), bot_token=token)
-            return send_contents_message(chat_id, f"📱 <b>COPY CAPTION:</b>\n<code>{v_meta.get('ig_caption', '')}</code>", bot_token=token)
-        return send_contents_message(chat_id, f"⚠️ Unable to render video for {target_pair}.", bot_token=token)
+        return _enqueue_video_response(chat_id, target_pair, "ict", "ICT Model", voice_mode, token)
 
     # Command: Dedicated Analysis Commands (/pa, /smc, /ict)
     elif cmd.startswith("/pa") or cmd.startswith("/priceaction") or cmd in ("📈 price action", "price action"):
@@ -1366,7 +1366,6 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
 
     # Command: /short or /video
     elif cmd.startswith("/short") or cmd.startswith("/video") or cmd in ("🎬 short video", "short", "video"):
-        from core.marketing.shorts_generator import generate_trading_short_video
         parts = raw_text.split()
         voice_mode = True
         requested_pair = None
@@ -1388,32 +1387,21 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
         voice_desc = "Natural Neural Voiceover" if voice_mode else "Silent (Ready for Trending Audio)"
         st_title = {"pa": "Price Action", "ict": "ICT Model", "smc": "Smart Money Concepts"}[style_mode]
 
-        send_contents_message(
-            chat_id,
-            f"🎬 <b>Rendering 1080x1920 Video Short for {target_pair}</b>\n"
-            f"• Style: <b>{st_title}</b>\n"
-            f"• Format: 9:16 Vertical HD (YouTube Shorts / IG Reels)\n"
-            f"• Audio: {voice_desc}\n"
-            f"⏳ <i>Generating frames and muxing audio... Please hold (~3-4s).</i>",
-            bot_token=token
+        return _enqueue_video_response(
+            chat_id=chat_id,
+            target_pair=target_pair,
+            style_mode=style_mode,
+            style_title=st_title,
+            voice_mode=voice_mode,
+            token=token,
+            intro_text=(
+                f"🎬 <b>Rendering 1080x1920 Video Short for {target_pair}</b>\n"
+                f"• Style: <b>{st_title}</b>\n"
+                f"• Format: 9:16 Vertical HD (YouTube Shorts / IG Reels)\n"
+                f"• Audio: {voice_desc}\n"
+                f"⏳ <i>Generating frames and muxing audio... Please hold (~3-4s).</i>"
+            ),
         )
-
-        v_bytes, v_meta = generate_trading_short_video(pair=target_pair, timeframe="15M", voice_enabled=voice_mode, style=style_mode)
-        if v_bytes:
-            caption = (
-                f"🎬 <b>{st_title.upper()} SHORT VIDEO · {target_pair}</b>\n"
-                f"<i>1080x1920 (9:16) · Watermark-Free · {voice_desc}</i>\n\n"
-                f"Ready to upload directly to <b>YouTube Shorts</b> & <b>Instagram Reels</b>!"
-            )
-            send_contents_video(chat_id, v_bytes, caption=caption, reply_markup=get_methodology_keyboard(target_pair, current_style=style_mode), bot_token=token)
-            copy_pack = (
-                f"📱 <b>COPY-PASTE CAPTION & HASHTAGS (Tap to copy)</b>\n"
-                f"━━━━━━━━━━━━━━━━━━\n"
-                f"<code>{v_meta.get('ig_caption', '')}</code>"
-            )
-            return send_contents_message(chat_id, copy_pack, bot_token=token)
-        else:
-            return send_contents_message(chat_id, f"⚠️ Unable to render short video for {target_pair} right now.", bot_token=token)
 
     # Command: /signal
     elif cmd in ("/signal", "⚡ latest signal", "signal"):
