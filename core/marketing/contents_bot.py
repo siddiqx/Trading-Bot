@@ -1368,6 +1368,7 @@ def dispatch_automated_market_content(
                 )
             try:
                 from core.marketing.social_autopublisher import (
+                    build_unique_youtube_first_comment,
                     format_premium_reel_caption,
                     publish_reel_to_instagram_bytes,
                     publish_to_youtube_shorts,
@@ -1388,6 +1389,7 @@ def dispatch_automated_market_content(
                     title=f"{display_pair} {direction} {v_title} | QuantFlow FX",
                     description=yt_caption,
                     playlist_title="SMC Order Block Setups",
+                    first_comment=build_unique_youtube_first_comment(pair, "smc", is_educational=False),
                 )
                 publish_reel_to_instagram_bytes(
                     v_bytes,

@@ -191,6 +191,30 @@ def test_youtube_playlist_sorting_helpers(monkeypatch):
     assert add_video_to_youtube_playlist("tok", pl_id, "VID_123") is True
 
 
+def test_youtube_first_comment_unique_and_subtle(monkeypatch):
+    from core.marketing.social_autopublisher import (
+        build_unique_youtube_first_comment,
+        post_youtube_first_comment,
+    )
+
+    c1 = build_unique_youtube_first_comment("EURUSD", "smc", salt="2026-12-01-12")
+    c2 = build_unique_youtube_first_comment("USDCAD", "ict", salt="2026-12-01-16")
+    assert "https://t.me/ccrs_forex_signals" in c1
+    assert "https://t.me/ccrs_forex_signals" in c2
+    assert c1 != c2
+
+    class _FakeResp:
+        def read(self):
+            return b'{"id": "CMT_1"}'
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=15: _FakeResp())
+    assert post_youtube_first_comment("tok", "VID_123", c1) == "CMT_1"
+
+
 def test_instagram_bytes_publisher_and_storage_upload(monkeypatch):
     from core.marketing.social_autopublisher import (
         publish_reel_to_instagram_bytes,

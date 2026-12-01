@@ -55,14 +55,65 @@ def format_premium_reel_caption(
     if is_educational:
         tags = f"{tags} #TradingEducation"
 
+    subtle_footers = [
+        f"Chart notes & daily journal → {channel_url}",
+        f"Live market structure updates → {channel_url}",
+        f"Daily chart archive → {channel_url}",
+        f"More {display_pair} breakdowns → {channel_url}",
+    ]
+    seed = sum(ord(c) for c in f"{clean_pair}:{st}:{headline}")
+    footer = subtle_footers[seed % len(subtle_footers)]
+
     prefix = f"📚 {st_label}" if is_educational else f"📊 {display_pair} · {st_label}"
     return (
         f"{prefix}\n"
         f"{headline.strip()}\n\n"
         f"{clean_bullets}\n\n"
-        f"Free live setups (10/week) → {channel_url}\n\n"
+        f"{footer}\n\n"
         f"{tags}"
     )
+
+
+def build_unique_youtube_first_comment(
+    pair: str,
+    methodology: str = "smc",
+    is_educational: bool = False,
+    channel_url: str = "https://t.me/ccrs_forex_signals",
+    salt: str = "",
+) -> str:
+    """
+    Generates a subtle, non-promotional trader discussion comment with a light
+    reference link so every YouTube Short gets a unique first comment.
+    """
+    import hashlib
+    from datetime import datetime, timezone
+
+    clean_pair = str(pair or "EURUSD").upper().replace("/", "")
+    display_pair = "Gold" if clean_pair == "XAUUSD" else (
+        f"{clean_pair[:3]}/{clean_pair[3:]}" if len(clean_pair) == 6 else clean_pair
+    )
+    st = methodology.lower().strip()
+    st_name = {"ict": "ICT", "smc": "SMC", "pa": "price action"}.get(st, "structure")
+
+    if is_educational:
+        templates = [
+            f"Which part of this {st_name} model do you find hardest to wait for on live charts? Chart notes: {channel_url}",
+            f"Clean {st_name} mechanics work best when paired with patience around session opens. Daily chart journal: {channel_url}",
+            f"Do you apply this {st_name} concept on the 15M or higher timeframes? More breakdowns: {channel_url}",
+            f"Consistency usually comes down to skipping low-quality setups and waiting for clean {st_name} confirmation. Notes: {channel_url}",
+        ]
+    else:
+        templates = [
+            f"Would you enter {display_pair} on the retest here or wait for a full 15M candle close? Chart notes: {channel_url}",
+            f"Patience around {display_pair} liquidity sweeps usually saves the cleanest R:R. Daily chart archive: {channel_url}",
+            f"Keeping risk fixed and letting {display_pair} {st_name} structure confirm first is underrated. Live journal: {channel_url}",
+            f"Curious how everyone else is reading {display_pair} this week — sticking to 15M or zooming out to 1H? Notes: {channel_url}",
+        ]
+
+    day_salt = salt or datetime.now(timezone.utc).strftime("%Y-%m-%d-%H")
+    digest = hashlib.sha256(f"{clean_pair}:{st}:{day_salt}".encode("utf-8")).hexdigest()
+    idx = int(digest[:8], 16) % len(templates)
+    return templates[idx]
 
 
 def _refresh_youtube_access_token(
@@ -158,6 +209,39 @@ def add_video_to_youtube_playlist(
         return False
 
 
+def post_youtube_first_comment(
+    access_token: str,
+    video_id: str,
+    comment_text: str,
+) -> Optional[str]:
+    """Posts a first top-level comment on our own newly uploaded YouTube Short."""
+    if not (access_token and video_id and comment_text):
+        return None
+    try:
+        body = json.dumps({
+            "snippet": {
+                "videoId": video_id,
+                "topLevelComment": {
+                    "snippet": {"textOriginal": comment_text[:1000]}
+                },
+            }
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            "https://www.googleapis.com/youtube/v3/commentThreads?part=snippet",
+            data=body,
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return json.loads(resp.read().decode("utf-8")).get("id")
+    except Exception as e:
+        logger.warning(f"YouTube first comment skipped: {e}")
+        return None
+
+
 def publish_to_youtube_shorts(
     video_bytes: bytes,
     title: str,
@@ -165,6 +249,7 @@ def publish_to_youtube_shorts(
     tags: Optional[List[str]] = None,
     privacy_status: str = "public",
     playlist_title: Optional[str] = None,
+    first_comment: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Uploads a vertical MP4 (<= 60s) to YouTube Shorts via YouTube Data API v3.
@@ -232,6 +317,10 @@ def publish_to_youtube_shorts(
                 pl_id = ensure_youtube_playlist(access_token, playlist_title)
                 if pl_id and add_video_to_youtube_playlist(access_token, pl_id, vid):
                     out["playlist_id"] = pl_id
+            if vid and first_comment:
+                cmt_id = post_youtube_first_comment(access_token, vid, first_comment)
+                if cmt_id:
+                    out["comment_id"] = cmt_id
             return out
     except Exception as e:
         logger.error(f"YouTube Shorts upload failed: {e}")

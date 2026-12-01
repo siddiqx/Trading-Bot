@@ -242,6 +242,7 @@ def run_automated_content_schedule(
     """
     from core.marketing.shorts_generator import generate_trading_short_video
     from core.marketing.social_autopublisher import (
+        build_unique_youtube_first_comment,
         format_premium_reel_caption,
         publish_reel_to_instagram_bytes,
         publish_to_youtube_shorts,
@@ -298,6 +299,7 @@ def run_automated_content_schedule(
                 title=f"{pair} {methodology.upper()} Live Analysis | QuantFlow FX",
                 description=caption,
                 playlist_title=playlist_map.get(methodology.lower(), "QuantFlow FX Live Breakdowns"),
+                first_comment=build_unique_youtube_first_comment(pair, methodology, is_educational=False),
             )
         )
         ig_res = (
@@ -365,6 +367,7 @@ def run_automated_content_schedule(
                         title=f"{topic['headline']} ({methodology.upper()})",
                         description=caption,
                         playlist_title=playlist_map.get(methodology.lower(), "QuantFlow FX Trading Education"),
+                        first_comment=build_unique_youtube_first_comment(pair, methodology, is_educational=True),
                     )
                 )
                 ig_res = (
