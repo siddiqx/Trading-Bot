@@ -39,8 +39,8 @@ from PIL import Image, ImageDraw, ImageFont
 logger = logging.getLogger("ShortsGenerator")
 logger.setLevel(logging.INFO)
 
-PRIMARY_NEURAL_VOICE = "en-US-BrianMultilingualNeural"
-FALLBACK_NEURAL_VOICE = "en-US-GuyNeural"
+PRIMARY_NEURAL_VOICE = "en-US-AndrewMultilingualNeural"
+FALLBACK_NEURAL_VOICE = "en-US-BrianMultilingualNeural"
 
 TELEGRAM_PUBLIC_CHANNEL = "@ccrs_forex_signals"
 
@@ -1472,13 +1472,43 @@ def render_progressive_candle_charts(
     return progressive_charts, (start_bar, sweep_idx, entry_idx, end_bar)
 
 
+def _humanize_voiceover_text(script_text: str) -> str:
+    """Normalizes trading acronyms and adds natural conversational pacing."""
+    replacements = {
+        "EUR USD": "Euro Dollar",
+        "EUR/USD": "Euro Dollar",
+        "USD CAD": "Dollar Cad",
+        "USD/CAD": "Dollar Cad",
+        "USD CHF": "Dollar Swiss",
+        "USD/CHF": "Dollar Swiss",
+        "AUD USD": "Aussie Dollar",
+        "AUD/USD": "Aussie Dollar",
+        "1:1.50R": "one to one point five R",
+        "1:1.5R": "one to one point five R",
+        "FVG": "Fair Value Gap",
+        "MSS": "Market Structure Shift",
+        "BOS": "Break of Structure",
+        "CHoCH": "Change of Character",
+        "OTE": "Optimal Trade Entry",
+        "SSL": "sell-side liquidity",
+        "BSL": "buy-side liquidity",
+        "R:R": "risk-to-reward",
+    }
+    text = script_text
+    for k, v in replacements.items():
+        text = text.replace(k, v)
+    # Slight conversational pause after sentence boundaries
+    return text.replace(". ", "... ")
+
+
 async def _generate_natural_audio(script_text: str, output_path: str) -> float:
-    """Generates natural human audio using Microsoft's top conversational model (Brian)."""
+    """Generates warm, conversational human audio using Andrew Multilingual Neural."""
     import edge_tts
+    spoken_text = _humanize_voiceover_text(script_text)
     voices_to_try = [PRIMARY_NEURAL_VOICE, FALLBACK_NEURAL_VOICE]
     for v in voices_to_try:
         try:
-            comm = edge_tts.Communicate(script_text, v, rate="-4%", pitch="+0Hz")
+            comm = edge_tts.Communicate(spoken_text, v, rate="+2%", pitch="-2Hz")
             await comm.save(output_path)
             if os.path.exists(output_path) and os.path.getsize(output_path) > 1000:
                 if shutil.which("ffprobe"):

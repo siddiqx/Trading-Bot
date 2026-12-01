@@ -345,6 +345,16 @@ class TestShortsGenerator(unittest.TestCase):
         self.assertIn("BULLISH", cfg_long["title"])
         self.assertIn("sell-side", cfg_long["voiceover"].lower())
 
+    def test_humanize_voiceover_and_natural_voice_profile(self):
+        """Verify natural conversational voice profile and spoken acronym expansion."""
+        from core.marketing.shorts_generator import PRIMARY_NEURAL_VOICE, _humanize_voiceover_text
+
+        self.assertEqual(PRIMARY_NEURAL_VOICE, "en-US-AndrewMultilingualNeural")
+        spoken = _humanize_voiceover_text("Look at EUR/USD. Wait for FVG after SSL sweep.")
+        self.assertIn("Euro Dollar", spoken)
+        self.assertIn("Fair Value Gap", spoken)
+        self.assertIn("sell-side liquidity", spoken)
+
 
 if __name__ == "__main__":
     unittest.main()
