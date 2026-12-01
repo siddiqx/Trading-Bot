@@ -397,6 +397,7 @@ def setup_contents_bot_commands(bot_token: Optional[str] = None) -> bool:
         {"command": "ict", "description": "🎯 Inner Circle Trader Analysis + Chart"},
         {"command": "chart", "description": "📊 Live High-Res Candlestick Chart"},
         {"command": "outlook", "description": "🌐 4H Macro Trend & Liquidity Map"},
+        {"command": "comment", "description": "💬 Step-by-step live YouTube comment builder"},
         {"command": "help", "description": "ℹ️ Command Cockpit & Status"}
     ]
     try:
@@ -410,6 +411,181 @@ def setup_contents_bot_commands(bot_token: Optional[str] = None) -> bool:
     except Exception as e:
         logger.warning(f"Could not register commands with Telegram: {e}")
         return False
+
+
+def edit_contents_message(
+    chat_id: str,
+    message_id: Optional[int],
+    text: str,
+    reply_markup: Optional[dict] = None,
+    bot_token: Optional[str] = None,
+) -> bool:
+    """Edits an existing Telegram message in place (with send fallback)."""
+    if not message_id:
+        return send_contents_message(chat_id, text, reply_markup=reply_markup, bot_token=bot_token)
+    token = (bot_token or TELEGRAM_MARKETING_BOT_TOKEN).strip()
+    if not token:
+        return False
+    if os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules:
+        return True
+    payload: Dict[str, Any] = {
+        "chat_id": chat_id,
+        "message_id": message_id,
+        "text": text,
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+    }
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
+    try:
+        req = urllib.request.Request(
+            f"https://api.telegram.org/bot{token}/editMessageText",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return resp.status == 200
+    except Exception:
+        return send_contents_message(chat_id, text, reply_markup=reply_markup, bot_token=bot_token)
+
+
+def _comment_pair_keyboard() -> dict:
+    return {
+        "inline_keyboard": [
+            [
+                {"text": "🇪🇺 EUR/USD", "callback_data": "cmt_pair_EURUSD"},
+                {"text": "🇨🇦 USD/CAD", "callback_data": "cmt_pair_USDCAD"},
+            ],
+            [
+                {"text": "🇨🇭 USD/CHF", "callback_data": "cmt_pair_USDCHF"},
+                {"text": "🇦🇺 AUD/USD", "callback_data": "cmt_pair_AUDUSD"},
+            ],
+            [
+                {"text": "🥇 XAU/USD (Gold)", "callback_data": "cmt_pair_XAUUSD"},
+                {"text": "🇬🇧 GBP/USD", "callback_data": "cmt_pair_GBPUSD"},
+            ],
+        ]
+    }
+
+
+def _comment_timeframe_keyboard(pair: str) -> dict:
+    p = pair.upper()
+    return {
+        "inline_keyboard": [
+            [
+                {"text": "5M Scalp", "callback_data": f"cmt_tf_{p}_5M"},
+                {"text": "15M Intraday", "callback_data": f"cmt_tf_{p}_15M"},
+            ],
+            [
+                {"text": "1H Structure", "callback_data": f"cmt_tf_{p}_1H"},
+                {"text": "4H Swing", "callback_data": f"cmt_tf_{p}_4H"},
+            ],
+            [{"text": "⬅️ Change Pair", "callback_data": "cmt_start"}],
+        ]
+    }
+
+
+def _comment_timeline_keyboard(pair: str, tf: str) -> dict:
+    p, t = pair.upper(), tf.upper()
+    return {
+        "inline_keyboard": [
+            [
+                {"text": "⚡ Live / Just Uploaded", "callback_data": f"cmt_go_{p}_{t}_live"},
+                {"text": "🌅 London Session", "callback_data": f"cmt_go_{p}_{t}_london"},
+            ],
+            [
+                {"text": "🗽 NY Session", "callback_data": f"cmt_go_{p}_{t}_ny"},
+                {"text": "📊 Weekly Outlook", "callback_data": f"cmt_go_{p}_{t}_weekly"},
+            ],
+            [{"text": "⬅️ Change Timeframe", "callback_data": f"cmt_pair_{p}"}],
+        ]
+    }
+
+
+def build_live_youtube_comments(
+    pair: str,
+    timeframe: str,
+    timeline: str,
+    candle_df: Optional[pd.DataFrame] = None,
+) -> Dict[str, Any]:
+    """
+    Generates natural, human-sounding YouTube comments anchored to real live market
+    candles for (pair, timeframe, timeline) — zero links, zero spam, zero rigid templates.
+    """
+    norm_pair = normalize_asset_symbol(pair)
+    display_pair = "Gold" if norm_pair == "XAUUSD" else (
+        f"{norm_pair[:3]}/{norm_pair[3:]}" if len(norm_pair) == 6 else norm_pair
+    )
+    tf = timeframe.upper()
+    tf_map = {
+        "5M": ("5m", "1d"),
+        "15M": ("15m", "4d"),
+        "1H": ("1h", "10d"),
+        "4H": ("1h", "20d"),
+    }
+    interval, rng = tf_map.get(tf, ("15m", "4d"))
+
+    df = candle_df if (candle_df is not None and not candle_df.empty) else fetch_candles_for_pair(
+        norm_pair, interval=interval, range_days=rng
+    )
+    is_gold = norm_pair == "XAUUSD"
+    digits = 2 if is_gold else (3 if "JPY" in norm_pair else 5)
+
+    timeline_labels = {
+        "live": "today's live price action",
+        "london": "this London session",
+        "ny": "the NY open",
+        "weekly": "this week's structure",
+    }
+    tl_phrase = timeline_labels.get(timeline.lower(), "the current session")
+
+    if df is None or len(df) < 20:
+        return {
+            "ok": False,
+            "pair": display_pair,
+            "tf": tf,
+            "timeline": tl_phrase,
+            "comments": [
+                f"Clean breakdown on {display_pair} {tf}. Personally waiting for a clear liquidity sweep and {tf} displacement close before committing around {tl_phrase}.",
+                f"Agreed on the {display_pair} structure here — patience through {tl_phrase} saves so many premature stop-outs when liquidity hasn't been purged yet.",
+            ],
+        }
+
+    recent = df.tail(30).copy()
+    closes = recent["close"].astype(float)
+    highs = recent["high"].astype(float)
+    lows = recent["low"].astype(float)
+
+    last_px = float(closes.iloc[-1])
+    ema20 = float(closes.ewm(span=20, adjust=False).mean().iloc[-1])
+    bsl = float(highs.iloc[:-1].max())
+    ssl = float(lows.iloc[:-1].min())
+    bullish = last_px >= ema20
+    bias_word = "bid above the 20-EMA" if bullish else "heavy below the 20-EMA"
+    key_pool = bsl if bullish else ssl
+    opp_pool = ssl if bullish else bsl
+    pool_side = "buy-side highs" if bullish else "sell-side lows"
+    sweep_side = "sell-side lows" if bullish else "buy-side highs"
+
+    c1 = (
+        f"Watching that exact {display_pair} {tf} area for {tl_phrase}. "
+        f"Price is still {bias_word} near {last_px:.{digits}f}, so if it taps liquidity around {opp_pool:.{digits}f} first and displaces, "
+        f"the draw toward {key_pool:.{digits}f} looks clean."
+    )
+    c2 = (
+        f"Solid {tf} read on {display_pair} — biggest thing for {tl_phrase} is whether we sweep {sweep_side} at {opp_pool:.{digits}f} "
+        f"or expand straight for the {pool_side} resting around {key_pool:.{digits}f}. Are you waiting for a {tf} candle close before entering?"
+    )
+    return {
+        "ok": True,
+        "pair": display_pair,
+        "tf": tf,
+        "timeline": tl_phrase,
+        "last_px": f"{last_px:.{digits}f}",
+        "bsl": f"{bsl:.{digits}f}",
+        "ssl": f"{ssl:.{digits}f}",
+        "comments": [c1, c2],
+    }
 
 
 def answer_callback(callback_query_id: str, text: str = "", bot_token: Optional[str] = None) -> bool:
@@ -1153,8 +1329,68 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
         cb = update["callback_query"]
         cb_id = cb.get("id")
         data = cb.get("data", "")
-        chat_id = str(cb.get("message", {}).get("chat", {}).get("id") or cb.get("from", {}).get("id"))
+        msg_obj = cb.get("message", {}) or {}
+        msg_id = msg_obj.get("message_id")
+        chat_id = str(msg_obj.get("chat", {}).get("id") or cb.get("from", {}).get("id"))
         answer_callback(cb_id, bot_token=token)
+
+        if data == "cmt_start":
+            return edit_contents_message(
+                chat_id,
+                msg_id,
+                "💬 <b>YOUTUBE COMMENT BUILDER (Step 1/3)</b>\nSelect the pair from the video:",
+                reply_markup=_comment_pair_keyboard(),
+                bot_token=token,
+            )
+
+        if data.startswith("cmt_pair_"):
+            p = data.replace("cmt_pair_", "", 1).upper()
+            return edit_contents_message(
+                chat_id,
+                msg_id,
+                f"💬 <b>YOUTUBE COMMENT BUILDER (Step 2/3)</b>\nPair: <b>{p}</b>\n\nSelect the chart timeframe:",
+                reply_markup=_comment_timeframe_keyboard(p),
+                bot_token=token,
+            )
+
+        if data.startswith("cmt_tf_"):
+            parts = data.split("_")
+            if len(parts) >= 4:
+                p, tf_sel = parts[2].upper(), parts[3].upper()
+                return edit_contents_message(
+                    chat_id,
+                    msg_id,
+                    f"💬 <b>YOUTUBE COMMENT BUILDER (Step 3/3)</b>\nPair: <b>{p}</b> · Timeframe: <b>{tf_sel}</b>\n\nSelect the video timeline / session:",
+                    reply_markup=_comment_timeline_keyboard(p, tf_sel),
+                    bot_token=token,
+                )
+
+        if data.startswith("cmt_go_"):
+            parts = data.split("_")
+            if len(parts) >= 5:
+                p, tf_sel, tl_sel = parts[2].upper(), parts[3].upper(), parts[4].lower()
+                res = build_live_youtube_comments(p, tf_sel, tl_sel)
+                live_meta = (
+                    f"Live: <code>{res['last_px']}</code> | BSL: <code>{res['bsl']}</code> | SSL: <code>{res['ssl']}</code>\n"
+                    if res.get("ok")
+                    else "<i>Live feed unavailable — generated structure-safe comments:</i>\n"
+                )
+                txt = (
+                    f"💬 <b>READY YOUTUBE COMMENTS · {res['pair']} ({res['tf']})</b>\n"
+                    f"{live_meta}"
+                    f"━━━━━━━━━━━━━━━━━━\n\n"
+                    f"<b>Option 1 (Tap to copy):</b>\n<code>{res['comments'][0]}</code>\n\n"
+                    f"<b>Option 2 (Question / Reply Magnet):</b>\n<code>{res['comments'][1]}</code>"
+                )
+                kb = {
+                    "inline_keyboard": [
+                        [
+                            {"text": "🔄 Refresh Live Data", "callback_data": f"cmt_go_{p}_{tf_sel}_{tl_sel}"},
+                            {"text": "🆕 New Pair", "callback_data": "cmt_start"},
+                        ]
+                    ]
+                }
+                return edit_contents_message(chat_id, msg_id, txt, reply_markup=kb, bot_token=token)
 
         raw_target = data.split("_")[-1] if "_" in data else (active_trade.get("pair") if active_trade else "XAUUSD")
         target_pair = normalize_asset_symbol(raw_target)
@@ -1314,10 +1550,19 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
             f"• <code>/smc [PAIR]</code> — 🏦 Smart Money Concepts + Chart\n"
             f"• <code>/ict [PAIR]</code> — 🎯 Inner Circle Trader + Chart\n"
             f"• <code>/chart [PAIR]</code> — 📊 Live Candlestick Chart\n"
-            f"• <code>/outlook [PAIR]</code> — 🌐 4H Macro Liquidity Outlook\n\n"
+            f"• <code>/outlook [PAIR]</code> — 🌐 4H Macro Liquidity Outlook\n"
+            f"• <code>/comment</code> — 💬 Step-by-step live YouTube comment builder\n\n"
             f"💡 <i>Tap the Menu (/) button next to the typing bar to select commands!</i>"
         )
         return send_contents_message(chat_id, welcome_text, reply_markup=get_persistent_menu_keyboard(), bot_token=token)
+
+    elif cmd.startswith("/comment"):
+        return send_contents_message(
+            chat_id,
+            "💬 <b>YOUTUBE COMMENT BUILDER (Step 1/3)</b>\nSelect the pair from the video:",
+            reply_markup=_comment_pair_keyboard(),
+            bot_token=token,
+        )
 
     # Command: Dedicated Video Shorts
     elif cmd.startswith("/pa_video"):

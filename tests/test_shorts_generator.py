@@ -355,6 +355,47 @@ class TestShortsGenerator(unittest.TestCase):
         self.assertIn("Fair Value Gap", spoken)
         self.assertIn("sell-side liquidity", spoken)
 
+    @patch("core.marketing.contents_bot.edit_contents_message", return_value=True)
+    @patch("core.marketing.contents_bot.send_contents_message", return_value=True)
+    def test_contents_bot_step_by_step_comment_wizard(self, mock_send, mock_edit):
+        """Verify /comment interactive wizard steps and live-data comment builder."""
+        from core.marketing.contents_bot import (
+            build_live_youtube_comments,
+            handle_contents_bot_update,
+        )
+
+        # Step 1: /comment command opens pair selection keyboard
+        ok = handle_contents_bot_update({"message": {"chat": {"id": 123}, "text": "/comment"}}, bot_token="tok")
+        self.assertTrue(ok)
+        self.assertIn("Step 1/3", mock_send.call_args[0][1])
+
+        # Step 2 & 3: inline callbacks progress pair -> timeframe -> timeline -> comments
+        handle_contents_bot_update(
+            {"callback_query": {"id": "cb1", "data": "cmt_pair_EURUSD", "message": {"message_id": 10, "chat": {"id": 123}}}},
+            bot_token="tok",
+        )
+        self.assertIn("Step 2/3", mock_edit.call_args[0][2])
+
+        handle_contents_bot_update(
+            {"callback_query": {"id": "cb2", "data": "cmt_tf_EURUSD_15M", "message": {"message_id": 10, "chat": {"id": 123}}}},
+            bot_token="tok",
+        )
+        self.assertIn("Step 3/3", mock_edit.call_args[0][2])
+
+        dates = pd.date_range("2026-01-01", periods=30, freq="15min")
+        df_live = pd.DataFrame({
+            "open": np.linspace(1.0900, 1.0940, 30),
+            "high": np.linspace(1.0905, 1.0945, 30),
+            "low": np.linspace(1.0895, 1.0935, 30),
+            "close": np.linspace(1.0902, 1.0942, 30),
+        }, index=dates)
+        res = build_live_youtube_comments("EURUSD", "15M", "ny", candle_df=df_live)
+        self.assertTrue(res["ok"])
+        self.assertEqual(len(res["comments"]), 2)
+        self.assertIn("EUR/USD", res["comments"][0])
+        self.assertIn("15M", res["comments"][0])
+        self.assertIn("NY open", res["comments"][0])
+
 
 if __name__ == "__main__":
     unittest.main()
