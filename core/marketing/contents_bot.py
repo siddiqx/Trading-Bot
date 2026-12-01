@@ -490,16 +490,68 @@ def _comment_timeline_keyboard(pair: str, tf: str) -> dict:
     return {
         "inline_keyboard": [
             [
-                {"text": "⚡ Live / Just Uploaded", "callback_data": f"cmt_go_{p}_{t}_live"},
-                {"text": "🌅 London Session", "callback_data": f"cmt_go_{p}_{t}_london"},
+                {"text": "⚡ Today · Live", "callback_data": f"cmt_go_{p}_{t}_today-live"},
+                {"text": "🌅 Today · London", "callback_data": f"cmt_go_{p}_{t}_today-london"},
             ],
             [
-                {"text": "🗽 NY Session", "callback_data": f"cmt_go_{p}_{t}_ny"},
-                {"text": "📊 Weekly Outlook", "callback_data": f"cmt_go_{p}_{t}_weekly"},
+                {"text": "🗽 Today · NY", "callback_data": f"cmt_go_{p}_{t}_today-ny"},
+                {"text": "📅 Yesterday · London", "callback_data": f"cmt_go_{p}_{t}_yest-london"},
+            ],
+            [
+                {"text": "📅 Yesterday · NY", "callback_data": f"cmt_go_{p}_{t}_yest-ny"},
+                {"text": "📊 This Week (5D)", "callback_data": f"cmt_go_{p}_{t}_week-all"},
             ],
             [{"text": "⬅️ Change Timeframe", "callback_data": f"cmt_pair_{p}"}],
         ]
     }
+
+
+def _slice_df_for_session_window(df: pd.DataFrame, timeline: str) -> Tuple[pd.DataFrame, str]:
+    """Slices candle DataFrame to the requested date + session window (UTC)."""
+    from datetime import datetime, timedelta, timezone
+
+    tl = timeline.lower().strip()
+    now_utc = datetime.now(timezone.utc)
+    if "time_dt" in df.columns:
+        ts_col = pd.to_datetime(df["time_dt"], utc=True)
+    elif isinstance(df.index, pd.DatetimeIndex):
+        idx_utc = df.index.tz_localize("UTC") if df.index.tz is None else df.index.tz_convert("UTC")
+        ts_col = pd.Series(idx_utc, index=df.index)
+    else:
+        return df.tail(30).copy(), "recent price action"
+
+    if tl == "week-all":
+        return df.tail(120).copy(), "this week's structure"
+
+    if tl.startswith("yest-"):
+        days_back = 3 if now_utc.weekday() == 0 else (2 if now_utc.weekday() == 6 else 1)
+        target_date = (now_utc - timedelta(days=days_back)).date()
+        date_str = target_date.strftime("%b %d")
+    else:
+        target_date = now_utc.date()
+        date_str = target_date.strftime("%b %d")
+
+    if tl.endswith("-london"):
+        sess_name, h_start, h_end = "London session", 7, 13
+    elif tl.endswith("-ny"):
+        sess_name, h_start, h_end = "NY session", 13, 21
+    else:
+        return df.tail(30).copy(), f"today's live price action ({date_str})"
+
+    mask = (ts_col.dt.date == target_date) & (ts_col.dt.hour >= h_start) & (ts_col.dt.hour < h_end)
+    sliced = df.loc[mask].copy()
+    if len(sliced) >= 8:
+        day_word = "yesterday's" if tl.startswith("yest-") else "today's"
+        return sliced, f"{day_word} {sess_name} ({date_str})"
+
+    # Fallback to target_date overall if exact session hours haven't closed yet
+    day_mask = (ts_col.dt.date == target_date)
+    day_sliced = df.loc[day_mask].copy()
+    if len(day_sliced) >= 8:
+        day_word = "yesterday's" if tl.startswith("yest-") else "today's"
+        return day_sliced.tail(30), f"{day_word} {sess_name} ({date_str})"
+
+    return df.tail(30).copy(), f"{sess_name} ({date_str})"
 
 
 def build_live_youtube_comments(
@@ -509,8 +561,8 @@ def build_live_youtube_comments(
     candle_df: Optional[pd.DataFrame] = None,
 ) -> Dict[str, Any]:
     """
-    Generates natural, human-sounding YouTube comments anchored to real live market
-    candles for (pair, timeframe, timeline) — zero links, zero spam, zero rigid templates.
+    Generates natural, human-sounding YouTube comments anchored to real market
+    candles for (pair, timeframe, date+session) — zero links, zero spam.
     """
     norm_pair = normalize_asset_symbol(pair)
     display_pair = "Gold" if norm_pair == "XAUUSD" else (
@@ -518,12 +570,12 @@ def build_live_youtube_comments(
     )
     tf = timeframe.upper()
     tf_map = {
-        "5M": ("5m", "1d"),
-        "15M": ("15m", "4d"),
+        "5M": ("5m", "3d"),
+        "15M": ("15m", "5d"),
         "1H": ("1h", "10d"),
         "4H": ("1h", "20d"),
     }
-    interval, rng = tf_map.get(tf, ("15m", "4d"))
+    interval, rng = tf_map.get(tf, ("15m", "5d"))
 
     df = candle_df if (candle_df is not None and not candle_df.empty) else fetch_candles_for_pair(
         norm_pair, interval=interval, range_days=rng
@@ -531,50 +583,44 @@ def build_live_youtube_comments(
     is_gold = norm_pair == "XAUUSD"
     digits = 2 if is_gold else (3 if "JPY" in norm_pair else 5)
 
-    timeline_labels = {
-        "live": "today's live price action",
-        "london": "this London session",
-        "ny": "the NY open",
-        "weekly": "this week's structure",
-    }
-    tl_phrase = timeline_labels.get(timeline.lower(), "the current session")
-
-    if df is None or len(df) < 20:
+    if df is None or len(df) < 10:
+        tl_fallback = timeline.replace("-", " ")
         return {
             "ok": False,
             "pair": display_pair,
             "tf": tf,
-            "timeline": tl_phrase,
+            "timeline": tl_fallback,
             "comments": [
-                f"Clean breakdown on {display_pair} {tf}. Personally waiting for a clear liquidity sweep and {tf} displacement close before committing around {tl_phrase}.",
-                f"Agreed on the {display_pair} structure here — patience through {tl_phrase} saves so many premature stop-outs when liquidity hasn't been purged yet.",
+                f"Clean breakdown on {display_pair} {tf}. Personally waiting for a clear liquidity sweep and {tf} displacement close before committing during {tl_fallback}.",
+                f"Agreed on the {display_pair} structure here — patience around {tl_fallback} saves so many premature stop-outs when liquidity hasn't been purged yet.",
             ],
         }
 
-    recent = df.tail(30).copy()
+    recent, tl_phrase = _slice_df_for_session_window(df, timeline)
+    recent = recent.tail(30).copy()
     closes = recent["close"].astype(float)
     highs = recent["high"].astype(float)
     lows = recent["low"].astype(float)
 
     last_px = float(closes.iloc[-1])
-    ema20 = float(closes.ewm(span=20, adjust=False).mean().iloc[-1])
-    bsl = float(highs.iloc[:-1].max())
-    ssl = float(lows.iloc[:-1].min())
+    ema20 = float(closes.ewm(span=min(20, len(closes)), adjust=False).mean().iloc[-1])
+    bsl = float(highs.iloc[:-1].max()) if len(highs) > 1 else float(highs.max())
+    ssl = float(lows.iloc[:-1].min()) if len(lows) > 1 else float(lows.min())
     bullish = last_px >= ema20
-    bias_word = "bid above the 20-EMA" if bullish else "heavy below the 20-EMA"
+    bias_word = "holding above the 20-EMA" if bullish else "heavy below the 20-EMA"
     key_pool = bsl if bullish else ssl
     opp_pool = ssl if bullish else bsl
     pool_side = "buy-side highs" if bullish else "sell-side lows"
     sweep_side = "sell-side lows" if bullish else "buy-side highs"
 
     c1 = (
-        f"Watching that exact {display_pair} {tf} area for {tl_phrase}. "
-        f"Price is still {bias_word} near {last_px:.{digits}f}, so if it taps liquidity around {opp_pool:.{digits}f} first and displaces, "
-        f"the draw toward {key_pool:.{digits}f} looks clean."
+        f"Watching that exact {display_pair} {tf} area from {tl_phrase}. "
+        f"Price was {bias_word} near {last_px:.{digits}f}, so tapping liquidity around {opp_pool:.{digits}f} first before targeting "
+        f"{key_pool:.{digits}f} makes total sense."
     )
     c2 = (
-        f"Solid {tf} read on {display_pair} — biggest thing for {tl_phrase} is whether we sweep {sweep_side} at {opp_pool:.{digits}f} "
-        f"or expand straight for the {pool_side} resting around {key_pool:.{digits}f}. Are you waiting for a {tf} candle close before entering?"
+        f"Solid {tf} read on {display_pair} for {tl_phrase} — key thing was whether it sweeps {sweep_side} at {opp_pool:.{digits}f} "
+        f"or expands straight for the {pool_side} resting around {key_pool:.{digits}f}. Did you wait for the {tf} close before entering?"
     )
     return {
         "ok": True,
@@ -1360,7 +1406,7 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
                 return edit_contents_message(
                     chat_id,
                     msg_id,
-                    f"💬 <b>YOUTUBE COMMENT BUILDER (Step 3/3)</b>\nPair: <b>{p}</b> · Timeframe: <b>{tf_sel}</b>\n\nSelect the video timeline / session:",
+                    f"💬 <b>YOUTUBE COMMENT BUILDER (Step 3/3)</b>\nPair: <b>{p}</b> · Timeframe: <b>{tf_sel}</b>\n\nSelect the video date & session:",
                     reply_markup=_comment_timeline_keyboard(p, tf_sel),
                     bot_token=token,
                 )

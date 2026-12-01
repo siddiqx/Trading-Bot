@@ -389,12 +389,12 @@ class TestShortsGenerator(unittest.TestCase):
             "low": np.linspace(1.0895, 1.0935, 30),
             "close": np.linspace(1.0902, 1.0942, 30),
         }, index=dates)
-        res = build_live_youtube_comments("EURUSD", "15M", "ny", candle_df=df_live)
+        res = build_live_youtube_comments("EURUSD", "15M", "today-ny", candle_df=df_live)
         self.assertTrue(res["ok"])
         self.assertEqual(len(res["comments"]), 2)
         self.assertIn("EUR/USD", res["comments"][0])
         self.assertIn("15M", res["comments"][0])
-        self.assertIn("NY open", res["comments"][0])
+        self.assertIn("NY session", res["comments"][0])
 
 
 if __name__ == "__main__":
