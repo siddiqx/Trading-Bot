@@ -297,6 +297,39 @@ class TestShortsGenerator(unittest.TestCase):
         self.assertEqual(next_offset, 1003)
         self.assertEqual(mock_handle.call_count, 2)
 
+    def test_find_winning_setup_never_picks_sl_hit_and_blocks_losses(self):
+        """Verify Shorts generator selects genuine TP-hit setups and blocks LOSS trades."""
+        from core.marketing.shorts_generator import _find_winning_setup_in_df
+
+        dates = pd.date_range("2026-01-01", periods=60, freq="15min")
+        # Realistic swing high liquidity sweep around bar 30 followed by clean SHORT 1:1.50R drop
+        closes = np.concatenate([
+            np.linspace(1.0980, 1.1020, 30),
+            np.array([1.1035, 1.1015, 1.1005, 1.0998, 1.0992]),
+            np.linspace(1.0988, 1.0860, 25),
+        ])
+        df_down = pd.DataFrame({
+            "open": closes + 0.0002,
+            "high": closes + 0.0006,
+            "low": closes - 0.0004,
+            "close": closes,
+            "volume": [1000] * 60,
+        }, index=dates)
+
+        winner = _find_winning_setup_in_df(df_down, "EURUSD", preferred_direction="LONG")
+        self.assertIsNotNone(winner)
+        self.assertEqual(winner["direction"], "SHORT")
+        self.assertTrue(winner["tp_reached"])
+
+        # Loss trades must never generate a Short
+        v_loss, meta_loss = generate_trading_short_video(
+            pair="EURUSD",
+            style="smc",
+            trade={"pair": "EURUSD", "direction": "LONG", "outcome": "LOSS", "realized_r": -1.0},
+        )
+        self.assertIsNone(v_loss)
+        self.assertEqual(meta_loss, {})
+
 
 if __name__ == "__main__":
     unittest.main()

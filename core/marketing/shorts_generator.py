@@ -826,6 +826,113 @@ def render_inchart_replay_charts(
     return replay_charts
 
 
+def _find_winning_setup_in_df(
+    df: pd.DataFrame,
+    pair: str,
+    preferred_direction: Optional[str] = None,
+    num_bars: int = 45,
+) -> Optional[Dict[str, Any]]:
+    """
+    Scans real historical candles for the most recent genuine 1:1.50R setup
+    that reaches Take Profit WITHOUT touching Stop Loss first.
+    Never returns a losing or SL-hit setup.
+    """
+    if df is None or len(df) < 25:
+        return None
+
+    scan_df = df.tail(min(len(df), 120)).copy().reset_index(drop=True)
+    closes = scan_df["close"].values
+    highs = scan_df["high"].values
+    lows = scan_df["low"].values
+
+    is_gold = ("XAU" in pair.upper() or "GOLD" in pair.upper())
+    min_risk = 1.20 if is_gold else 0.0012
+
+    dirs = ["LONG", "SHORT"]
+    if preferred_direction and preferred_direction.upper() in ("LONG", "SHORT"):
+        pref = preferred_direction.upper()
+        dirs = [pref, "SHORT" if pref == "LONG" else "LONG"]
+
+    best: Optional[Dict[str, Any]] = None
+    n = len(scan_df)
+
+    # Search from most recent candles backward so the Short showcases the freshest real win
+    for end_limit in range(n, 24, -1):
+        for d in dirs:
+            is_long = (d == "LONG")
+            for offset in range(2, 19):
+                entry_idx = end_limit - offset
+                if entry_idx < 10:
+                    continue
+                for gap in range(3, 9):
+                    sweep_idx = entry_idx - gap
+                    if sweep_idx < 6:
+                        continue
+
+                    if is_long:
+                        local_win = lows[max(0, sweep_idx - 5):min(n, sweep_idx + 2)]
+                        if lows[sweep_idx] > float(np.min(local_win)):
+                            continue
+                        sweep_level = float(lows[sweep_idx])
+                        entry_price = float(closes[entry_idx])
+                        if entry_price <= sweep_level:
+                            continue
+                        risk_dist = max(entry_price - sweep_level, min_risk)
+                        sl_price = sweep_level - risk_dist * 0.15
+                        tp_price = entry_price + risk_dist * 1.5
+
+                        hit_bar = None
+                        sl_hit = False
+                        for j in range(entry_idx + 1, end_limit):
+                            if float(lows[j]) <= sl_price:
+                                sl_hit = True
+                                break
+                            if float(highs[j]) >= tp_price:
+                                hit_bar = j
+                                break
+                    else:
+                        local_win = highs[max(0, sweep_idx - 5):min(n, sweep_idx + 2)]
+                        if highs[sweep_idx] < float(np.max(local_win)):
+                            continue
+                        sweep_level = float(highs[sweep_idx])
+                        entry_price = float(closes[entry_idx])
+                        if entry_price >= sweep_level:
+                            continue
+                        risk_dist = max(sweep_level - entry_price, min_risk)
+                        sl_price = sweep_level + risk_dist * 0.15
+                        tp_price = entry_price - risk_dist * 1.5
+
+                        hit_bar = None
+                        sl_hit = False
+                        for j in range(entry_idx + 1, end_limit):
+                            if float(highs[j]) >= sl_price:
+                                sl_hit = True
+                                break
+                            if float(lows[j]) <= tp_price:
+                                hit_bar = j
+                                break
+
+                    if (not sl_hit) and hit_bar is not None:
+                        slice_end = min(n, hit_bar + 2)
+                        slice_start = max(0, slice_end - num_bars)
+                        if sweep_idx - slice_start < 6:
+                            continue
+                        bars = scan_df.iloc[slice_start:slice_end].copy().reset_index(drop=True)
+                        best = {
+                            "bars": bars,
+                            "direction": d,
+                            "sweep_idx": sweep_idx - slice_start,
+                            "entry_idx": entry_idx - slice_start,
+                            "entry_price": entry_price,
+                            "sl_price": sl_price,
+                            "tp_price": tp_price,
+                            "risk_dist": risk_dist,
+                            "tp_reached": True,
+                        }
+                        return best
+    return None
+
+
 def render_progressive_candle_charts(
     df: pd.DataFrame,
     pair: str,
@@ -853,45 +960,99 @@ def render_progressive_candle_charts(
     if trade and "direction" in trade:
         direction = str(trade["direction"]).upper()
 
-    is_long = (direction.upper() == "LONG")
+    st = style.lower().strip()
     is_gold = ("XAU" in pair.upper() or "GOLD" in pair.upper())
     min_risk = 1.20 if is_gold else 0.0015
     digits = 2 if is_gold else 5
-    st = style.lower().strip()
+    tp_reached = True
 
-    if is_long:
-        sweep_idx = np.argmin(lows[-25:-10]) + (len(bars) - 25)
-        sweep_level = float(lows[sweep_idx])
-        mss_idx = np.argmax(highs[max(0, sweep_idx - 8):sweep_idx]) + max(0, sweep_idx - 8)
-        mss_level = float(highs[mss_idx])
-
-        entry_idx = len(bars) - 8
-        entry_price = float(closes[entry_idx])
-        risk_dist = max(entry_price - sweep_level, min_risk)
-        tp_price = entry_price + risk_dist * 1.5
-        sl_price = sweep_level - risk_dist * 0.15
-
-        ob_top = max(opens[sweep_idx], closes[sweep_idx])
-        ob_bottom = lows[sweep_idx]
-        eq_level = sweep_level + risk_dist * 0.08
+    if not trade:
+        winner = _find_winning_setup_in_df(df, pair, preferred_direction=direction, num_bars=num_bars)
+        if winner is not None:
+            bars = winner["bars"]
+            closes = bars["close"].values
+            highs = bars["high"].values
+            lows = bars["low"].values
+            opens = bars["open"].values
+            direction = winner["direction"]
+            is_long = (direction == "LONG")
+            sweep_idx = winner["sweep_idx"]
+            entry_idx = winner["entry_idx"]
+            entry_price = winner["entry_price"]
+            sl_price = winner["sl_price"]
+            tp_price = winner["tp_price"]
+            risk_dist = winner["risk_dist"]
+            tp_reached = True
+            sweep_level = float(lows[sweep_idx] if is_long else highs[sweep_idx])
+            if is_long:
+                mss_idx = np.argmax(highs[max(0, sweep_idx - 8):sweep_idx]) + max(0, sweep_idx - 8)
+                mss_level = float(highs[mss_idx])
+                ob_top = max(opens[sweep_idx], closes[sweep_idx])
+                ob_bottom = lows[sweep_idx]
+                eq_level = sweep_level + risk_dist * 0.08
+            else:
+                mss_idx = np.argmin(lows[max(0, sweep_idx - 8):sweep_idx]) + max(0, sweep_idx - 8)
+                mss_level = float(lows[mss_idx])
+                ob_top = highs[sweep_idx]
+                ob_bottom = min(opens[sweep_idx], closes[sweep_idx])
+                eq_level = sweep_level - risk_dist * 0.08
+        else:
+            is_long = (direction.upper() == "LONG")
+            if is_long:
+                sweep_idx = np.argmin(lows[-25:-10]) + (len(bars) - 25)
+                sweep_level = float(lows[sweep_idx])
+                mss_idx = np.argmax(highs[max(0, sweep_idx - 8):sweep_idx]) + max(0, sweep_idx - 8)
+                mss_level = float(highs[mss_idx])
+                entry_idx = len(bars) - 8
+                entry_price = float(closes[entry_idx])
+                risk_dist = max(entry_price - sweep_level, min_risk)
+                tp_price = entry_price + risk_dist * 1.5
+                sl_price = sweep_level - risk_dist * 0.15
+                ob_top = max(opens[sweep_idx], closes[sweep_idx])
+                ob_bottom = lows[sweep_idx]
+                eq_level = sweep_level + risk_dist * 0.08
+            else:
+                sweep_idx = np.argmax(highs[-25:-10]) + (len(bars) - 25)
+                sweep_level = float(highs[sweep_idx])
+                mss_idx = np.argmin(lows[max(0, sweep_idx - 8):sweep_idx]) + max(0, sweep_idx - 8)
+                mss_level = float(lows[mss_idx])
+                entry_idx = len(bars) - 8
+                entry_price = float(closes[entry_idx])
+                risk_dist = max(sweep_level - entry_price, min_risk)
+                tp_price = entry_price - risk_dist * 1.5
+                sl_price = sweep_level + risk_dist * 0.15
+                ob_top = highs[sweep_idx]
+                ob_bottom = min(opens[sweep_idx], closes[sweep_idx])
+                eq_level = sweep_level - risk_dist * 0.08
     else:
-        sweep_idx = np.argmax(highs[-25:-10]) + (len(bars) - 25)
-        sweep_level = float(highs[sweep_idx])
-        mss_idx = np.argmin(lows[max(0, sweep_idx - 8):sweep_idx]) + max(0, sweep_idx - 8)
-        mss_level = float(lows[mss_idx])
+        is_long = (direction.upper() == "LONG")
+        if is_long:
+            sweep_idx = np.argmin(lows[-25:-10]) + (len(bars) - 25)
+            sweep_level = float(lows[sweep_idx])
+            mss_idx = np.argmax(highs[max(0, sweep_idx - 8):sweep_idx]) + max(0, sweep_idx - 8)
+            mss_level = float(highs[mss_idx])
+            entry_idx = len(bars) - 8
+            entry_price = float(closes[entry_idx])
+            risk_dist = max(entry_price - sweep_level, min_risk)
+            tp_price = entry_price + risk_dist * 1.5
+            sl_price = sweep_level - risk_dist * 0.15
+            ob_top = max(opens[sweep_idx], closes[sweep_idx])
+            ob_bottom = lows[sweep_idx]
+            eq_level = sweep_level + risk_dist * 0.08
+        else:
+            sweep_idx = np.argmax(highs[-25:-10]) + (len(bars) - 25)
+            sweep_level = float(highs[sweep_idx])
+            mss_idx = np.argmin(lows[max(0, sweep_idx - 8):sweep_idx]) + max(0, sweep_idx - 8)
+            mss_level = float(lows[mss_idx])
+            entry_idx = len(bars) - 8
+            entry_price = float(closes[entry_idx])
+            risk_dist = max(sweep_level - entry_price, min_risk)
+            tp_price = entry_price - risk_dist * 1.5
+            sl_price = sweep_level + risk_dist * 0.15
+            ob_top = highs[sweep_idx]
+            ob_bottom = min(opens[sweep_idx], closes[sweep_idx])
+            eq_level = sweep_level - risk_dist * 0.08
 
-        entry_idx = len(bars) - 8
-        entry_price = float(closes[entry_idx])
-        risk_dist = max(sweep_level - entry_price, min_risk)
-        tp_price = entry_price - risk_dist * 1.5
-        sl_price = sweep_level + risk_dist * 0.15
-
-        ob_top = highs[sweep_idx]
-        ob_bottom = min(opens[sweep_idx], closes[sweep_idx])
-        eq_level = sweep_level - risk_dist * 0.08
-
-    # If real trade parameters are provided from live bot, honor them exactly
-    if trade:
         if trade.get("entry"):
             entry_price = float(trade["entry"])
         if trade.get("stop_loss"):
@@ -899,6 +1060,9 @@ def render_progressive_candle_charts(
         if trade.get("take_profit"):
             tp_price = float(trade["take_profit"])
         risk_dist = abs(entry_price - sl_price) if abs(entry_price - sl_price) > 0 else min_risk
+        tp_reached = str(trade.get("outcome", "")).upper() == "WIN" or (
+            trade.get("realized_r") is not None and float(trade["realized_r"]) > 0
+        )
 
     start_bar = max(5, sweep_idx - 2)
     end_bar = len(bars)
@@ -1068,11 +1232,12 @@ def render_progressive_candle_charts(
             )
             ax.add_patch(arrow_traj)
 
-        # Phase 4: Trade Result (TP Hit Badge)
+        # Phase 4: Trade Result (TP Hit Badge or Live Setup Badge)
         if k == end_bar:
             badge_y = tp_price + (risk_dist * 0.25 if is_long else -risk_dist * 0.25)
+            result_badge = "★ 1:1.50R TAKE PROFIT HIT" if tp_reached else "⚡ LIVE 1:1.50R SETUP"
             ax.text(
-                len(bars)-6, badge_y, "★ 1:1.50R TAKE PROFIT HIT",
+                len(bars)-6, badge_y, result_badge,
                 color="#00e676", fontsize=15, fontweight="bold",
                 bbox=dict(boxstyle="round,pad=0.4", facecolor="#0d1117", edgecolor="#00e676", linewidth=1.5)
             )
@@ -1166,6 +1331,14 @@ def generate_trading_short_video(
     st = style.lower().strip()
     norm_pair = pair.upper().replace("/", "").replace("=", "").strip()
 
+    # Never render or post losing / stop-loss trades on Reels/Shorts
+    if trade:
+        is_loss_outcome = str(trade.get("outcome", "")).upper() in ("LOSS", "SL_HIT", "STOP_LOSS")
+        neg_r = trade.get("realized_r") is not None and float(trade["realized_r"]) < 0
+        if is_loss_outcome or neg_r:
+            logger.info(f"Skipping short generation for {norm_pair}: loss/SL trades are excluded.")
+            return None, {}
+
     if os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules:
         dummy_meta = {
             "pair": norm_pair,
@@ -1192,6 +1365,14 @@ def generate_trading_short_video(
         logger.error(f"Insufficient live candle data for {norm_pair}; aborting video render.")
         return None, {}
 
+    dir_to_use = str(trade.get("direction", config["direction"])).upper() if trade else config["direction"]
+    if not trade:
+        winner = _find_winning_setup_in_df(candle_df, norm_pair, preferred_direction=dir_to_use)
+        if winner is None:
+            logger.info(f"No clean 1:1.50R winning setup found in recent live candles for {norm_pair}; skipping video render.")
+            return None, {}
+        dir_to_use = winner["direction"]
+
     with tempfile.TemporaryDirectory() as tmpdir:
         audio_path = os.path.join(tmpdir, "voice.mp3")
         video_out = os.path.join(tmpdir, "short.mp4")
@@ -1207,8 +1388,7 @@ def generate_trading_short_video(
         else:
             duration = 48.0
 
-        # 3. Render Progressive Bar Replay Stages (1080x1650)
-        dir_to_use = str(trade.get("direction", config["direction"])).upper() if trade else config["direction"]
+        # 3. Render Progressive Bar Replay Stages (1080x1620)
         progressive_charts, (start_bar, sweep_idx, entry_idx, end_bar) = render_progressive_candle_charts(
             candle_df, norm_pair, direction=dir_to_use, style=st, trade=trade
         )
