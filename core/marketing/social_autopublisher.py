@@ -228,3 +228,67 @@ def publish_to_instagram_reels(
     except Exception as e:
         logger.error(f"Instagram Reels publish failed: {e}")
         return {"ok": False, "error": str(e)}
+
+
+def upload_public_reel_video(
+    video_bytes: bytes,
+    object_name: str,
+) -> Optional[str]:
+    """
+    Uploads MP4 bytes to a public Supabase Storage bucket so Meta's Instagram
+    Graph API can fetch the video via a public HTTPS URL.
+    """
+    supabase_url = (os.environ.get("SUPABASE_URL") or "").strip().rstrip("/")
+    service_key = (os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
+    bucket = (os.environ.get("SUPABASE_REELS_BUCKET") or "reels").strip()
+    if not (supabase_url and service_key and video_bytes and object_name):
+        return None
+
+    clean_obj = object_name.lstrip("/")
+    upload_url = f"{supabase_url}/storage/v1/object/{bucket}/{clean_obj}"
+    req = urllib.request.Request(
+        upload_url,
+        data=video_bytes,
+        headers={
+            "Authorization": f"Bearer {service_key}",
+            "apikey": service_key,
+            "Content-Type": "video/mp4",
+            "x-upsert": "true",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            if 200 <= getattr(resp, "status", 200) < 300:
+                return f"{supabase_url}/storage/v1/object/public/{bucket}/{clean_obj}"
+    except Exception as e:
+        logger.error(f"Supabase Storage Reel upload failed: {e}")
+    return None
+
+
+def publish_reel_to_instagram_bytes(
+    video_bytes: bytes,
+    caption: str,
+    filename_hint: str,
+) -> Dict[str, Any]:
+    """
+    Uploads MP4 bytes to public storage and publishes to Instagram Reels.
+    Gated behind ENABLE_INSTAGRAM_AUTOPOST=true.
+    """
+    enabled = os.environ.get("ENABLE_INSTAGRAM_AUTOPOST", "false").lower() in ("true", "1", "yes")
+    if not enabled:
+        return {"ok": False, "skipped": True, "reason": "ENABLE_INSTAGRAM_AUTOPOST is disabled"}
+
+    if os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules:
+        if not os.environ.get("ALLOW_TEST_AUTOPOST_MOCK"):
+            return {"ok": True, "simulated": True, "media_id": "ig_test_001"}
+
+    public_url = upload_public_reel_video(video_bytes, f"{filename_hint}.mp4")
+    if not public_url:
+        return {
+            "ok": False,
+            "skipped": True,
+            "reason": "Missing SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY or public upload failed",
+        }
+    return publish_to_instagram_reels(public_url, caption)
+

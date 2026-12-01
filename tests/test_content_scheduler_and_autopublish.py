@@ -158,3 +158,33 @@ def test_youtube_oauth_auth_url_builder():
     assert "prompt=consent" in url
     assert "youtube.upload" in url
     assert YOUTUBE_UPLOAD_SCOPE == "https://www.googleapis.com/auth/youtube.upload"
+
+
+def test_instagram_bytes_publisher_and_storage_upload(monkeypatch):
+    from core.marketing.social_autopublisher import (
+        publish_reel_to_instagram_bytes,
+        upload_public_reel_video,
+    )
+
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
+    assert upload_public_reel_video(b"mp4", "test.mp4") is None
+
+    monkeypatch.delenv("ENABLE_INSTAGRAM_AUTOPOST", raising=False)
+    res_disabled = publish_reel_to_instagram_bytes(b"mp4", "cap", "test_reel")
+    assert res_disabled["ok"] is False and res_disabled["skipped"] is True
+
+    monkeypatch.setenv("ENABLE_INSTAGRAM_AUTOPOST", "true")
+    monkeypatch.setenv("ALLOW_TEST_AUTOPOST_MOCK", "1")
+    monkeypatch.setattr(
+        "core.marketing.social_autopublisher.upload_public_reel_video",
+        lambda vb, name: "https://cdn.example.com/reels/test_reel.mp4",
+    )
+    monkeypatch.setattr(
+        "core.marketing.social_autopublisher.publish_to_instagram_reels",
+        lambda url, cap: {"ok": True, "media_id": "ig_999", "url": url},
+    )
+    res_ok = publish_reel_to_instagram_bytes(b"mp4", "cap", "test_reel")
+    assert res_ok["ok"] is True
+    assert res_ok["media_id"] == "ig_999"
+    assert res_ok["url"] == "https://cdn.example.com/reels/test_reel.mp4"

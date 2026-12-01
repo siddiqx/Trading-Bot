@@ -243,6 +243,7 @@ def run_automated_content_schedule(
     from core.marketing.shorts_generator import generate_trading_short_video
     from core.marketing.social_autopublisher import (
         format_premium_reel_caption,
+        publish_reel_to_instagram_bytes,
         publish_to_youtube_shorts,
     )
 
@@ -293,6 +294,19 @@ def run_automated_content_schedule(
                 description=caption,
             )
         )
+        ig_res = (
+            {"ok": False, "skipped": True, "reason": "dry_run"}
+            if dry_run
+            else publish_reel_to_instagram_bytes(
+                v_bytes,
+                caption=caption,
+                filename_hint=f"{ref.strftime('%Y%m%d')}_{pair}_{methodology}",
+            )
+        )
+        platforms = ["youtube_shorts"]
+        if ig_res.get("ok"):
+            platforms.append("instagram_reels")
+        ext_ids = [x for x in (yt_res.get("video_id"), ig_res.get("media_id")) if x]
         c_hash = (
             "dry_run"
             if dry_run
@@ -301,9 +315,9 @@ def run_automated_content_schedule(
                 pair=pair,
                 methodology=methodology,
                 topic_key=None,
-                platform="youtube_shorts",
+                platform=",".join(platforms),
                 caption_preview=caption,
-                external_post_id=yt_res.get("video_id"),
+                external_post_id="|".join(ext_ids) if ext_ids else None,
                 now_utc=ref,
                 session=session,
             )
@@ -314,6 +328,7 @@ def run_automated_content_schedule(
                 "methodology": methodology,
                 "content_hash": c_hash,
                 "youtube": yt_res,
+                "instagram": ig_res,
             }
         )
 
@@ -345,6 +360,19 @@ def run_automated_content_schedule(
                         description=caption,
                     )
                 )
+                ig_res = (
+                    {"ok": False, "skipped": True, "reason": "dry_run"}
+                    if dry_run
+                    else publish_reel_to_instagram_bytes(
+                        v_bytes,
+                        caption=caption,
+                        filename_hint=f"{ref.strftime('%Y%m%d')}_{topic['topic_key']}",
+                    )
+                )
+                platforms = ["youtube_shorts"]
+                if ig_res.get("ok"):
+                    platforms.append("instagram_reels")
+                ext_ids = [x for x in (yt_res.get("video_id"), ig_res.get("media_id")) if x]
                 c_hash = (
                     "dry_run"
                     if dry_run
@@ -353,9 +381,9 @@ def run_automated_content_schedule(
                         pair=pair,
                         methodology=methodology,
                         topic_key=topic["topic_key"],
-                        platform="youtube_shorts",
+                        platform=",".join(platforms),
                         caption_preview=caption,
-                        external_post_id=yt_res.get("video_id"),
+                        external_post_id="|".join(ext_ids) if ext_ids else None,
                         now_utc=ref,
                         session=session,
                     )
@@ -366,6 +394,7 @@ def run_automated_content_schedule(
                     "methodology": methodology,
                     "content_hash": c_hash,
                     "youtube": yt_res,
+                    "instagram": ig_res,
                 }
 
     return summary

@@ -1086,6 +1086,7 @@ def dispatch_automated_market_content(
             try:
                 from core.marketing.social_autopublisher import (
                     format_premium_reel_caption,
+                    publish_reel_to_instagram_bytes,
                     publish_to_youtube_shorts,
                 )
                 yt_caption = format_premium_reel_caption(
@@ -1104,8 +1105,13 @@ def dispatch_automated_market_content(
                     title=f"{display_pair} {direction} {v_title} | CCRS Institutional",
                     description=yt_caption,
                 )
+                publish_reel_to_instagram_bytes(
+                    v_bytes,
+                    caption=yt_caption,
+                    filename_hint=f"signal_{pair}_{status.lower()}",
+                )
             except Exception as yt_err:
-                logger.warning(f"YouTube Shorts auto-publish skipped/failed: {yt_err}")
+                logger.warning(f"Social Shorts/Reels auto-publish skipped/failed: {yt_err}")
     except Exception as e:
         logger.warning(f"Automated video short dispatch failed: {e}")
 

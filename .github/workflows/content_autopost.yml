@@ -58,6 +58,9 @@ jobs:
           ENABLE_INSTAGRAM_AUTOPOST: ${{ secrets.ENABLE_INSTAGRAM_AUTOPOST || 'false' }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_REELS_BUCKET: ${{ secrets.SUPABASE_REELS_BUCKET || 'reels' }}
         run: |
           EXTRA_ARGS=""
           if [ "${{ inputs.dry_run }}" = "true" ]; then
