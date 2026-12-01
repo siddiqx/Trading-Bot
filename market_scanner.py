@@ -4861,6 +4861,16 @@ def run_scan_cycle():
                 logger.error(f"Error scanning {pair_name} ({tf}): {e}")
                 telemetry["slots_scanned"].append({"pair": pair_name, "tf": tf, "status": "ERROR", "detail": str(e)})
                 
+    # Isolated High-Frequency Non-VIP ICT Liquidity Sweep Engine (Public Telegram + Discord #free-signals ONLY)
+    if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
+        try:
+            from core.engine.nonvip_ict_sweeper import dispatch_nonvip_ict_signals
+            nonvip_cnt = dispatch_nonvip_ict_signals(state, now_utc=scan_start)
+            if nonvip_cnt:
+                logger.info(f"Non-VIP ICT Sweeper dispatched {nonvip_cnt} setup(s) to Public channels.")
+        except Exception as nonvip_err:
+            logger.debug(f"Non-VIP ICT Sweeper non-critical error: {nonvip_err}")
+
     save_state(state)
     save_trade_records(records)
     sync_worker(records)  # Single final sync — covers all new trades and resolutions

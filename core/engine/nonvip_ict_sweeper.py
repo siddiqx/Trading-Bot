@@ -1,0 +1,298 @@
+"""
+Dedicated High-Frequency Non-VIP ICT Liquidity Sweep Engine
+===========================================================
+Ported directly from `archives/backtest_FINAL_ICT_STRATEGY.py` (PDH/PDL + Asia Sweep, 1:1.50 R:R).
+Empirically verified over 18 months on 6 Forex pairs:
+  - Frequency: ~14.5 signals/week
+  - Win Rate: 45.8% | Profit Factor: 1.08 | Net: +51.6R
+
+STRICT ISOLATION INVARIANT:
+  - Posts EXCLUSIVELY to Non-VIP Public Telegram (`TELEGRAM_PUBLIC_CHAT_ID`) & Discord `#free-signals`.
+  - NEVER touches personal/VIP ledger (`trade_records.json`), `TELEGRAM_VIP_CHAT_ID`, or cTrader execution.
+"""
+
+from datetime import datetime, timezone
+import logging
+import os
+import sys
+from typing import Any, Dict, List, Optional
+
+import pandas as pd
+
+from core.config import (
+    TELEGRAM_PUBLIC_CHAT_ID,
+    TELEGRAM_VIP_INVITE_LINK,
+)
+from core.engine.data_feed import SYMBOLS, fetch_candles
+from core.idempotency import (
+    build_signal_idempotency_key,
+    is_duplicate_signal,
+    mark_signal_dispatched,
+)
+
+logger = logging.getLogger("NonVipIctSweeper")
+
+NONVIP_UNIVERSE = ["EURUSD", "USDCAD", "GBPUSD", "USDJPY", "USDCHF", "AUDUSD"]
+
+
+def _find_swing_points(window: pd.DataFrame):
+    highs, lows = window["high"], window["low"]
+    swing_low_idx = lows[1:-1][(lows.shift(1) > lows) & (lows.shift(-1) > lows)].index
+    swing_high_idx = highs[1:-1][(highs.shift(1) < highs) & (highs.shift(-1) < highs)].index
+    return swing_high_idx, swing_low_idx
+
+
+def scan_nonvip_ict_sweeps(
+    pair: str,
+    df_m15: pd.DataFrame,
+    now_utc: Optional[datetime] = None,
+    disp_mult: float = 1.15,
+    rr_ratio: float = 1.50,
+) -> Optional[Dict[str, Any]]:
+    """
+    Evaluates the latest completed 15M/1H bars for a confirmed:
+      1. PDH/PDL or Asian Session (00-06 UTC) High/Low liquidity sweep on 1H
+      2. 1H institutional displacement candle
+      3. 15M Market Structure Shift (MSS)
+    Returns a Non-VIP signal dict or None.
+    """
+    if df_m15 is None or len(df_m15) < 120 or "time" not in df_m15.columns:
+        return None
+
+    ref_now = now_utc or datetime.now(timezone.utc)
+    if ref_now.tzinfo is None:
+        ref_now = ref_now.replace(tzinfo=timezone.utc)
+
+    df_m15 = df_m15[df_m15["time"] <= ref_now].copy().reset_index(drop=True)
+    if len(df_m15) < 120:
+        return None
+
+    df_h1 = (
+        df_m15.set_index("time")
+        .resample("1h")
+        .agg({"open": "first", "high": "max", "low": "min", "close": "last"})
+        .dropna()
+        .reset_index()
+    )
+    df_d1 = (
+        df_m15.set_index("time")
+        .resample("1D")
+        .agg({"open": "first", "high": "max", "low": "min", "close": "last"})
+        .dropna()
+        .reset_index()
+    )
+    if len(df_h1) < 30 or len(df_d1) < 2:
+        return None
+
+    # Use only completed 1H bars
+    cur_hour_start = ref_now.replace(minute=0, second=0, microsecond=0)
+    df_h1 = df_h1[df_h1["time"] < cur_hour_start].reset_index(drop=True)
+    if len(df_h1) < 25:
+        return None
+
+    # Daily context (previous completed day)
+    today_date = ref_now.date()
+    prev_days = df_d1[df_d1["time"].dt.date < today_date]
+    if prev_days.empty:
+        return None
+    pdh = float(prev_days.iloc[-1]["high"])
+    pdl = float(prev_days.iloc[-1]["low"])
+
+    # Asian session context (00:00 - 06:00 UTC today)
+    levels = [(pdh, pdl, "PDH/PDL")]
+    if ref_now.hour >= 6:
+        asia_today = df_h1[(df_h1["time"].dt.date == today_date) & (df_h1["time"].dt.hour < 6)]
+        if not asia_today.empty:
+            levels.append((float(asia_today["high"].max()), float(asia_today["low"].min()), "ASIA"))
+
+    # Inspect most recent 4 completed 1H bars for a fresh sweep -> displacement -> 15M MSS
+    cfg = SYMBOLS.get(pair, {"pip": 0.0001, "digits": 5})
+    pip = cfg["pip"]
+    digits = cfg["digits"]
+
+    start_i = max(20, len(df_h1) - 6)
+    for i in range(len(df_h1) - 2, start_i - 1, -1):
+        bar = df_h1.iloc[i]
+        for hi_lvl, lo_lvl, tag in levels:
+            sweep_dir = None
+            level = None
+            wick_ext = None
+            if float(bar["high"]) > hi_lvl and float(bar["close"]) < hi_lvl:
+                sweep_dir, level, wick_ext = "SHORT", hi_lvl, float(bar["high"])
+            elif float(bar["low"]) < lo_lvl and float(bar["close"]) > lo_lvl:
+                sweep_dir, level, wick_ext = "LONG", lo_lvl, float(bar["low"])
+            if not sweep_dir:
+                continue
+
+            recent_h1 = df_h1.iloc[i - 20:i]
+            avg_rng = float((recent_h1["high"] - recent_h1["low"]).mean())
+            disp_idx = None
+            for k in range(i + 1, min(i + 4, len(df_h1))):
+                cb = df_h1.iloc[k]
+                rng = float(cb["high"] - cb["low"])
+                body = abs(float(cb["close"] - cb["open"]))
+                if rng >= avg_rng * disp_mult and body >= rng * 0.6:
+                    if (sweep_dir == "LONG" and cb["close"] > cb["open"]) or (
+                        sweep_dir == "SHORT" and cb["close"] < cb["open"]
+                    ):
+                        disp_idx = k
+                        break
+            if disp_idx is None:
+                continue
+
+            disp_time = df_h1.iloc[disp_idx]["time"]
+            win_h1 = df_h1.iloc[i + 1:disp_idx + 1]
+            imp_end = float(win_h1["high"].max()) if sweep_dir == "LONG" else float(win_h1["low"].min())
+            diff = imp_end - level
+
+            # Confirm 15M MSS on the latest completed 15M bars
+            m15_after = df_m15[df_m15["time"] > disp_time].index
+            if len(m15_after) == 0:
+                continue
+            s_idx = m15_after[0]
+            mss_idx = None
+            for j in range(s_idx, min(s_idx + 40, len(df_m15))):
+                if j < 20:
+                    continue
+                win15 = df_m15.iloc[j - 20:j]
+                sh, sl_i = _find_swing_points(win15)
+                lc = float(df_m15.iloc[j]["close"])
+                if sweep_dir == "LONG" and len(sh) > 0 and lc > float(df_m15["high"].loc[sh[-1]]):
+                    mss_idx = j
+                    break
+                if sweep_dir == "SHORT" and len(sl_i) > 0 and lc < float(df_m15["low"].loc[sl_i[-1]]):
+                    mss_idx = j
+                    break
+            if mss_idx is None:
+                continue
+
+            # Only emit fresh setups whose MSS occurred within the last 3 completed 15M bars
+            if mss_idx < len(df_m15) - 3:
+                continue
+
+            entry_price = round(imp_end - diff * 0.55, digits)
+            if sweep_dir == "LONG":
+                sl_price = round(wick_ext - abs(imp_end - wick_ext) * 0.15, digits)
+                sl_dist = entry_price - sl_price
+                tp_price = round(entry_price + sl_dist * rr_ratio, digits)
+            else:
+                sl_price = round(wick_ext + abs(wick_ext - imp_end) * 0.15, digits)
+                sl_dist = sl_price - entry_price
+                tp_price = round(entry_price - sl_dist * rr_ratio, digits)
+
+            if sl_dist <= 0:
+                continue
+
+            sl_pips = round(sl_dist / pip, 1)
+            tp_pips = round((sl_dist * rr_ratio) / pip, 1)
+            mss_ts = df_m15.iloc[mss_idx]["time"].isoformat()
+
+            return {
+                "id": f"NONVIP_ICT_{pair}_{sweep_dir}_{mss_ts}",
+                "engine": "NONVIP_ICT",
+                "is_nonvip_only": True,
+                "pair": pair,
+                "timeframe": "15M",
+                "direction": sweep_dir,
+                "entry": entry_price,
+                "stop_loss": sl_price,
+                "take_profit": tp_price,
+                "sl_pips": sl_pips,
+                "tp_pips": tp_pips,
+                "rr": rr_ratio,
+                "sweep_tag": tag,
+                "time": mss_ts,
+            }
+
+    return None
+
+
+def format_nonvip_telegram_message(sig: Dict[str, Any]) -> str:
+    pair = sig["pair"]
+    display_pair = f"{pair[:3]}/{pair[3:]}" if len(pair) == 6 else pair
+    is_long = sig["direction"] == "LONG"
+    icon = "🟢" if is_long else "🔴"
+    action = "BUY / LONG" if is_long else "SELL / SHORT"
+    tag = sig.get("sweep_tag", "PDH/PDL")
+    vip_url = TELEGRAM_VIP_INVITE_LINK or "https://whop.com/checkout/plan_AD4vSV9Uz7vyR"
+
+    return (
+        f"{icon} <b>INTRADAY ICT LIQUIDITY SETUP · {display_pair}</b>\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"🧭 <b>Direction:</b> <b>{action}</b>\n"
+        f"🏦 <b>Model:</b> <b>{tag} Sweep → 1H Displacement → 15M MSS</b>\n"
+        f"⏱ <b>Timeframe:</b> <code>15M</code>\n\n"
+        f"📋 <b>LEVELS</b>\n"
+        f"• <b>OTE Entry:</b> <code>{sig['entry']}</code>\n"
+        f"• <b>Stop Loss:</b> <code>{sig['stop_loss']}</code> <i>({sig['sl_pips']}p)</i>\n"
+        f"• <b>Take Profit:</b> <code>{sig['take_profit']}</code> <i>({sig['tp_pips']}p · 1:{sig['rr']:.2f}R)</i>\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"💎 <i>For automated CCRS cTrader copy-trading &amp; VIP setups, join <a href=\"{vip_url}\">QuantFlow VIP Club</a>.</i>"
+    )
+
+
+def dispatch_nonvip_ict_signals(
+    state: Dict[str, Any],
+    now_utc: Optional[datetime] = None,
+    candles_override: Optional[Dict[str, pd.DataFrame]] = None,
+) -> int:
+    """
+    Scans the 6 Forex pairs for Non-VIP ICT sweeps and broadcasts ONLY to
+    Public Telegram (`TELEGRAM_PUBLIC_CHAT_ID`) and Discord `#free-signals`.
+    """
+    dispatched = 0
+    ref_now = now_utc or datetime.now(timezone.utc)
+    if ref_now.tzinfo is None:
+        ref_now = ref_now.replace(tzinfo=timezone.utc)
+
+    for pair in NONVIP_UNIVERSE:
+        cfg = SYMBOLS.get(pair)
+        if not cfg:
+            continue
+        df_m15 = (candles_override or {}).get(pair)
+        if df_m15 is None:
+            df_m15 = fetch_candles(cfg["ticker"], "15m", range_days="15d")
+        if df_m15 is None or df_m15.empty:
+            continue
+
+        sig = scan_nonvip_ict_sweeps(pair, df_m15, now_utc=ref_now)
+        if not sig:
+            continue
+
+        idem_key = build_signal_idempotency_key(
+            pair=pair,
+            timeframe="15M",
+            bar_time_iso=sig["time"],
+            direction=sig["direction"],
+            engine="NONVIP_ICT",
+        )
+        if is_duplicate_signal(state, idem_key):
+            continue
+
+        chart_bytes = None
+        try:
+            from core.chart_generator import generate_trade_chart
+            chart_bytes = generate_trade_chart(df_m15, sig, trade_status="OPEN", style="ict")
+        except Exception as e:
+            logger.debug(f"Non-VIP ICT chart generation skipped: {e}")
+
+        pub_chat = TELEGRAM_PUBLIC_CHAT_ID or "@ccrs_forex_signals"
+        msg = format_nonvip_telegram_message(sig)
+
+        if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
+            try:
+                from market_scanner import _safe_send_telegram_photo
+                _safe_send_telegram_photo(chart_bytes, msg, specific_chat_id=pub_chat, protect_content=True)
+            except Exception as e:
+                logger.warning(f"Non-VIP Public Telegram dispatch error: {e}")
+
+        try:
+            from core.marketing import send_discord_signal
+            send_discord_signal(sig, chart_bytes=chart_bytes, target_channel="free-signals")
+        except Exception as e:
+            logger.debug(f"Non-VIP Discord dispatch error: {e}")
+
+        mark_signal_dispatched(state, idem_key)
+        dispatched += 1
+
+    return dispatched
