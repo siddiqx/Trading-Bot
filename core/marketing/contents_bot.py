@@ -1147,7 +1147,11 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
         if data.startswith("btn_tw"):
             if active_trade:
                 from core.marketing.case_study_generator import generate_twitter_thread
-                tweets = generate_twitter_thread(active_trade)
+                tweets = generate_twitter_thread(
+                    active_trade,
+                    realized_pips=float(active_trade.get("tp_pips", 35.0)),
+                    realized_r=float(active_trade.get("rr", 1.59)),
+                )
                 msg = (
                     f"🐦 <b>TWITTER / X THREAD · {target_pair} (Tap to copy)</b>\n"
                     f"━━━━━━━━━━━━━━━━━━\n\n"
@@ -1172,7 +1176,11 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
         elif data.startswith("btn_rd"):
             if active_trade:
                 from core.marketing.case_study_generator import generate_reddit_case_study
-                reddit_post = generate_reddit_case_study(active_trade)
+                reddit_post = generate_reddit_case_study(
+                    active_trade,
+                    realized_pips=float(active_trade.get("tp_pips", 35.0)),
+                    realized_r=float(active_trade.get("rr", 1.59)),
+                )
                 msg = (
                     f"📝 <b>REDDIT CASE STUDY · {target_pair}</b>\n"
                     f"━━━━━━━━━━━━━━━━━━\n"
@@ -1279,8 +1287,19 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
     raw_text = (message.get("text") or "").strip()
     cmd = raw_text.lower()
 
-    # Command: /start or /help
-    if cmd in ("/start", "/help", "help", "menu", "info"):
+    # Command: /start (with optional referral/promo attribution) or /help
+    if cmd == "/start" or cmd.startswith("/start ") or cmd in ("/help", "help", "menu", "info"):
+        if cmd.startswith("/start "):
+            start_param = raw_text.split(None, 1)[1].strip()
+            user_id = str((message.get("from") or {}).get("id") or chat_id)
+            try:
+                from core.marketing.cross_promo import record_referral_start
+                from core.persistence import is_postgres_configured
+                if is_postgres_configured():
+                    record_referral_start(start_param, user_id)
+            except Exception as ref_err:
+                logger.debug(f"Referral attribution skipped: {ref_err}")
+
         status_text = f"🟢 1 Active Trade Live ({active_trade.get('pair')})" if active_trade else "📡 Scanner Monitoring (No Active Setups)"
         welcome_text = (
             f"🚀 <b>QUANTFLOW CONTENTS COCKPIT (@contents7_bot)</b>\n"
@@ -1304,6 +1323,34 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
             f"💡 <i>Tip: Tap the Menu (/) button next to the typing bar to select commands!</i>"
         )
         return send_contents_message(chat_id, welcome_text, reply_markup=get_persistent_menu_keyboard(), bot_token=token)
+
+    # Command: /promo (Cross-Promo Partner Dashboard & External Promo Kit)
+    elif cmd.startswith("/promo"):
+        from core.marketing.cross_promo import generate_external_promo_kit, list_cross_promo_partners
+        parts = raw_text.split()
+        tag = parts[1].strip().lower() if len(parts) > 1 else "tgstat"
+        kit = generate_external_promo_kit(partner_tag=tag)
+        partners_info = ""
+        try:
+            from core.persistence import is_postgres_configured
+            if is_postgres_configured():
+                partners = list_cross_promo_partners(active_only=False)
+                if partners:
+                    lines = [
+                        f"• <b>{p['channel_name']}</b> (<code>{p['partner_code']}</code>): {p['impressions']} posts | {p['attributed_joins']} joins"
+                        for p in partners[:10]
+                    ]
+                    partners_info = "\n\n📊 <b>Active Swap Partners:</b>\n" + "\n".join(lines)
+        except Exception:
+            pass
+        promo_msg = (
+            f"🤝 <b>TELEGRAM CROSS-PROMO &amp; REFERRAL KIT</b>\n"
+            f"━━━━━━━━━━━━━━━━━━\n"
+            f"<i>Copy &amp; paste this ad into @TgStat, @Telega_io, @CrossPromoBot, or partner channels:</i>\n\n"
+            f"<code>{kit}</code>"
+            f"{partners_info}"
+        )
+        return send_contents_message(chat_id, promo_msg, bot_token=token)
 
     # Command: Dedicated Video Shorts
     elif cmd.startswith("/pa_video"):
@@ -1445,7 +1492,11 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
         target_pair = select_dynamic_market_pair(requested_pair)
 
         if active_trade and (not requested_pair or normalize_asset_symbol(active_trade.get("pair")) == target_pair):
-            tweets = generate_twitter_thread(active_trade)
+            tweets = generate_twitter_thread(
+                active_trade,
+                realized_pips=float(active_trade.get("tp_pips", 35.0)),
+                realized_r=float(active_trade.get("rr", 1.59)),
+            )
             pair = active_trade.get("pair", target_pair)
             chart_bytes = generate_chart_bytes(active_trade, trade_status="OPEN")
             if chart_bytes:
@@ -1497,7 +1548,11 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
         target_pair = select_dynamic_market_pair(requested_pair)
 
         if active_trade and (not requested_pair or normalize_asset_symbol(active_trade.get("pair")) == target_pair):
-            reddit_post = generate_reddit_case_study(active_trade)
+            reddit_post = generate_reddit_case_study(
+                active_trade,
+                realized_pips=float(active_trade.get("tp_pips", 35.0)),
+                realized_r=float(active_trade.get("rr", 1.59)),
+            )
             pair = active_trade.get("pair", target_pair)
             chart_bytes = generate_chart_bytes(active_trade, trade_status="OPEN")
             if chart_bytes:

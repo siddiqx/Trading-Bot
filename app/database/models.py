@@ -198,3 +198,29 @@ class VipMembershipModel(Base):
         onupdate=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
+
+
+class CrossPromoPartnerModel(Base):
+    """Telegram cross-promotional partner channels & referral attribution metrics."""
+
+    __tablename__ = "cross_promo_partners"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    partner_code = Column(String(64), unique=True, index=True, nullable=False)
+    channel_name = Column(String(128), nullable=False)
+    channel_url = Column(String(255), nullable=False)
+    promo_text = Column(Text, nullable=False)
+    button_label = Column(String(64), nullable=False, default="Join Channel")
+    cooldown_hours = Column(Integer, nullable=False, default=24)
+    auto_delete_hours = Column(Integer, nullable=False, default=12)
+    active = Column(Boolean, nullable=False, default=True)
+    last_posted_at = Column(DateTime, nullable=True)
+    last_message_id = Column(Integer, nullable=True)
+    last_chat_id = Column(String(64), nullable=True)
+    impressions = Column(Integer, nullable=False, default=0)
+    attributed_joins = Column(Integer, nullable=False, default=0)
+    created_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )

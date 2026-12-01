@@ -4871,6 +4871,15 @@ def run_scan_cycle():
         except Exception as nonvip_err:
             logger.debug(f"Non-VIP ICT Sweeper non-critical error: {nonvip_err}")
 
+        # Telegram Cross-Promo Cycle (auto-deletes expired promos & posts scheduled partner swaps)
+        try:
+            from core.persistence import is_postgres_configured
+            if is_postgres_configured():
+                from core.marketing.cross_promo import run_cross_promo_cycle
+                run_cross_promo_cycle(now_utc=scan_start)
+        except Exception as cp_err:
+            logger.debug(f"Cross-promo cycle skipped: {cp_err}")
+
     save_state(state)
     save_trade_records(records)
     sync_worker(records)  # Single final sync — covers all new trades and resolutions

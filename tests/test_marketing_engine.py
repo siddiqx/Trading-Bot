@@ -250,6 +250,7 @@ def test_contents_bot_commands(monkeypatch):
     monkeypatch.setattr("core.marketing.contents_bot.send_contents_message", mock_msg)
     monkeypatch.setattr("core.marketing.contents_bot.send_contents_photo", mock_photo)
     monkeypatch.setattr("core.marketing.contents_bot.TELEGRAM_CHAT_ID", "8142877259")
+    monkeypatch.setattr("core.marketing.contents_bot.get_latest_active_trade", lambda: None)
 
     # 1. Test /start
     res_start = handle_contents_bot_update({"message": {"chat": {"id": "8142877259"}, "text": "/start"}})
@@ -327,6 +328,7 @@ def test_dispatch_social_media_pack(monkeypatch):
     monkeypatch.setattr("core.marketing.contents_bot.send_contents_message", mock_msg)
     monkeypatch.setattr("core.marketing.contents_bot.send_contents_photo", mock_photo)
     monkeypatch.setattr("core.marketing.contents_bot.TELEGRAM_CHAT_ID", "8142877259")
+    monkeypatch.setattr("core.marketing.contents_bot.get_latest_active_trade", lambda: None)
 
     trade = {
         "pair": "EURUSD",
