@@ -224,3 +224,26 @@ class CrossPromoPartnerModel(Base):
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
+
+
+class ContentPublicationLogModel(Base):
+    """Tracks every automated Reel/Short/Post to enforce daily/weekly quotas and zero repetition."""
+
+    __tablename__ = "content_publication_log"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    content_hash = Column(String(128), unique=True, index=True, nullable=False)
+    post_kind = Column(String(32), index=True, nullable=False)  # DAILY_ANALYSIS | WEEKLY_EDUCATION | TRADE_SIGNAL
+    pair = Column(String(20), index=True, nullable=False)
+    methodology = Column(String(16), index=True, nullable=False)  # ict | smc | pa
+    topic_key = Column(String(64), index=True, nullable=True)
+    platform = Column(String(32), index=True, nullable=False, default="youtube")
+    external_post_id = Column(String(128), nullable=True)
+    caption_preview = Column(Text, nullable=False, default="")
+    week_key = Column(String(16), index=True, nullable=False)
+    day_key = Column(String(16), index=True, nullable=False)
+    published_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )

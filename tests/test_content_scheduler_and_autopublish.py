@@ -1,0 +1,130 @@
+"""
+Social Auto-Publisher & Structured Content Scheduler Tests
+==========================================================
+Verifies:
+  1. Premium caption formatter enforces <= 4 hashtags and clean institutional structure.
+  2. Daily analysis scheduler enforces max 3/day, distinct (pair, methodology), and 2-methodology rotation.
+  3. Weekly education scheduler enforces max 3/week and cycles full curriculum with zero repetition.
+  4. YouTube Shorts & Instagram Reels publishers gate safely when disabled.
+"""
+
+from datetime import datetime, timezone
+
+from core.marketing.content_scheduler import (
+    EDUCATIONAL_CURRICULUM,
+    can_publish_daily_analysis,
+    get_daily_methodology_pair,
+    pick_next_education_topic,
+    record_content_publication,
+)
+from core.marketing.social_autopublisher import (
+    format_premium_reel_caption,
+    publish_to_instagram_reels,
+    publish_to_youtube_shorts,
+)
+
+
+def test_premium_caption_no_tag_spam():
+    cap = format_premium_reel_caption(
+        pair="EURUSD",
+        methodology="ict",
+        headline="London Buy-Side Liquidity Sweep into 15M MSS",
+        bullets=[
+            "1H CCRS flow aligned bearish.",
+            "Buy-side stops swept above Asian High.",
+            "15M MSS confirmed with Fair Value Gap entry.",
+        ],
+    )
+    hashtag_count = cap.count("#")
+    assert 2 <= hashtag_count <= 4
+    assert "t.me/ccrs_forex_signals" in cap
+    assert "EUR/USD" in cap
+
+
+def test_daily_analysis_quota_and_methodology_rotation(db_session):
+    mon = datetime(2026, 12, 7, 14, 0, tzinfo=timezone.utc)
+    tue = datetime(2026, 12, 8, 14, 0, tzinfo=timezone.utc)
+    assert get_daily_methodology_pair(mon) == ("ict", "smc")
+    assert get_daily_methodology_pair(tue) == ("smc", "pa")
+
+    assert can_publish_daily_analysis("EURUSD", "ict", now_utc=mon, session=db_session) is True
+    record_content_publication("DAILY_ANALYSIS", "EURUSD", "ict", "daily_1", "youtube", "cap1", now_utc=mon, session=db_session)
+
+    # Same (pair, methodology) same day is blocked
+    assert can_publish_daily_analysis("EURUSD", "ict", now_utc=mon, session=db_session) is False
+    # Second pair / second methodology allowed
+    assert can_publish_daily_analysis("USDCAD", "smc", now_utc=mon, session=db_session) is True
+    record_content_publication("DAILY_ANALYSIS", "USDCAD", "smc", "daily_2", "youtube", "cap2", now_utc=mon, session=db_session)
+    record_content_publication("DAILY_ANALYSIS", "EURUSD", "smc", "daily_3", "youtube", "cap3", now_utc=mon, session=db_session)
+
+    # 4th reel on same day is blocked (cap = 3)
+    assert can_publish_daily_analysis("AUDUSD", "ict", now_utc=mon, session=db_session) is False
+
+
+def test_weekly_education_quota_and_non_repetition(db_session):
+    mon = datetime(2026, 12, 7, 15, 0, tzinfo=timezone.utc)
+    picked_keys = []
+    for _ in range(3):
+        topic = pick_next_education_topic(now_utc=mon, session=db_session)
+        assert topic is not None
+        assert topic["topic_key"] not in picked_keys
+        picked_keys.append(topic["topic_key"])
+        record_content_publication(
+            "WEEKLY_EDUCATION", topic["pair"], topic["methodology"], topic["topic_key"],
+            "youtube", topic["headline"], now_utc=mon, session=db_session
+        )
+
+    # 4th educational reel in same week must be blocked (cap = 3/week)
+    assert pick_next_education_topic(now_utc=mon, session=db_session) is None
+
+    # Next week resumes with remaining unseen curriculum topics
+    next_mon = datetime(2026, 12, 14, 15, 0, tzinfo=timezone.utc)
+    topic_w2 = pick_next_education_topic(now_utc=next_mon, session=db_session)
+    assert topic_w2 is not None
+    assert topic_w2["topic_key"] not in picked_keys
+    assert len(EDUCATIONAL_CURRICULUM) >= 6
+
+
+def test_autopublishers_safely_disabled_by_default(monkeypatch):
+    monkeypatch.delenv("ENABLE_YOUTUBE_AUTOPOST", raising=False)
+    monkeypatch.delenv("ENABLE_INSTAGRAM_AUTOPOST", raising=False)
+
+    yt = publish_to_youtube_shorts(b"mp4bytes", "Title", "Desc")
+    assert yt["ok"] is False and yt["skipped"] is True
+
+    ig = publish_to_instagram_reels("https://example.com/v.mp4", "Caption")
+    assert ig["ok"] is False and ig["skipped"] is True
+
+
+def test_run_automated_content_schedule_no_repetition(db_session, monkeypatch):
+    from core.marketing.content_scheduler import run_automated_content_schedule
+    from app.database.models import ContentPublicationLogModel
+
+    monkeypatch.delenv("ENABLE_YOUTUBE_AUTOPOST", raising=False)
+    monkeypatch.setattr(
+        "core.marketing.shorts_generator.generate_trading_short_video",
+        lambda **kwargs: (b"fake_mp4_bytes", {"ig_caption": "cap"}),
+    )
+
+    mon = datetime(2026, 12, 7, 14, 0, tzinfo=timezone.utc)
+    res1 = run_automated_content_schedule(now_utc=mon, session=db_session)
+
+    assert len(res1["daily_published"]) == 2
+    pairs = {item["pair"] for item in res1["daily_published"]}
+    methods = {item["methodology"] for item in res1["daily_published"]}
+    assert len(pairs) == 2
+    assert methods == {"ict", "smc"}
+    assert res1["education_published"] is not None
+
+    # Running again on the same day must not repeat the same daily pairs/methodologies
+    # and must advance to a different educational topic
+    res2 = run_automated_content_schedule(now_utc=mon, session=db_session)
+    assert len(res2["daily_published"]) == 0
+    assert res2["education_published"] is not None
+    assert (
+        res2["education_published"]["topic_key"]
+        != res1["education_published"]["topic_key"]
+    )
+
+    total_rows = db_session.query(ContentPublicationLogModel).count()
+    assert total_rows == 4
