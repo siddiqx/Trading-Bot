@@ -1018,8 +1018,8 @@ def dispatch_automated_market_content(
 
     # Normalize trade coordinates
     entry = trade.get("entry") or trade.get("entry_price") or 0.0
-    tp = trade.get("take_profit") or trade.get("tp_price") or 0.0
-    sl = trade.get("stop_loss") or trade.get("sl_price") or 0.0
+    tp = trade.get("take_profit") or trade.get("tp_price") or trade.get("tp") or 0.0
+    sl = trade.get("stop_loss") or trade.get("sl_price") or trade.get("sl") or 0.0
 
     trade_norm = dict(trade)
     trade_norm["pair"] = pair
