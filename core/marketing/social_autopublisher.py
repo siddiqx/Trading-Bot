@@ -181,6 +181,12 @@ def publish_to_instagram_reels(
     if not (ig_user_id and ig_token and video_url):
         return {"ok": False, "skipped": True, "reason": "Missing IG_USER_ID, IG_ACCESS_TOKEN, or video_url"}
 
+    # Auto-detect Instagram Login tokens (IGAA...) vs Facebook Page tokens (EAA...)
+    graph_host = (os.environ.get("IG_GRAPH_HOST") or "").strip()
+    if not graph_host:
+        graph_host = "graph.instagram.com" if ig_token.startswith("IG") else "graph.facebook.com"
+    base_url = f"https://{graph_host}/v21.0"
+
     try:
         # Step 1: Create Reels media container
         create_params = urllib.parse.urlencode({
@@ -191,7 +197,7 @@ def publish_to_instagram_reels(
             "access_token": ig_token,
         }).encode("utf-8")
         c_req = urllib.request.Request(
-            f"https://graph.facebook.com/v21.0/{ig_user_id}/media",
+            f"{base_url}/{ig_user_id}/media",
             data=create_params,
             method="POST",
         )
@@ -203,7 +209,7 @@ def publish_to_instagram_reels(
 
         # Step 2: Poll container processing status (up to 60s)
         for _ in range(12):
-            st_url = f"https://graph.facebook.com/v21.0/{container_id}?fields=status_code&access_token={urllib.parse.quote(ig_token)}"
+            st_url = f"{base_url}/{container_id}?fields=status_code&access_token={urllib.parse.quote(ig_token)}"
             with urllib.request.urlopen(st_url, timeout=10) as s_resp:
                 st_code = json.loads(s_resp.read().decode("utf-8")).get("status_code")
             if st_code == "FINISHED":
@@ -218,7 +224,7 @@ def publish_to_instagram_reels(
             "access_token": ig_token,
         }).encode("utf-8")
         p_req = urllib.request.Request(
-            f"https://graph.facebook.com/v21.0/{ig_user_id}/media_publish",
+            f"{base_url}/{ig_user_id}/media_publish",
             data=pub_params,
             method="POST",
         )
