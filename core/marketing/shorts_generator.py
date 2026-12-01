@@ -1183,15 +1183,13 @@ def generate_trading_short_video(
 
     config = get_script_for_pair_and_style(norm_pair, style=st)
 
-    # 1. Fetch live candles if not provided
+    # 1. Fetch live candles if not provided (never substitute another pair's candles)
     if candle_df is None or len(candle_df) < 35:
         from core.marketing.contents_bot import fetch_candles_for_pair
         candle_df = fetch_candles_for_pair(norm_pair, interval=timeframe.lower(), range_days="4d")
-        if candle_df is None or len(candle_df) < 35:
-            candle_df = fetch_candles_for_pair("EURUSD", interval="15m", range_days="4d")
 
     if candle_df is None or len(candle_df) < 30:
-        logger.error(f"Insufficient candle data for {norm_pair}")
+        logger.error(f"Insufficient live candle data for {norm_pair}; aborting video render.")
         return None, {}
 
     with tempfile.TemporaryDirectory() as tmpdir:
