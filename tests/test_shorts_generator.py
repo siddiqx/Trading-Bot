@@ -382,13 +382,21 @@ class TestShortsGenerator(unittest.TestCase):
         )
         self.assertIn("Step 3/3", mock_edit.call_args[0][2])
 
-        res = build_live_youtube_comments("EURUSD", "15M", "today-ny", variant=0)
+        dates = pd.date_range("2026-01-01", periods=30, freq="15min")
+        df_live = pd.DataFrame({
+            "open": np.linspace(1.0900, 1.0940, 30),
+            "high": np.linspace(1.0905, 1.0945, 30),
+            "low": np.linspace(1.0895, 1.0935, 30),
+            "close": np.linspace(1.0902, 1.0942, 30),
+        }, index=dates)
+        res = build_live_youtube_comments("EURUSD", "15M", "today-ny", candle_df=df_live, variant=0)
         self.assertTrue(res["ok"])
         self.assertEqual(len(res["comments"]), 2)
         self.assertIn("EUR/USD", res["comments"][0])
         self.assertIn("15M", res["comments"][0])
         self.assertIn("NY session", res["comments"][0])
-        res2 = build_live_youtube_comments("EURUSD", "15M", "today-ny", variant=1)
+        self.assertIn("pip range", res["comments"][0])
+        res2 = build_live_youtube_comments("EURUSD", "15M", "today-ny", candle_df=df_live, variant=1)
         self.assertNotEqual(res["comments"][0], res2["comments"][0])
 
 

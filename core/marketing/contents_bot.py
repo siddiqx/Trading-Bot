@@ -554,6 +554,69 @@ def _slice_df_for_session_window(df: pd.DataFrame, timeline: str) -> Tuple[pd.Da
     return df.tail(30).copy(), f"{sess_name} ({date_str})"
 
 
+_COMMENT_CANDLE_CACHE: Dict[str, Tuple[float, pd.DataFrame]] = {}
+
+
+def _get_cached_candles(pair: str, interval: str, range_days: str) -> Optional[pd.DataFrame]:
+    """60s in-memory cache so real market data stays fresh and instant across button taps."""
+    import time
+    key = f"{pair}:{interval}:{range_days}"
+    now_ts = time.time()
+    cached = _COMMENT_CANDLE_CACHE.get(key)
+    if cached and (now_ts - cached[0]) < 60.0:
+        return cached[1]
+    df = fetch_candles_for_pair(pair, interval=interval, range_days=range_days)
+    if df is not None and not df.empty:
+        _COMMENT_CANDLE_CACHE[key] = (now_ts, df)
+    return df
+
+
+def _slice_df_for_session_window(df: pd.DataFrame, timeline: str) -> Tuple[pd.DataFrame, str]:
+    """Slices candle DataFrame to the requested date + session window (UTC)."""
+    from datetime import datetime, timedelta, timezone
+
+    tl = timeline.lower().strip()
+    now_utc = datetime.now(timezone.utc)
+    if "time_dt" in df.columns:
+        ts_col = pd.to_datetime(df["time_dt"], utc=True)
+    elif isinstance(df.index, pd.DatetimeIndex):
+        idx_utc = df.index.tz_localize("UTC") if df.index.tz is None else df.index.tz_convert("UTC")
+        ts_col = pd.Series(idx_utc, index=df.index)
+    else:
+        return df.tail(30).copy(), "recent price action"
+
+    if tl == "week-all":
+        return df.tail(120).copy(), "this week's price action"
+
+    if tl.startswith("yest-"):
+        days_back = 3 if now_utc.weekday() == 0 else (2 if now_utc.weekday() == 6 else 1)
+        target_date = (now_utc - timedelta(days=days_back)).date()
+        day_word = "yesterday's"
+    else:
+        target_date = now_utc.date()
+        day_word = "today's"
+    date_str = target_date.strftime("%b %d")
+
+    if tl.endswith("-london"):
+        sess_name, h_start, h_end = "London session", 7, 13
+    elif tl.endswith("-ny"):
+        sess_name, h_start, h_end = "NY session", 13, 21
+    else:
+        return df.tail(30).copy(), f"today's live session ({date_str})"
+
+    mask = (ts_col.dt.date == target_date) & (ts_col.dt.hour >= h_start) & (ts_col.dt.hour < h_end)
+    sliced = df.loc[mask].copy()
+    if len(sliced) >= 6:
+        return sliced, f"{day_word} {sess_name} ({date_str})"
+
+    day_mask = (ts_col.dt.date == target_date)
+    day_sliced = df.loc[day_mask].copy()
+    if len(day_sliced) >= 6:
+        return day_sliced.tail(30), f"{day_word} {sess_name} ({date_str})"
+
+    return df.tail(30).copy(), f"{day_word} {sess_name} ({date_str})"
+
+
 def build_live_youtube_comments(
     pair: str,
     timeframe: str,
@@ -562,48 +625,78 @@ def build_live_youtube_comments(
     variant: int = 0,
 ) -> Dict[str, Any]:
     """
-    Instantaneously generates natural, human, engagement-focused YouTube comments
-    tailored to (pair, timeframe, date+session) — zero prices, zero signal spam, zero HTTP lag.
+    Generates natural, engagement-first YouTube comments grounded in real market
+    session behavior (trend, range expansion/chop, wick sweeps) — zero signal prices.
     """
-    from datetime import datetime, timedelta, timezone
-
     norm_pair = normalize_asset_symbol(pair)
     display_pair = "Gold" if norm_pair == "XAUUSD" else (
         f"{norm_pair[:3]}/{norm_pair[3:]}" if len(norm_pair) == 6 else norm_pair
     )
     tf = timeframe.upper()
-    tl = timeline.lower().strip()
-    now_utc = datetime.now(timezone.utc)
+    tf_map = {
+        "5M": ("5m", "3d"),
+        "15M": ("15m", "5d"),
+        "1H": ("1h", "10d"),
+        "4H": ("1h", "20d"),
+    }
+    interval, rng = tf_map.get(tf, ("15m", "5d"))
 
-    if tl == "week-all":
-        tl_phrase = "this week's price action"
+    df = candle_df if (candle_df is not None and not candle_df.empty) else _get_cached_candles(
+        norm_pair, interval, rng
+    )
+    if df is None or len(df) < 8:
+        return {
+            "ok": False,
+            "pair": display_pair,
+            "tf": tf,
+            "timeline": timeline.replace("-", " "),
+            "comments": [
+                f"Clean {tf} breakdown on {display_pair}. Waiting out the early chop before trusting a directional move makes all the difference.",
+                f"Solid {tf} read on {display_pair} — do you usually wait for a full {tf} close for confirmation or scale in on the retest?",
+            ],
+        }
+
+    recent, tl_phrase = _slice_df_for_session_window(df, timeline)
+    recent = recent.tail(30).copy()
+    opens = recent["open"].astype(float)
+    closes = recent["close"].astype(float)
+    highs = recent["high"].astype(float)
+    lows = recent["low"].astype(float)
+
+    pip_unit = 0.10 if norm_pair == "XAUUSD" else (0.01 if "JPY" in norm_pair else 0.0001)
+    sess_open = float(opens.iloc[0])
+    sess_close = float(closes.iloc[-1])
+    sess_high = float(highs.max())
+    sess_low = float(lows.min())
+    range_pips = round((sess_high - sess_low) / pip_unit, 1)
+    net_pips = (sess_close - sess_open) / pip_unit
+    ema20 = float(closes.ewm(span=min(20, len(closes)), adjust=False).mean().iloc[-1])
+
+    # Classify real observed market behavior without exposing signal coordinates
+    if abs(net_pips) <= max(6.0, range_pips * 0.18):
+        behavior = f"chopped inside a {range_pips:.0f}-pip range"
+        trap_note = "forcing entries mid-range before a real liquidity sweep"
+    elif net_pips > 0 and sess_close >= ema20:
+        behavior = f"pushed higher across a {range_pips:.0f}-pip range"
+        trap_note = "chasing extended green candles without waiting for a pullback"
+    elif net_pips < 0 and sess_close <= ema20:
+        behavior = f"sold off cleanly across a {range_pips:.0f}-pip range"
+        trap_note = "trying to catch the falling knife before structure actually shifts"
     else:
-        if tl.startswith("yest-"):
-            days_back = 3 if now_utc.weekday() == 0 else (2 if now_utc.weekday() == 6 else 1)
-            target_date = (now_utc - timedelta(days=days_back)).date()
-            day_word = "yesterday's"
-        else:
-            target_date = now_utc.date()
-            day_word = "today's"
-        date_str = target_date.strftime("%b %d")
-        if tl.endswith("-london"):
-            tl_phrase = f"{day_word} London session ({date_str})"
-        elif tl.endswith("-ny"):
-            tl_phrase = f"{day_word} NY session ({date_str})"
-        else:
-            tl_phrase = f"today's live session ({date_str})"
+        behavior = f"swept liquidity across a {range_pips:.0f}-pip swing"
+        trap_note = "getting shaken out on the initial fake-out wick"
 
     insight_pool = [
-        f"Great {tf} breakdown on {display_pair}. Waiting out the early chop during {tl_phrase} instead of forcing the first move is what separates consistent traders from over-traders.",
-        f"Really clean read on {display_pair} ({tf}). Most people get caught chasing mid-range candles in {tl_phrase} — letting structure confirm first saves so much drawdown.",
-        f"Appreciate how clear you kept this {display_pair} {tf} review. Staying disciplined through {tl_phrase} when volatility spikes is underrated.",
-        f"Solid perspective on {display_pair} for {tl_phrase}. On the {tf}, patience for clean confirmation beats trying to catch the exact tick every time.",
+        f"Spot-on {tf} read on {display_pair} — it really {behavior} during {tl_phrase}, and {trap_note} is what catches most traders offside.",
+        f"Clean breakdown on {display_pair}. Seeing how it {behavior} in {tl_phrase} shows why waiting for clean {tf} confirmation pays off.",
+        f"Appreciate this {display_pair} {tf} review for {tl_phrase}. After a session that {behavior}, staying patient instead of {trap_note} is huge.",
+        f"Great perspective on {display_pair} ({tf}). {tl_phrase.capitalize()} {behavior}, so discipline around execution timing really stood out here.",
     ]
     question_pool = [
-        f"When {display_pair} moves like this on the {tf} during {tl_phrase}, do you prefer scaling risk down slightly or sticking to your normal lot size?",
-        f"Clean {tf} walkthrough on {display_pair} — on days like {tl_phrase}, do you wait for a full {tf} candle close before entering or use limit orders?",
-        f"On {display_pair} {tf} setups around {tl_phrase}, what usually invalidates your bias faster — a sudden news spike or a slow range?",
-        f"Nice breakdown for {tl_phrase}. Do you stay strictly on the {tf} for execution on {display_pair}, or drop down to a lower timeframe for confirmation?",
+        f"With {display_pair} moving across a {range_pips:.0f}-pip range in {tl_phrase}, do you adjust your stop buffer or keep fixed risk?",
+        f"On {tf} sessions like {tl_phrase} where {display_pair} {behavior}, do you wait for a full candle close before entering?",
+        f"Solid {tf} walkthrough — when {display_pair} behaves like it did in {tl_phrase}, what's your main cue to sit on hands?",
+        f"Nice {display_pair} breakdown for {tl_phrase}. Do you execute directly off the {tf} structure or drop to a lower timeframe for timing?",
     ]
 
     idx = int(variant) % len(insight_pool)
@@ -612,6 +705,7 @@ def build_live_youtube_comments(
         "pair": display_pair,
         "tf": tf,
         "timeline": tl_phrase,
+        "behavior": behavior,
         "comments": [insight_pool[idx], question_pool[idx]],
     }
 
