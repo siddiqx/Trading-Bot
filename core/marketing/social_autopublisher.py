@@ -296,5 +296,27 @@ def publish_reel_to_instagram_bytes(
             "skipped": True,
             "reason": "Missing SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY or public upload failed",
         }
+
+    webhook_url = (os.environ.get("INSTAGRAM_WEBHOOK_URL") or "").strip()
+    if webhook_url:
+        try:
+            payload = json.dumps({"video_url": public_url, "caption": caption[:2100]}).encode("utf-8")
+            req = urllib.request.Request(
+                webhook_url,
+                data=payload,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                return {
+                    "ok": 200 <= getattr(resp, "status", 200) < 300,
+                    "via": "webhook",
+                    "video_url": public_url,
+                    "media_id": f"webhook_{filename_hint}",
+                }
+        except Exception as e:
+            logger.error(f"Instagram webhook dispatch failed: {e}")
+            return {"ok": False, "error": str(e)}
+
     return publish_to_instagram_reels(public_url, caption)
 

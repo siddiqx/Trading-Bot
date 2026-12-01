@@ -188,3 +188,35 @@ def test_instagram_bytes_publisher_and_storage_upload(monkeypatch):
     assert res_ok["ok"] is True
     assert res_ok["media_id"] == "ig_999"
     assert res_ok["url"] == "https://cdn.example.com/reels/test_reel.mp4"
+
+
+def test_instagram_webhook_bridge(monkeypatch):
+    from core.marketing.social_autopublisher import publish_reel_to_instagram_bytes
+
+    monkeypatch.setenv("ENABLE_INSTAGRAM_AUTOPOST", "true")
+    monkeypatch.setenv("ALLOW_TEST_AUTOPOST_MOCK", "1")
+    monkeypatch.setenv("INSTAGRAM_WEBHOOK_URL", "https://hook.eu2.make.com/test123")
+    monkeypatch.setattr(
+        "core.marketing.social_autopublisher.upload_public_reel_video",
+        lambda vb, name: "https://cdn.example.com/reels/wb_reel.mp4",
+    )
+
+    class _FakeResp:
+        status = 200
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+
+    captured = {}
+    def _fake_urlopen(req, timeout=20):
+        captured["url"] = req.full_url
+        captured["body"] = req.data.decode("utf-8")
+        return _FakeResp()
+
+    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen)
+    res = publish_reel_to_instagram_bytes(b"mp4", "Clean IG Caption", "wb_reel")
+    assert res["ok"] is True
+    assert res["via"] == "webhook"
+    assert captured["url"] == "https://hook.eu2.make.com/test123"
+    assert "wb_reel.mp4" in captured["body"]
