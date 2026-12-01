@@ -157,7 +157,38 @@ def test_youtube_oauth_auth_url_builder():
     assert "access_type=offline" in url
     assert "prompt=consent" in url
     assert "youtube.upload" in url
-    assert YOUTUBE_UPLOAD_SCOPE == "https://www.googleapis.com/auth/youtube.upload"
+    assert "auth%2Fyoutube" in url
+    assert "https://www.googleapis.com/auth/youtube.upload" in YOUTUBE_UPLOAD_SCOPE
+
+
+def test_youtube_playlist_sorting_helpers(monkeypatch):
+    from core.marketing.social_autopublisher import (
+        add_video_to_youtube_playlist,
+        ensure_youtube_playlist,
+    )
+
+    class _FakeResp:
+        status = 200
+        def __init__(self, data):
+            self._data = data
+        def read(self):
+            return self._data
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+
+    def _fake_urlopen(req, timeout=15):
+        if "playlists?part=snippet&mine=true" in req.full_url:
+            return _FakeResp(b'{"items": [{"id": "PL_ICT_1", "snippet": {"title": "ICT Liquidity Sweeps & FVG"}}]}')
+        if "playlistItems" in req.full_url:
+            return _FakeResp(b'{"id": "PLI_1"}')
+        return _FakeResp(b'{}')
+
+    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen)
+    pl_id = ensure_youtube_playlist("tok", "ICT Liquidity Sweeps & FVG")
+    assert pl_id == "PL_ICT_1"
+    assert add_video_to_youtube_playlist("tok", pl_id, "VID_123") is True
 
 
 def test_instagram_bytes_publisher_and_storage_upload(monkeypatch):

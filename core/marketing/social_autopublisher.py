@@ -87,12 +87,84 @@ def _refresh_youtube_access_token(
         return data.get("access_token")
 
 
+def ensure_youtube_playlist(
+    access_token: str,
+    playlist_title: str,
+    description: str = "QuantFlow FX — Institutional Live Market Analysis & Setups",
+) -> Optional[str]:
+    """Finds an existing YouTube playlist by title or creates a public one."""
+    if not (access_token and playlist_title):
+        return None
+    try:
+        list_url = "https://www.googleapis.com/youtube/v3/playlists?part=snippet&mine=true&maxResults=50"
+        req = urllib.request.Request(
+            list_url,
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            items = json.loads(resp.read().decode("utf-8")).get("items", [])
+        for item in items:
+            if (item.get("snippet") or {}).get("title", "").strip().lower() == playlist_title.strip().lower():
+                return item.get("id")
+
+        create_body = json.dumps({
+            "snippet": {"title": playlist_title.strip(), "description": description},
+            "status": {"privacyStatus": "public"},
+        }).encode("utf-8")
+        c_req = urllib.request.Request(
+            "https://www.googleapis.com/youtube/v3/playlists?part=snippet,status",
+            data=create_body,
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(c_req, timeout=15) as c_resp:
+            return json.loads(c_resp.read().decode("utf-8")).get("id")
+    except Exception as e:
+        logger.warning(f"YouTube playlist lookup/create skipped: {e}")
+        return None
+
+
+def add_video_to_youtube_playlist(
+    access_token: str,
+    playlist_id: str,
+    video_id: str,
+) -> bool:
+    """Adds an uploaded YouTube Short to a target playlist."""
+    if not (access_token and playlist_id and video_id):
+        return False
+    try:
+        body = json.dumps({
+            "snippet": {
+                "playlistId": playlist_id,
+                "resourceId": {"kind": "youtube#video", "videoId": video_id},
+            }
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            "https://www.googleapis.com/youtube/v3/playlistItems?part=snippet",
+            data=body,
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return 200 <= getattr(resp, "status", 200) < 300
+    except Exception as e:
+        logger.warning(f"YouTube playlist item insert skipped: {e}")
+        return False
+
+
 def publish_to_youtube_shorts(
     video_bytes: bytes,
     title: str,
     description: str,
     tags: Optional[List[str]] = None,
     privacy_status: str = "public",
+    playlist_title: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Uploads a vertical MP4 (<= 60s) to YouTube Shorts via YouTube Data API v3.
@@ -154,7 +226,13 @@ def publish_to_youtube_shorts(
         )
         with urllib.request.urlopen(up_req, timeout=120) as up_resp:
             res = json.loads(up_resp.read().decode("utf-8"))
-            return {"ok": True, "video_id": res.get("id")}
+            vid = res.get("id")
+            out: Dict[str, Any] = {"ok": True, "video_id": vid}
+            if vid and playlist_title:
+                pl_id = ensure_youtube_playlist(access_token, playlist_title)
+                if pl_id and add_video_to_youtube_playlist(access_token, pl_id, vid):
+                    out["playlist_id"] = pl_id
+            return out
     except Exception as e:
         logger.error(f"YouTube Shorts upload failed: {e}")
         return {"ok": False, "error": str(e)}

@@ -197,18 +197,11 @@ def get_persistent_menu_keyboard() -> dict:
 
 def get_inline_action_keyboard(pair: str = "EURUSD") -> dict:
     """
-    Returns inline buttons for instant 1-tap switching between formats.
+    Returns minimal inline buttons for refreshing the live chart or 4H macro outlook.
     """
     p = pair.upper()
     return {
         "inline_keyboard": [
-            [
-                {"text": "🎬 Generate Short Video", "callback_data": f"btn_sh_{p}"}
-            ],
-            [
-                {"text": "🐦 Twitter Thread", "callback_data": f"btn_tw_{p}"},
-                {"text": "📝 Reddit Post", "callback_data": f"btn_rd_{p}"}
-            ],
             [
                 {"text": "📊 Refresh Chart", "callback_data": f"btn_ch_{p}"},
                 {"text": "🌐 4H Outlook", "callback_data": f"btn_ot_{p}"}
@@ -399,20 +392,12 @@ def setup_contents_bot_commands(bot_token: Optional[str] = None) -> bool:
 
     url = f"https://api.telegram.org/bot{token}/setMyCommands"
     commands = [
-        {"command": "pa", "description": "📈 Pure Price Action (Key Horizontal S/R & Retests)"},
-        {"command": "smc", "description": "🏦 Smart Money Concepts (Liquidity Pools & Order Blocks)"},
-        {"command": "ict", "description": "🎯 Inner Circle Trader (Draw on Liquidity, MSS & FVG)"},
-        {"command": "short", "description": "🎬 YouTube Shorts & IG Reels Video (1080x1920)"},
-        {"command": "pa_video", "description": "🎬 Price Action Vertical Video Short"},
-        {"command": "smc_video", "description": "🎬 Smart Money Vertical Video Short"},
-        {"command": "ict_video", "description": "🎬 ICT Model Vertical Video Short"},
-        {"command": "signal", "description": "⚡ Latest Active Trade Signal"},
+        {"command": "pa", "description": "📈 Pure Price Action Analysis + Chart"},
+        {"command": "smc", "description": "🏦 Smart Money Concepts Analysis + Chart"},
+        {"command": "ict", "description": "🎯 Inner Circle Trader Analysis + Chart"},
         {"command": "chart", "description": "📊 Live High-Res Candlestick Chart"},
-        {"command": "twitter", "description": "🐦 Twitter / X Thread (1-Tap Copy)"},
-        {"command": "reddit", "description": "📝 Reddit Educational Post + Chart"},
-        {"command": "outlook", "description": "🌐 4H Trend Outlook & Liquidity Map"},
-        {"command": "tradingview", "description": "📈 TradingView Publication Pack"},
-        {"command": "help", "description": "ℹ️ Command Cockpit & Guide"}
+        {"command": "outlook", "description": "🌐 4H Macro Trend & Liquidity Map"},
+        {"command": "help", "description": "ℹ️ Command Cockpit & Status"}
     ]
     try:
         req = urllib.request.Request(
@@ -1104,6 +1089,7 @@ def dispatch_automated_market_content(
                     v_bytes,
                     title=f"{display_pair} {direction} {v_title} | QuantFlow FX",
                     description=yt_caption,
+                    playlist_title="SMC Order Block Setups",
                 )
                 publish_reel_to_instagram_bytes(
                     v_bytes,
@@ -1321,24 +1307,15 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
         status_text = f"🟢 1 Active Trade Live ({active_trade.get('pair')})" if active_trade else "📡 Scanner Monitoring (No Active Setups)"
         welcome_text = (
             f"🚀 <b>QUANTFLOW CONTENTS COCKPIT (@contents7_bot)</b>\n"
-            f"Engine Status: <b>{status_text}</b>\n\n"
-            f"<b>Dedicated Methodology Commands:</b>\n"
-            f"• <code>/pa [PAIR]</code> — 📈 Pure Price Action (Key Horizontal S/R & Retests)\n"
-            f"• <code>/smc [PAIR]</code> — 🏦 Smart Money Concepts (Liquidity Pools, Stop Hunts & OB)\n"
-            f"• <code>/ict [PAIR]</code> — 🎯 Inner Circle Trader (Draw on Liquidity, MSS & FVG)\n\n"
-            f"<b>Video Shorts Generators (1080x1920):</b>\n"
-            f"• <code>/short [pa|smc|ict] [PAIR]</code> — 🎬 Vertical Short Video for Shorts & Reels\n"
-            f"• <code>/pa_video [PAIR]</code> — 🎬 Dedicated Price Action Video Short\n"
-            f"• <code>/smc_video [PAIR]</code> — 🎬 Dedicated Smart Money Video Short\n"
-            f"• <code>/ict_video [PAIR]</code> — 🎬 Dedicated ICT Model Video Short\n\n"
-            f"<b>Multi-Platform Publishing:</b>\n"
-            f"• <code>/signal</code> — Active verified trade signal (or standby status)\n"
-            f"• <code>/twitter [PAIR]</code> — Viral FinTwit thread + real chart\n"
-            f"• <code>/reddit [PAIR]</code> — Deep educational post for r/Forex + chart\n"
-            f"• <code>/chart [PAIR]</code> — Real candlestick chart (e.g. /chart XAUUSD)\n"
-            f"• <code>/outlook [PAIR]</code> — 4H macro trend & liquidity structure\n"
-            f"• <code>/tradingview [PAIR]</code> — Clean TradingView idea publication pack\n\n"
-            f"💡 <i>Tip: Tap the Menu (/) button next to the typing bar to select commands!</i>"
+            f"Engine Status: <b>{status_text}</b>\n"
+            f"<i>YouTube Shorts & Instagram Reels auto-posting is active in the cloud.</i>\n\n"
+            f"<b>On-Demand Analysis & Charts:</b>\n"
+            f"• <code>/pa [PAIR]</code> — 📈 Pure Price Action + Chart\n"
+            f"• <code>/smc [PAIR]</code> — 🏦 Smart Money Concepts + Chart\n"
+            f"• <code>/ict [PAIR]</code> — 🎯 Inner Circle Trader + Chart\n"
+            f"• <code>/chart [PAIR]</code> — 📊 Live Candlestick Chart\n"
+            f"• <code>/outlook [PAIR]</code> — 🌐 4H Macro Liquidity Outlook\n\n"
+            f"💡 <i>Tap the Menu (/) button next to the typing bar to select commands!</i>"
         )
         return send_contents_message(chat_id, welcome_text, reply_markup=get_persistent_menu_keyboard(), bot_token=token)
 

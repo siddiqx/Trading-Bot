@@ -257,6 +257,11 @@ def run_automated_content_schedule(
     }
 
     meth_a, meth_b = get_daily_methodology_pair(ref)
+    playlist_map = {
+        "ict": "ICT Liquidity Sweeps & FVG",
+        "smc": "SMC Order Block Setups",
+        "pa": "Price Action Live Structure",
+    }
     day_offset = ref.timetuple().tm_yday % len(pool)
     rotated_pool = pool[day_offset:] + pool[:day_offset]
     pair_a, pair_b = rotated_pool[0], rotated_pool[1] if len(rotated_pool) > 1 else rotated_pool[0]
@@ -292,6 +297,7 @@ def run_automated_content_schedule(
                 v_bytes,
                 title=f"{pair} {methodology.upper()} Live Analysis | QuantFlow FX",
                 description=caption,
+                playlist_title=playlist_map.get(methodology.lower(), "QuantFlow FX Live Breakdowns"),
             )
         )
         ig_res = (
@@ -358,6 +364,7 @@ def run_automated_content_schedule(
                         v_bytes,
                         title=f"{topic['headline']} ({methodology.upper()})",
                         description=caption,
+                        playlist_title=playlist_map.get(methodology.lower(), "QuantFlow FX Trading Education"),
                     )
                 )
                 ig_res = (
