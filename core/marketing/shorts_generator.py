@@ -512,8 +512,16 @@ ICT_SCRIPTS: Dict[str, Dict[str, Any]] = {
 }
 
 
-def get_script_for_pair_and_style(pair: str, style: str = "smc") -> Dict[str, Any]:
-    """Retrieves the exact methodology script configuration for a given asset."""
+def get_script_for_pair_and_style(
+    pair: str,
+    style: str = "smc",
+    direction: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Retrieves the exact methodology script configuration for a given asset
+    and dynamically aligns title, points, voiceover, and caption with `direction`
+    (`LONG` or `SHORT`) so spoken/written analysis never contradicts the chart.
+    """
     norm_pair = pair.upper().replace("/", "").replace("=", "").strip()
     st = style.lower().strip()
     if st in ("pa", "priceaction", "price_action"):
@@ -522,7 +530,163 @@ def get_script_for_pair_and_style(pair: str, style: str = "smc") -> Dict[str, An
         library = ICT_SCRIPTS
     else:
         library = SMC_SCRIPTS
-    return library.get(norm_pair, library.get("XAUUSD", SMC_SCRIPTS["XAUUSD"]))
+    base = dict(library.get(norm_pair, library.get("XAUUSD", SMC_SCRIPTS["XAUUSD"])))
+
+    target_dir = direction.upper() if direction and direction.upper() in ("LONG", "SHORT") else base["direction"]
+    if target_dir == base["direction"]:
+        return base
+
+    display_pair = "Gold" if ("XAU" in norm_pair or "GOLD" in norm_pair) else (
+        f"{norm_pair[:3]}/{norm_pair[3:]}" if len(norm_pair) == 6 else norm_pair
+    )
+    spoken_pair = "Gold" if display_pair == "Gold" else display_pair.replace("/", " ")
+    is_long = (target_dir == "LONG")
+
+    if st in ("pa", "priceaction", "price_action"):
+        title = (
+            f"{display_pair.upper()} HORIZONTAL SUPPORT RECLAIM"
+            if is_long
+            else f"{display_pair.upper()} RESISTANCE CEILING REJECTION"
+        )
+        points = [
+            (
+                "📊 1. KEY SUPPORT LEVEL" if is_long else "📊 1. KEY RESISTANCE LEVEL",
+                "Major Institutional Floor Tested" if is_long else "Major Institutional Ceiling Tested",
+                "Clean horizontal level respected across multiple touches.",
+                (178, 181, 190),
+            ),
+            (
+                "⚡ 2. MOMENTUM EXPANSION BREAK",
+                "Decisive Breakout Past Key Level" if is_long else "Decisive Breakdown Past Key Level",
+                "Expansion candle breaks structure with strong momentum.",
+                (255, 82, 82),
+            ),
+            (
+                "🎯 3. RETEST ENTRY CONFIRMED",
+                "Clean Support Retest & Rejection" if is_long else "Clean Resistance Retest & Rejection",
+                "Protected Stop Loss placed safely beyond the swing.",
+                (41, 98, 255),
+            ),
+            (
+                "📐 4. 1:1.50R PROJECTION",
+                "Targeting Next Clean Structural Level",
+                "1:1.50R reward-to-risk with zero indicator clutter.",
+                (0, 230, 118),
+            ),
+            (
+                "💎 5. TARGET HIT: +1.50R BANKED",
+                "Subscribe & Join Telegram: @ccrs_forex_signals",
+                "Pure Classical Price Action · Clean Execution",
+                (255, 215, 0),
+            ),
+        ]
+        voiceover = (
+            f"Look at this pure price action setup on {spoken_pair}. "
+            f"Price tests a major horizontal {'support floor' if is_long else 'resistance ceiling'} before printing a decisive momentum {'breakout' if is_long else 'breakdown'}. "
+            f"We wait patiently for the retest of that broken level as new {'support' if is_long else 'resistance'}, entering with a protected stop beyond the swing. "
+            f"Targeting a clean one to one point five risk-to-reward ratio, price expands cleanly into take profit. "
+            f"Subscribe for daily clean analysis, and join our free Telegram for live setups."
+        )
+    elif st in ("ict", "innercircle", "inner_circle"):
+        title = (
+            f"{display_pair.upper()} ICT SSL PURGE & BULLISH FVG"
+            if is_long
+            else f"{display_pair.upper()} ICT BSL PURGE & BEARISH FVG"
+        )
+        points = [
+            (
+                "🧲 1. DRAW ON LIQUIDITY",
+                "Internal SSL Liquidity Pool Targeted" if is_long else "Internal BSL Liquidity Pool Targeted",
+                "Algorithm seeks resting stops before displacement.",
+                (255, 179, 0),
+            ),
+            (
+                "⚡ 2. DISPLACEMENT & MSS",
+                "Bullish Market Structure Shift & FVG" if is_long else "Bearish Market Structure Shift & FVG",
+                "Violent delivery shifts structure and leaves a Fair Value Gap.",
+                (0, 229, 255),
+            ),
+            (
+                "🎯 3. OTE / FVG ENTRY",
+                "Rebalance Into Fair Value Gap (FVG)",
+                "Protected Stop Loss anchored behind displacement origin.",
+                (41, 98, 255),
+            ),
+            (
+                "📐 4. EXTERNAL LIQUIDITY TARGET",
+                "Targeting Opposing Buy-Side Liquidity (BSL)" if is_long else "Targeting Opposing Sell-Side Liquidity (SSL)",
+                "1:1.50R risk-to-reward targeting external liquidity.",
+                (0, 230, 118),
+            ),
+            (
+                "💎 5. ICT RESULT: +1.50R EXPANSION",
+                "Subscribe & Join Telegram: @ccrs_forex_signals",
+                "Algorithmic Time & Price Delivery · Clean Execution",
+                (255, 215, 0),
+            ),
+        ]
+        voiceover = (
+            f"Notice the algorithmic delivery on {spoken_pair}. "
+            f"Price purges {'sell-side' if is_long else 'buy-side'} liquidity first, then immediately delivers a {'bullish' if is_long else 'bearish'} Market Structure Shift leaving a clean Fair Value Gap. "
+            f"We enter on the rebalance into that Fair Value Gap with a protected stop behind the displacement origin, targeting opposing {'buy-side' if is_long else 'sell-side'} liquidity for a one to one point five risk-to-reward ratio. "
+            f"Price delivers cleanly into our target. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+        )
+    else:  # smc
+        title = (
+            f"{display_pair.upper()} ORDER BLOCK LIQUIDITY RECLAIM"
+            if is_long
+            else f"{display_pair.upper()} SUPPLY ORDER BLOCK DISTRIBUTION"
+        )
+        points = [
+            (
+                "🏦 1. LIQUIDITY ENGINEERING",
+                "Equal Lows (SSL) Attract Retail Stops" if is_long else "Equal Highs (BSL) Attract Retail Stops",
+                "Resting liquidity builds beneath structure." if is_long else "Resting liquidity builds above structure.",
+                (255, 179, 0),
+            ),
+            (
+                "⚡ 2. STOP HUNT & BOS",
+                "Sweep of SSL & Bullish BOS" if is_long else "Sweep of BSL & Bearish CHoCH",
+                "Institutional order flow confirms structural shift.",
+                (255, 82, 82),
+            ),
+            (
+                "🎯 3. ORDER BLOCK MITIGATION",
+                "Precision Entry at +Order Block" if is_long else "Precision Entry at -Order Block",
+                "Protected Stop Loss anchored beyond the sweep wick.",
+                (41, 98, 255),
+            ),
+            (
+                "📐 4. LIQUIDITY TARGET",
+                "1:1.50R Target at Opposing BSL" if is_long else "1:1.50R Target at Opposing SSL",
+                "Mathematical 1:1.50R target with zero guesswork.",
+                (0, 230, 118),
+            ),
+            (
+                "💎 5. SMC RESULT: +1.50R TARGET HIT",
+                "Subscribe & Join Telegram: @ccrs_forex_signals",
+                "Institutional Smart Money Concepts · Clean Execution",
+                (255, 215, 0),
+            ),
+        ]
+        voiceover = (
+            f"Look at this Smart Money setup on {spoken_pair}. "
+            f"Institutions sweep resting {'sell-side' if is_long else 'buy-side'} liquidity before triggering a clean {'bullish Break of Structure' if is_long else 'bearish Change of Character'}. "
+            f"We enter on the mitigation of the institutional {'demand' if is_long else 'supply'} Order Block with our stop protected beyond the sweep wick, targeting opposing {'buy-side' if is_long else 'sell-side'} liquidity at one to one point five R. "
+            f"Price expands cleanly into our take profit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+        )
+
+    base["direction"] = target_dir
+    base["title"] = title
+    base["points"] = points
+    base["voiceover"] = voiceover
+    base["ig_caption"] = (
+        f"📊 {display_pair} {target_dir} · {st.upper()} Breakdown\n\n"
+        f"{points[0][1]}\n{points[1][1]}\n{points[2][1]}\n\n"
+        f"Free live setups → https://t.me/ccrs_forex_signals\n\n"
+        f"#{norm_pair} #{st.upper()} #Forex #QuantFlowFX"
+    )
+    return base
 
 
 def _get_system_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
@@ -779,16 +943,21 @@ def render_inchart_replay_charts(
             ax.axhline(tp_price, color="#00e676", linestyle="--", linewidth=2.0, alpha=0.9)
 
             if st == "pa":
-                target_txt = f"  TARGET (KEY LEVEL): {tp_price:.{digits}f}"
+                target_txt = f"TP (KEY LEVEL): {tp_price:.{digits}f}"
                 badge_txt = "1:1.50R Target"
             elif st == "ict":
-                target_txt = f"  TARGET (BSL POOL): {tp_price:.{digits}f}" if is_long else f"  TARGET (SSL POOL): {tp_price:.{digits}f}"
+                target_txt = f"TP (BSL): {tp_price:.{digits}f}" if is_long else f"TP (SSL): {tp_price:.{digits}f}"
                 badge_txt = "1:1.50R OTE Target"
             else:  # smc
-                target_txt = f"  TARGET (BSL): {tp_price:.{digits}f}" if is_long else f"  TARGET (SSL): {tp_price:.{digits}f}"
+                target_txt = f"TP (BSL): {tp_price:.{digits}f}" if is_long else f"TP (SSL): {tp_price:.{digits}f}"
                 badge_txt = "1:1.50R SMC Target"
 
-            ax.text(len(bars)-1, tp_price, target_txt, color="#00e676", fontsize=13, fontweight="bold", va="center")
+            ax.text(
+                len(bars) - 1.5, tp_price, target_txt,
+                color="#00e676", fontsize=12, fontweight="bold", va="center", ha="right",
+                bbox=dict(boxstyle="round,pad=0.22", facecolor="#0d1117", edgecolor="#00e676", alpha=0.9, linewidth=1.0),
+                zorder=7,
+            )
             ax.text(entry_idx + 2, (entry_price + tp_price) / 2, badge_txt, color="#2962ff", fontsize=13, fontweight="bold",
                     bbox=dict(boxstyle="round,pad=0.3", facecolor="#0d1117", edgecolor="#2962ff", linewidth=1.2))
 
@@ -810,7 +979,9 @@ def render_inchart_replay_charts(
             )
 
         ax.set_xlim(-1, len(bars) + 5)
-        ax.set_ylim(min(lows) - risk_dist * 0.8, max(highs) + risk_dist * 0.8)
+        y_low = min(float(np.min(lows)), sl_price, tp_price) - risk_dist * 0.60
+        y_high = max(float(np.max(highs)), sl_price, tp_price) + risk_dist * 0.65
+        ax.set_ylim(y_low, y_high)
         ax.grid(True, color="#1e222d", linestyle="-", linewidth=0.8, alpha=0.5)
         for spine in ax.spines.values():
             spine.set_color("#1e222d")
@@ -1179,9 +1350,19 @@ def render_progressive_candle_charts(
         # Phase 2: Confirmed Entry & Stop Loss
         if k > entry_idx:
             ax.axhline(entry_price, color="#2962ff", linestyle="-", linewidth=2.0, alpha=0.9)
-            ax.text(len(bars)-1, entry_price, f"  ENTRY: {entry_price:.{digits}f}", color="#2962ff", fontsize=13, fontweight="bold", va="center")
+            ax.text(
+                len(bars) - 1.5, entry_price, f"ENTRY: {entry_price:.{digits}f}",
+                color="#2962ff", fontsize=12, fontweight="bold", va="center", ha="right",
+                bbox=dict(boxstyle="round,pad=0.22", facecolor="#0d1117", edgecolor="#2962ff", alpha=0.9, linewidth=1.0),
+                zorder=7,
+            )
             ax.axhline(sl_price, color="#ff5252", linestyle="-", linewidth=2.0, alpha=0.9)
-            ax.text(len(bars)-1, sl_price, f"  STOP LOSS: {sl_price:.{digits}f}", color="#ff5252", fontsize=13, fontweight="bold", va="center")
+            ax.text(
+                len(bars) - 1.5, sl_price, f"SL: {sl_price:.{digits}f}",
+                color="#ff5252", fontsize=12, fontweight="bold", va="center", ha="right",
+                bbox=dict(boxstyle="round,pad=0.22", facecolor="#0d1117", edgecolor="#ff5252", alpha=0.9, linewidth=1.0),
+                zorder=7,
+            )
 
             retest_rad = 0.2 if is_long else -0.2
             retest_ytext = entry_price - risk_dist * 0.45 if is_long else entry_price + risk_dist * 0.45
@@ -1212,16 +1393,21 @@ def render_progressive_candle_charts(
             ax.axhline(tp_price, color="#00e676", linestyle="--", linewidth=2.0, alpha=0.9)
 
             if st == "pa":
-                target_txt = f"  TARGET (KEY LEVEL): {tp_price:.{digits}f}"
+                target_txt = f"TP (KEY LEVEL): {tp_price:.{digits}f}"
                 badge_txt = "1:1.50R Target"
             elif st == "ict":
-                target_txt = f"  TARGET (BSL POOL): {tp_price:.{digits}f}" if is_long else f"  TARGET (SSL POOL): {tp_price:.{digits}f}"
+                target_txt = f"TP (BSL): {tp_price:.{digits}f}" if is_long else f"TP (SSL): {tp_price:.{digits}f}"
                 badge_txt = "1:1.50R OTE Target"
             else:  # smc
-                target_txt = f"  TARGET (BSL): {tp_price:.{digits}f}" if is_long else f"  TARGET (SSL): {tp_price:.{digits}f}"
+                target_txt = f"TP (BSL): {tp_price:.{digits}f}" if is_long else f"TP (SSL): {tp_price:.{digits}f}"
                 badge_txt = "1:1.50R SMC Target"
 
-            ax.text(len(bars)-1, tp_price, target_txt, color="#00e676", fontsize=13, fontweight="bold", va="center")
+            ax.text(
+                len(bars) - 1.5, tp_price, target_txt,
+                color="#00e676", fontsize=12, fontweight="bold", va="center", ha="right",
+                bbox=dict(boxstyle="round,pad=0.22", facecolor="#0d1117", edgecolor="#00e676", alpha=0.9, linewidth=1.0),
+                zorder=7,
+            )
             ax.text(entry_idx + 2, (entry_price + tp_price) / 2, badge_txt, color="#2962ff", fontsize=13, fontweight="bold",
                     bbox=dict(boxstyle="round,pad=0.3", facecolor="#0d1117", edgecolor="#2962ff", linewidth=1.2))
 
@@ -1234,12 +1420,13 @@ def render_progressive_candle_charts(
 
         # Phase 4: Trade Result (TP Hit Badge or Live Setup Badge)
         if k == end_bar:
-            badge_y = tp_price + (risk_dist * 0.25 if is_long else -risk_dist * 0.25)
+            badge_y = tp_price + (risk_dist * 0.30 if is_long else -risk_dist * 0.30)
             result_badge = "★ 1:1.50R TAKE PROFIT HIT" if tp_reached else "⚡ LIVE 1:1.50R SETUP"
             ax.text(
-                len(bars)-6, badge_y, result_badge,
-                color="#00e676", fontsize=15, fontweight="bold",
-                bbox=dict(boxstyle="round,pad=0.4", facecolor="#0d1117", edgecolor="#00e676", linewidth=1.5)
+                len(bars) - 1.5, badge_y, result_badge,
+                color="#00e676", fontsize=14, fontweight="bold", ha="right", va="center",
+                bbox=dict(boxstyle="round,pad=0.35", facecolor="#0d1117", edgecolor="#00e676", linewidth=1.5),
+                zorder=8,
             )
 
         # Draw Candlesticks up to k
@@ -1267,7 +1454,9 @@ def render_progressive_candle_charts(
         )
 
         ax.set_xlim(-1, len(bars) + 5)
-        ax.set_ylim(min(lows) - risk_dist * 0.8, max(highs) + risk_dist * 0.8)
+        y_low = min(float(np.min(lows)), sl_price, tp_price) - risk_dist * 0.60
+        y_high = max(float(np.max(highs)), sl_price, tp_price) + risk_dist * 0.65
+        ax.set_ylim(y_low, y_high)
         ax.grid(True, color="#1e222d", linestyle="-", linewidth=0.8, alpha=0.5)
         for spine in ax.spines.values():
             spine.set_color("#1e222d")
@@ -1372,6 +1561,7 @@ def generate_trading_short_video(
             logger.info(f"No clean 1:1.50R winning setup found in recent live candles for {norm_pair}; skipping video render.")
             return None, {}
         dir_to_use = winner["direction"]
+    config = get_script_for_pair_and_style(norm_pair, style=st, direction=dir_to_use)
 
     with tempfile.TemporaryDirectory() as tmpdir:
         audio_path = os.path.join(tmpdir, "voice.mp3")

@@ -330,6 +330,21 @@ class TestShortsGenerator(unittest.TestCase):
         self.assertIsNone(v_loss)
         self.assertEqual(meta_loss, {})
 
+    def test_script_direction_override_matches_chart(self):
+        """Verify voiceover, title, and points flip cleanly when winning setup is opposite direction."""
+        from core.marketing.shorts_generator import get_script_for_pair_and_style
+
+        cfg_short = get_script_for_pair_and_style("EURUSD", style="smc", direction="SHORT")
+        self.assertEqual(cfg_short["direction"], "SHORT")
+        self.assertIn("SUPPLY", cfg_short["title"])
+        self.assertIn("buy-side", cfg_short["voiceover"].lower())
+        self.assertIn("SHORT", cfg_short["ig_caption"])
+
+        cfg_long = get_script_for_pair_and_style("USDCHF", style="ict", direction="LONG")
+        self.assertEqual(cfg_long["direction"], "LONG")
+        self.assertIn("BULLISH", cfg_long["title"])
+        self.assertIn("sell-side", cfg_long["voiceover"].lower())
+
 
 if __name__ == "__main__":
     unittest.main()
