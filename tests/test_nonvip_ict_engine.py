@@ -119,3 +119,15 @@ def test_nonvip_respects_10_per_week_public_quota(mock_discord):
     assert cnt == 1
     assert state["public_signals_count"] == 10
     assert mock_discord.call_count == 0
+
+
+def test_scan_nonvip_ict_sweeps_rejects_sl_below_10_pips():
+    """Verify setups with SL <= 10.0 pips are suppressed to prevent spread/noise stop-outs."""
+    df, now_utc = _build_synthetic_pdh_sweep_15m()
+    # Confirm baseline synthetic setup passes with >10p SL, then verify high min_sl_pips blocks it
+    sig_ok = scan_nonvip_ict_sweeps("EURUSD", df, now_utc=now_utc, min_sl_pips=10.0)
+    assert sig_ok is not None
+    assert sig_ok["sl_pips"] > 10.0
+
+    sig_rejected = scan_nonvip_ict_sweeps("EURUSD", df, now_utc=now_utc, min_sl_pips=sig_ok["sl_pips"])
+    assert sig_rejected is None

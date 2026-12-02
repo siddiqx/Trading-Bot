@@ -50,6 +50,7 @@ def scan_nonvip_ict_sweeps(
     now_utc: Optional[datetime] = None,
     disp_mult: float = 1.15,
     rr_ratio: float = 1.50,
+    min_sl_pips: float = 10.0,
 ) -> Optional[Dict[str, Any]]:
     """
     Evaluates the latest completed 15M/1H bars for a confirmed:
@@ -186,6 +187,9 @@ def scan_nonvip_ict_sweeps(
                 continue
 
             sl_pips = round(sl_dist / pip, 1)
+            if sl_pips <= min_sl_pips:
+                logger.info(f"[Non-VIP ICT] Skipping {pair} {sweep_dir}: SL {sl_pips:.1f}p <= {min_sl_pips:.1f}p minimum.")
+                continue
             tp_pips = round((sl_dist * rr_ratio) / pip, 1)
             mss_ts = df_m15.iloc[mss_idx]["time"].isoformat()
 
