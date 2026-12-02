@@ -31,9 +31,13 @@ jobs:
           python-version: '3.11'
           cache: 'pip'
 
+      - name: Install System Dependencies (ffmpeg)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
       - name: Install Dependencies
         run: |
-          pip install --quiet httpx pandas numpy matplotlib Pillow sqlalchemy "psycopg[binary]"
+          pip install --quiet httpx pandas numpy matplotlib Pillow edge-tts sqlalchemy "psycopg[binary]" pydantic pydantic-settings
 
       - name: Run 24/7 Contents Bot Real-Time Listener
         env:
@@ -43,6 +47,17 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ENABLE_YOUTUBE_AUTOPOST: ${{ secrets.ENABLE_YOUTUBE_AUTOPOST || 'false' }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          ENABLE_INSTAGRAM_AUTOPOST: ${{ secrets.ENABLE_INSTAGRAM_AUTOPOST || 'false' }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          INSTAGRAM_WEBHOOK_URL: ${{ secrets.INSTAGRAM_WEBHOOK_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_REELS_BUCKET: ${{ secrets.SUPABASE_REELS_BUCKET || 'reels' }}
         run: |
           echo "Starting 24/7 Contents Bot live Telegram listener..."
           # Run for 14,400 seconds (4 hours) until next scheduled handoff cancels/replaces cleanly
