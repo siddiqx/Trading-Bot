@@ -297,8 +297,12 @@ def dispatch_nonvip_ict_signals(
         if vip_chat and not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
             try:
                 from market_scanner import _safe_send_telegram_photo
+                from core.marketing.organic_growth import build_vip_channel_keyboard
                 vip_msg = msg + "\n\n🔒 <i>QuantFlow VIP Club · High-Frequency ICT Feed</i>"
-                _safe_send_telegram_photo(chart_bytes, vip_msg, specific_chat_id=vip_chat, protect_content=True)
+                vip_kb = build_vip_channel_keyboard()
+                _safe_send_telegram_photo(
+                    chart_bytes, vip_msg, specific_chat_id=vip_chat, protect_content=True, reply_markup=vip_kb
+                )
             except Exception as e:
                 logger.warning(f"VIP ICT Telegram dispatch error: {e}")
 

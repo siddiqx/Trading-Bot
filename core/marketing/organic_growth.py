@@ -45,6 +45,20 @@ def build_public_viral_keyboard(
             [
                 {"text": "🚀 Share Signal", "url": share_url},
                 {"text": "💎 Join VIP Club", "url": vip_link},
+            ],
+            [
+                {"text": "📊 Active Trades & PnL", "callback_data": "channel_active_pnl"},
+            ],
+        ]
+    }
+
+
+def build_vip_channel_keyboard() -> Dict[str, Any]:
+    """Builds inline keyboard for VIP channel signals with live Active Trades & Floating PnL."""
+    return {
+        "inline_keyboard": [
+            [
+                {"text": "📊 Active Trades & Floating PnL", "callback_data": "channel_active_pnl"},
             ]
         ]
     }

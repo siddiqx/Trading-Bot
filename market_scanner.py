@@ -1986,7 +1986,11 @@ def broadcast_commercial_signal(sig: dict, state: dict, extra_footer: str = "", 
     vip_chat = TELEGRAM_VIP_CHAT_ID or os.environ.get("TELEGRAM_VIP_CHAT_ID", "").strip()
     if vip_chat:
         vip_msg = channel_msg + "\n\n🔒 <i>QuantFlow VIP Club Exclusive · Protected</i>"
-        results["vip_sent"] = _safe_send_telegram_photo(chart_bytes, vip_msg, specific_chat_id=vip_chat, protect_content=True)
+        from core.marketing.organic_growth import build_vip_channel_keyboard
+        vip_kb = build_vip_channel_keyboard()
+        results["vip_sent"] = _safe_send_telegram_photo(
+            chart_bytes, vip_msg, specific_chat_id=vip_chat, protect_content=True, reply_markup=vip_kb
+        )
 
     # 3. Dispatch to Public Channel (QuantFlow Institutional FX)
     pub_chat = TELEGRAM_PUBLIC_CHAT_ID or "@ccrs_forex_signals"

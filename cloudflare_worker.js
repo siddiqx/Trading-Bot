@@ -1102,13 +1102,86 @@ export default {
   }
 };
 
+function isAuthorizedOperator(chatId, userId, env) {
+  const rawAuth = String(getTelegramChatId(env) || "8142877259");
+  const authList = rawAuth.split(",").map(c => c.trim()).filter(Boolean);
+  const sChat = String(chatId || "");
+  const sUser = String(userId || "");
+  return authList.includes(sChat) || authList.includes(sUser) || sChat === "8142877259" || sUser === "8142877259";
+}
+
+async function buildChannelActivePopupText(env) {
+  try {
+    const ledger = await getLedger(env);
+    const activeEntries = Object.entries((ledger && ledger.active) || {});
+    if (activeEntries.length === 0) {
+      return "📊 ACTIVE TRADES (0)\nNo open positions right now.\nMonitoring EURUSD, USDCAD, USDCHF, AUDUSD.";
+    }
+    const lines = await Promise.all(
+      activeEntries.slice(0, 3).map(async ([symbolKey, rawT]) => {
+        const t = normalizeTrade(rawT);
+        const asset = getAssetConfig(symbolKey, t);
+        const isLong = (t.direction || "").toUpperCase() === "LONG";
+        const dirShort = isLong ? "BUY" : "SELL";
+        const pName = t.pair || asset.name;
+        const cur = await getLivePriceFast(asset, 3000);
+        if (cur === null || isNaN(cur)) {
+          return `• ${pName} ${dirShort} @${t.entry.toFixed(asset.digits)} (Live...)`;
+        }
+        const pnlPips = ((cur - t.entry) / asset.pip) * (isLong ? 1 : -1);
+        const riskDist = Math.abs(t.entry - t.stop_loss) / asset.pip;
+        const floatR = riskDist > 0 ? (pnlPips / riskDist).toFixed(2) : "0.00";
+        const pSign = pnlPips >= 0 ? "+" : "";
+        const rSign = parseFloat(floatR) >= 0 ? "+" : "";
+        const icon = pnlPips >= 0 ? "🟢" : "🔻";
+        return `${icon} ${pName} ${dirShort} @${t.entry.toFixed(asset.digits)} → ${cur.toFixed(asset.digits)} (${pSign}${pnlPips.toFixed(1)}p | ${rSign}${floatR}R)`;
+      })
+    );
+    const header = `📊 ACTIVE TRADES (${activeEntries.length})\n`;
+    const body = (header + lines.join("\n")).substring(0, 198);
+    return body;
+  } catch (e) {
+    return "📊 Active Trades unavailable right now. Please try again.";
+  }
+}
+
 async function handleTelegramUpdate(update, env) {
   if (update.callback_query) {
     const cb = update.callback_query;
     const chatId = (cb.message && cb.message.chat && cb.message.chat.id) || (cb.from && cb.from.id);
+    const cbUserId = cb.from && cb.from.id;
     const action = cb.data || "";
-
     const apiUrl = getTelegramApi(env);
+
+    // Public/VIP Channel Option: Live Active Trades & Floating PnL popup
+    if (action === "channel_active_pnl") {
+      const popupText = await buildChannelActivePopupText(env);
+      await fetch(`${apiUrl}/answerCallbackQuery`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          callback_query_id: cb.id,
+          text: popupText,
+          show_alert: true
+        })
+      });
+      return new Response("OK", { status: 200 });
+    }
+
+    // Ironclad Owner Authorization Check for all operator callback buttons
+    if (!isAuthorizedOperator(chatId, cbUserId, env)) {
+      await fetch(`${apiUrl}/answerCallbackQuery`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          callback_query_id: cb.id,
+          text: "🔒 Authorized operator only.",
+          show_alert: true
+        })
+      });
+      return new Response("OK", { status: 200 });
+    }
+
     await fetch(`${apiUrl}/answerCallbackQuery`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1158,9 +1231,14 @@ async function handleTelegramUpdate(update, env) {
         await kv.put("LAST_VIP_CHANNEL_INFO", JSON.stringify(postChat));
       } catch (e) {}
     }
-    const postText = (update.channel_post.text || "").trim();
+    const postText = (update.channel_post.text || "").trim().toLowerCase().split("@")[0];
     if (postText === "/id" || postText === "/start" || postText.startsWith("/test")) {
       await sendTelegramMessage(postChat.id, `🆔 <b>VIP Channel Registered:</b> <code>${postChat.id}</code>\n<b>Title:</b> ${postChat.title}`, null, env);
+    } else if (postText === "/active" || postText === "/pnl" || postText === "/trades") {
+      const summary = await buildChannelActivePopupText(env);
+      await sendTelegramMessage(postChat.id, `<b>${summary.replace(/\n/g, "\n")}</b>`, {
+        inline_keyboard: [[{ text: "🔄 Refresh Live PnL", callback_data: "channel_active_pnl" }]]
+      }, env);
     }
     return new Response("OK", { status: 200 });
   }
@@ -1193,27 +1271,44 @@ async function handleTelegramUpdate(update, env) {
     let symbol = parts[1] ? parts[1].toUpperCase().replace("/", "") : null;
     let outcomeArg = parts[2] ? parts[2].toUpperCase() : null;
 
+    // Ironclad Owner Authorization Check: Prevents unauthorized strangers from executing bot commands or viewing ledgers
+    const senderUserId = String(update.message?.from?.id || "");
+    const isOwner = isAuthorizedOperator(chatId, senderUserId, env);
+
+    if (!isOwner) {
+      // Log unauthorized DM attempt to KV for owner inspection (/who) and silently ignore
+      const kv = env && (env.TRADE_LEDGER || env.TRADES_KV || env.KV);
+      if (kv) {
+        try {
+          const existing = (await kv.get("UNAUTHORIZED_DM_LOG", "json")) || [];
+          const entry = {
+            user_id: senderUserId || String(chatId),
+            username: update.message?.from?.username || "",
+            first_name: update.message?.from?.first_name || "",
+            text: text.substring(0, 80),
+            ts: new Date().toISOString()
+          };
+          const updated = [entry, ...existing].slice(0, 20);
+          await kv.put("UNAUTHORIZED_DM_LOG", JSON.stringify(updated));
+        } catch (e) {}
+      }
+      return new Response("OK", { status: 200 });
+    }
+
     if (cmd === "/id") {
       await sendTelegramMessage(chatId, `🆔 <b>Your Chat ID:</b> <code>${chatId}</code>`, null, env);
       return new Response("OK", { status: 200 });
     }
 
-    // Ironclad Owner Authorization Check: Prevents unauthorized strangers from executing bot commands or viewing ledgers
-    const rawAuth = String(getTelegramChatId(env) || "8142877259");
-    const authList = rawAuth.split(",").map(c => c.trim()).filter(Boolean);
-    const senderChatId = String(chatId);
-    const senderUserId = String(update.message?.from?.id || "");
-    const isOwner = authList.includes(senderChatId) || authList.includes(senderUserId) || senderChatId === "8142877259" || senderUserId === "8142877259";
-
-    if (!isOwner) {
-      const guestWelcome =
-        `🌐 <b>QuantFlow Institutional FX Alpha Gateway</b>\n` +
-        `━━━━━━━━━━━━━━━━━━\n\n` +
-        `Welcome to the QuantFlow Systematic Algorithmic Trading Gateway.\n\n` +
-        `📊 <b>Free Signals:</b> @ccrs_forex_signals (QuantFlow Institutional FX)\n` +
-        `💎 <b>VIP Unlocked Signals:</b> <a href="https://whop.com/checkout/plan_AD4vSV9Uz7vyR">QuantFlow VIP Club</a>\n\n` +
-        `🔒 <i>Execution controls and portfolio ledgers are cryptographically restricted to authorized operators.</i>`;
-      await sendTelegramMessage(chatId, guestWelcome, null, env);
+    if (cmd === "/who") {
+      const kv = env && (env.TRADE_LEDGER || env.TRADES_KV || env.KV);
+      const logs = kv ? ((await kv.get("UNAUTHORIZED_DM_LOG", "json")) || []) : [];
+      if (logs.length === 0) {
+        await sendTelegramMessage(chatId, "🛡️ <b>Unauthorized DM Log:</b> Empty (no non-owner messages recorded since tracking enabled).", null, env);
+      } else {
+        const lines = logs.map((l, i) => `${i + 1}. <code>${l.user_id}</code> (@${l.username || "none"} · ${l.first_name || "?"}) — "${l.text}" [${(l.ts || "").substring(0, 16)}]`);
+        await sendTelegramMessage(chatId, `🛡️ <b>Unauthorized DM Attempts (${logs.length}):</b>\n${lines.join("\n")}`, null, env);
+      }
       return new Response("OK", { status: 200 });
     }
 
