@@ -143,6 +143,8 @@ from core.config import (
     DAILY_RESET_HOUR_UTC,
     FRIDAY_MARKET_FLAT_HOUR_UTC,
     CLOSE_FOREX_BEFORE_WEEKEND,
+    ENABLE_ICT_QUALITY_SLEEVE,
+    ICT_QUALITY_ALLOWED_PAIRS,
 )
 
 
@@ -4485,6 +4487,269 @@ def write_step_summary(telemetry: dict, scan_start: datetime):
         logger.warning(f"Could not write GITHUB_STEP_SUMMARY: {e}")
 
 
+def run_high_quality_ict_sleeve_cycle(
+    state: dict,
+    records: dict,
+    scan_start: datetime,
+    current_eq: float,
+    telemetry: dict,
+) -> int:
+    """
+    Additive High-Quality ICT Liquidity Sweep Sleeve (isolated from Personal CCRS).
+    Evaluates Core 4 pairs only during 06:00-16:00 UTC with SL >= 15.0 pips,
+    while obeying all prop-firm risk, news, cooldown, and USD exposure guardrails.
+    """
+    if not ENABLE_ICT_QUALITY_SLEEVE:
+        return 0
+
+    from core.engine.nonvip_ict_sweeper import (
+        filter_high_quality_ict_setup,
+        scan_nonvip_ict_sweeps,
+    )
+    from core.idempotency import (
+        build_signal_idempotency_key,
+        is_duplicate_signal,
+        mark_signal_dispatched,
+    )
+
+    active_trades_map = records.setdefault("active_trades", {})
+    dispatched_count = 0
+
+    for pair_name in ICT_QUALITY_ALLOWED_PAIRS:
+        if pair_name in DEWHITELISTED_PAIRS and not os.environ.get("FORCE_ENABLE_DEWHITELISTED"):
+            continue
+        cfg = SYMBOLS.get(pair_name)
+        if not cfg:
+            continue
+
+        slot_key = f"{pair_name}_15M"
+        active_slot_trade = active_trades_map.get(slot_key) or active_trades_map.get(pair_name)
+        if not active_slot_trade:
+            for k, t in active_trades_map.items():
+                if k.startswith(f"{slot_key}_") or t.get("pair") == pair_name:
+                    active_slot_trade = t
+                    break
+        if active_slot_trade and not active_slot_trade.get("be_active", False):
+            continue
+
+        if _count_distinct_unprotected_slots(active_trades_map) >= 3:
+            break
+
+        in_cooldown, _ = is_pair_in_post_loss_cooldown(records, pair_name, cooldown_minutes=60.0)
+        if in_cooldown and not os.environ.get("PYTEST_CURRENT_TEST"):
+            continue
+
+        if not os.environ.get("PYTEST_CURRENT_TEST") and NEWS_FILTER_ENABLED:
+            news_active, news_reason = is_news_window_active(pair_name, scan_start, buffer_minutes=NEWS_FILTER_BUFFER_MINUTES)
+            if news_active:
+                logger.info(f"[ICT Quality Sleeve] Skipping {pair_name}: {news_reason}")
+                continue
+
+        df_m15 = fetch_candles(cfg["ticker"], "15m", range_days="7d")
+        if df_m15 is None or df_m15.empty:
+            continue
+
+        sig = scan_nonvip_ict_sweeps(pair_name, df_m15, now_utc=scan_start)
+        if not sig:
+            continue
+
+        # Anchor market execution to live price so cTrader MARKET order & baseSlippagePrice match reality
+        pip = float(cfg["pip"])
+        digits = int(cfg["digits"])
+        live_price = get_live_price(cfg["ticker"], pip, digits)
+        if live_price is None:
+            live_price = round(float(df_m15.iloc[-1]["close"]), digits)
+
+        ote_entry = float(sig["entry"])
+        sl_price = float(sig["stop_loss"])
+        is_long = sig["direction"] == "LONG"
+        chase_pips = ((live_price - ote_entry) / pip) if is_long else ((ote_entry - live_price) / pip)
+        if chase_pips > 10.0:
+            logger.info(
+                f"[ICT Quality Sleeve] Skipping {pair_name} {sig['direction']}: "
+                f"Live price {live_price} extended +{chase_pips:.1f}p past OTE {ote_entry}."
+            )
+            continue
+
+        sl_dist = (live_price - sl_price) if is_long else (sl_price - live_price)
+        if sl_dist <= 0:
+            logger.info(f"[ICT Quality Sleeve] Skipping {pair_name}: Live price {live_price} already breached SL {sl_price}.")
+            continue
+
+        rr_ratio = float(sig.get("rr", 1.50))
+        sl_pips = round(sl_dist / pip, 1)
+        tp_pips = round(sl_pips * rr_ratio, 1)
+        tp_price = round(live_price + sl_dist * rr_ratio, digits) if is_long else round(live_price - sl_dist * rr_ratio, digits)
+
+        sig["entry"] = round(live_price, digits)
+        sig["sl_pips"] = sl_pips
+        sig["tp_pips"] = tp_pips
+        sig["take_profit"] = tp_price
+
+        passed, gate_reason = filter_high_quality_ict_setup(sig, now_utc=scan_start)
+        if not passed:
+            logger.info(f"[ICT Quality Sleeve] Filtered {pair_name} {sig.get('direction')}: {gate_reason}")
+            continue
+
+        idem_key = build_signal_idempotency_key(
+            pair=pair_name,
+            timeframe="15M",
+            bar_time_iso=sig.get("time", ""),
+            direction=sig.get("direction", ""),
+            engine="ICT_QUALITY_SLEEVE",
+        )
+        if is_duplicate_signal(state, idem_key):
+            continue
+
+        sig_bias = get_usd_directional_bias(pair_name, sig["direction"])
+        if sig_bias != 0 and count_usd_direction_exposure(active_trades_map, sig_bias) >= MAX_CONCURRENT_USD_EXPOSURE:
+            logger.info(f"[ICT Quality Sleeve] USD Correlation Guard rejected {pair_name} {sig['direction']}")
+            continue
+
+        active_risk_pct, active_risk_meta = resolve_effective_risk_pct(
+            current_equity=current_eq,
+            account_id=CTRADER_ACCOUNT_ID or None,
+            default_risk_pct=DEFAULT_RISK_PCT,
+        )
+        lots = calculate_position_size(
+            account_equity=current_eq,
+            risk_pct=active_risk_pct,
+            sl_pips=sl_pips,
+            symbol=pair_name,
+            exchange_rate=sig["entry"],
+        )
+        if lots < 0.01:
+            logger.warning(f"[ICT Quality Sleeve] Budget guard skipped {pair_name}: computed lot < 0.01")
+            continue
+
+        sig.update({
+            "symbol": pair_name,
+            "ticker": cfg["ticker"],
+            "pip": pip,
+            "digits": digits,
+            "strategy": "ICT Liquidity Sweep (Quality Filtered)",
+            "strategy_type": "ICT_QUALITY_SLEEVE",
+            "is_nonvip_only": False,
+            "max_hold_hours": 24.0,
+            "suggested_lots": lots,
+            "account_equity": current_eq,
+            "risk_pct": active_risk_pct,
+            "risk_budget_usd": current_eq * (active_risk_pct / 100.0),
+            "risk_mode": active_risk_meta.get("mode"),
+            "risk_tier": active_risk_meta.get("tier"),
+            "account_stage": active_risk_meta.get("stage"),
+            "initial_balance": active_risk_meta.get("initial_balance"),
+        })
+
+        target_accounts = get_target_account_ids()
+        try:
+            receipts = execute_multi_account_orders(sig, account_ids=target_accounts)
+        except Exception as ex:
+            logger.warning(f"[ICT Quality Sleeve] Execution hook error for {pair_name}: {ex}")
+            continue
+
+        successful_receipts = [r for r in receipts if r.get("status") in ("EXECUTED", "SIMULATED_DEMO_FILL")]
+        failed_receipts = [r for r in receipts if r.get("status") not in ("EXECUTED", "SIMULATED_DEMO_FILL")]
+        for failed_rec in failed_receipts:
+            err_msg = failed_rec.get("error", "cTrader order rejected by broker")
+            failed_acc = failed_rec.get("account_id", CTRADER_ACCOUNT_ID)
+            logger.error(f"[ICT Quality Sleeve] Order rejected on #{failed_acc} for {pair_name}: {err_msg}")
+            send_telegram_alert(
+                f"⚠️ <b>[ICT SLEEVE · {pair_name} EXECUTION REJECTED]</b>\n"
+                f"• <b>Account:</b> <code>#{failed_acc}</code> | <b>Status:</b> {failed_rec.get('status')}\n"
+                f"• <b>Reason:</b> <code>{err_msg}</code>"
+            )
+
+        if not successful_receipts:
+            logger.error(f"[ICT Quality Sleeve] Aborting {pair_name}: zero accounts executed successfully.")
+            continue
+
+        primary_rec = successful_receipts[0]
+        sig["ctrader_receipt"] = primary_rec
+        if primary_rec.get("lots"):
+            sig["suggested_lots"] = float(primary_rec["lots"])
+        if primary_rec.get("monetary_risk") is not None:
+            sig["risk_usd"] = float(primary_rec["monetary_risk"])
+
+        mark_signal_dispatched(state, idem_key)
+        dispatched_count += 1
+        telemetry["signals_generated"] += 1
+
+        # Dispatch Personal Bot Signal + Chart to Admin Telegram (VIP/Public remain managed by dispatch_nonvip_ict_signals)
+        admin_id = TELEGRAM_CHAT_ID.split(",")[0].strip() if TELEGRAM_CHAT_ID else ""
+        if admin_id and not admin_id.startswith("@"):
+            chart_bytes = None
+            if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
+                try:
+                    chart_bytes = generate_trade_chart(df_m15, sig, trade_status="OPEN", style="ict")
+                except Exception as chart_err:
+                    logger.debug(f"[ICT Quality Sleeve] Chart generation skipped: {chart_err}")
+
+            acc_pills = ", ".join([
+                f"#{r.get('account_id')} ({float(r.get('lots', lots)):.2f}L · Pos#{r.get('position_id', 'SIM')})"
+                for r in successful_receipts
+            ])
+            admin_alert = (
+                f"🎯 <b>[PERSONAL ICT QUALITY SLEEVE] · {pair_name} {sig['direction']}</b>\n"
+                f"━━━━━━━━━━━━━━━━━━\n"
+                f"• <b>Model:</b> <code>{sig.get('sweep_tag', 'PDH/PDL')} Sweep → 1H Disp → 15M MSS</code>\n"
+                f"• <b>Entry (Market):</b> <code>{sig['entry']}</code>\n"
+                f"• <b>Stop Loss:</b> <code>{sig['stop_loss']}</code> <i>({sig['sl_pips']}p)</i>\n"
+                f"• <b>Take Profit:</b> <code>{sig['take_profit']}</code> <i>({sig['tp_pips']}p · 1:{sig['rr']:.2f}R)</i>\n"
+                f"• <b>Equity / Risk:</b> <code>${current_eq:,.2f}</code> ({active_risk_pct:.2f}% · ${sig['risk_budget_usd']:.2f})\n"
+                f"• <b>cTrader Exec:</b> <code>{acc_pills}</code>\n"
+                f"━━━━━━━━━━━━━━━━━━\n"
+                f"🛡️ <i>Quality Gate: Core 4 + 06–16 UTC + SL ≥ 15p (Personal CCRS untouched)</i>"
+            )
+            _safe_send_telegram_photo(chart_bytes, admin_alert, specific_chat_id=admin_id, protect_content=False)
+
+        bar_time = sig.get("time") or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for rec in successful_receipts:
+            acc_id_str = str(rec.get("account_id") or CTRADER_ACCOUNT_ID)
+            pos_id = rec.get("position_id")
+            trade_lots = float(rec.get("lots") or lots)
+            trade_units = int(rec.get("units") or round(trade_lots * 100_000))
+            trade_key = slot_key if len(successful_receipts) == 1 else f"{slot_key}_{acc_id_str}"
+            trade_id_val = sig["id"] if len(successful_receipts) == 1 else f"{sig['id']}_{acc_id_str}"
+
+            new_trade_entry = {
+                "trade_id": trade_id_val,
+                "account_id": acc_id_str,
+                "ctrader_position_id": pos_id if (pos_id and str(pos_id) != "9990001" and rec.get("status") == "EXECUTED") else None,
+                "ctrader_receipt": rec,
+                "lots": trade_lots,
+                "units": trade_units,
+                "pair": pair_name,
+                "symbol": pair_name,
+                "ticker": cfg["ticker"],
+                "direction": sig["direction"],
+                "timeframe": "15M",
+                "strategy": sig["strategy"],
+                "strategy_type": "ICT_QUALITY_SLEEVE",
+                "max_hold_hours": 24.0,
+                "entry": sig["entry"],
+                "stop_loss": sig["stop_loss"],
+                "take_profit": sig["take_profit"],
+                "sl_pips": sig["sl_pips"],
+                "tp_pips": sig["tp_pips"],
+                "rr": sig["rr"],
+                "bank_pct": 0.0,
+                "partial_taken": False,
+                "be_active": False,
+                "pip": cfg["pip"],
+                "digits": cfg["digits"],
+                "opened_at": bar_time,
+                "status": "OPEN",
+                "filled_at": bar_time,
+            }
+            active_trades_map[trade_key] = new_trade_entry
+
+        save_trade_records(records)
+        sync_worker(records, overwrite_active=False)
+
+    return dispatched_count
+
+
 def run_scan_cycle():
     """Performs one full scan cycle across all pairs and timeframes with structured diagnostic telemetry."""
     scan_start = datetime.now(timezone.utc)
@@ -4889,7 +5154,24 @@ def run_scan_cycle():
             except Exception as e:
                 logger.error(f"Error scanning {pair_name} ({tf}): {e}")
                 telemetry["slots_scanned"].append({"pair": pair_name, "tf": tf, "status": "ERROR", "detail": str(e)})
-                
+
+    # Additive High-Quality ICT Liquidity Sweep Sleeve (Core 4 + 06-16 UTC + SL >= 15p)
+    # Runs strictly after Personal CCRS without altering any CCRS strategy rules.
+    if ENABLE_ICT_QUALITY_SLEEVE and not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
+        try:
+            ict_sleeve_cnt = run_high_quality_ict_sleeve_cycle(
+                state=state,
+                records=records,
+                scan_start=scan_start,
+                current_eq=current_eq,
+                telemetry=telemetry,
+            )
+            total_signals += ict_sleeve_cnt
+            if ict_sleeve_cnt:
+                logger.info(f"[ICT Quality Sleeve] Executed {ict_sleeve_cnt} high-quality ICT setup(s).")
+        except Exception as ict_sleeve_err:
+            logger.warning(f"[ICT Quality Sleeve] Non-critical error: {ict_sleeve_err}")
+
     # Isolated High-Frequency Non-VIP ICT Liquidity Sweep Engine (Public Telegram + Discord #free-signals ONLY)
     if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
         try:

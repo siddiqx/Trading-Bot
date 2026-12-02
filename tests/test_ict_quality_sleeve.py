@@ -1,0 +1,153 @@
+"""Unit Tests for the Additive High-Quality ICT Liquidity Sweep Sleeve."""
+
+from datetime import datetime, timezone
+import pandas as pd
+import pytest
+
+from core.engine.nonvip_ict_sweeper import filter_high_quality_ict_setup
+
+
+def _sample_sig(pair="AUDUSD", direction="LONG", sl_pips=18.5):
+    return {
+        "id": f"NONVIP_ICT_{pair}_{direction}_2026-12-02T09:00:00+00:00",
+        "engine": "NONVIP_ICT",
+        "is_nonvip_only": True,
+        "pair": pair,
+        "timeframe": "15M",
+        "direction": direction,
+        "entry": 0.65200,
+        "stop_loss": 0.65015,
+        "take_profit": 0.65478,
+        "sl_pips": sl_pips,
+        "tp_pips": round(sl_pips * 1.5, 1),
+        "rr": 1.50,
+        "sweep_tag": "PDH/PDL",
+        "time": "2026-12-02T09:00:00+00:00",
+    }
+
+
+def test_quality_gate_accepts_elite_setup():
+    """Verify Core 4 pair during 06-16 UTC with SL >= 15p passes quality gate."""
+    now = datetime(2026, 12, 2, 9, 15, tzinfo=timezone.utc)  # Wednesday 09:15 UTC
+    for pair in ("EURUSD", "USDCAD", "USDCHF", "AUDUSD"):
+        ok, reason = filter_high_quality_ict_setup(_sample_sig(pair=pair, sl_pips=15.0), now_utc=now)
+        assert ok is True, f"Expected {pair} to pass, got: {reason}"
+
+
+def test_quality_gate_rejects_dewhitelisted_pairs():
+    """Verify GBPUSD and USDJPY are rejected from the personal quality sleeve."""
+    now = datetime(2026, 12, 2, 9, 15, tzinfo=timezone.utc)
+    for pair in ("GBPUSD", "USDJPY"):
+        ok, reason = filter_high_quality_ict_setup(_sample_sig(pair=pair, sl_pips=22.0), now_utc=now)
+        assert ok is False
+        assert "Core 4" in reason
+
+
+def test_quality_gate_rejects_micro_sl():
+    """Verify SL < 15.0 pips is rejected to prevent retail spread-choking."""
+    now = datetime(2026, 12, 2, 10, 0, tzinfo=timezone.utc)
+    ok, reason = filter_high_quality_ict_setup(_sample_sig(pair="EURUSD", sl_pips=11.4), now_utc=now)
+    assert ok is False
+    assert "15.0p" in reason
+
+
+def test_quality_gate_rejects_off_hours_and_friday_cutoff():
+    """Verify off-hours (03:00 / 18:00 UTC), weekend, and Friday >= 12:00 UTC are blocked."""
+    sig = _sample_sig(pair="AUDUSD", sl_pips=18.0)
+
+    # 03:00 UTC (Asian session)
+    ok_asia, _ = filter_high_quality_ict_setup(sig, now_utc=datetime(2026, 12, 2, 3, 0, tzinfo=timezone.utc))
+    assert ok_asia is False
+
+    # 18:00 UTC (Late NY)
+    ok_late, _ = filter_high_quality_ict_setup(sig, now_utc=datetime(2026, 12, 2, 18, 0, tzinfo=timezone.utc))
+    assert ok_late is False
+
+    # Friday 12:00 UTC (Weekend hold cutoff)
+    ok_fri, _ = filter_high_quality_ict_setup(sig, now_utc=datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc))
+    assert ok_fri is False
+
+    # Saturday
+    ok_sat, _ = filter_high_quality_ict_setup(sig, now_utc=datetime(2026, 12, 5, 10, 0, tzinfo=timezone.utc))
+    assert ok_sat is False
+
+
+def test_sleeve_cycle_executes_and_records_when_enabled(monkeypatch):
+    """Verify run_high_quality_ict_sleeve_cycle executes and records a passing setup."""
+    import market_scanner as ms
+
+    now = datetime(2026, 12, 2, 10, 0, tzinfo=timezone.utc)
+    sig = _sample_sig(pair="AUDUSD", direction="LONG", sl_pips=18.0)
+    mock_df = pd.DataFrame({
+        "time": [now],
+        "open": [0.651], "high": [0.653], "low": [0.650], "close": [0.652],
+    })
+
+    state = {"alerted_signals": []}
+    records = {"active_trades": {}, "completed_trades": []}
+    telemetry = {"signals_generated": 0}
+
+    monkeypatch.setattr(ms, "ENABLE_ICT_QUALITY_SLEEVE", True)
+    monkeypatch.setattr(ms, "TELEGRAM_CHAT_ID", "123456789")
+    monkeypatch.setattr(ms, "fetch_candles", lambda *a, **kw: mock_df)
+    monkeypatch.setattr(ms, "get_live_price", lambda ticker, pip, digits: 0.65210)
+    monkeypatch.setattr("core.engine.nonvip_ict_sweeper.scan_nonvip_ict_sweeps", lambda pair, df, now_utc=None: dict(sig) if pair == "AUDUSD" else None)
+
+    executed_sigs = []
+    def mock_exec(s, account_ids=None):
+        executed_sigs.append(dict(s))
+        return [{
+            "status": "EXECUTED", "account_id": "49464417", "lots": 0.14, "units": 14000, "position_id": 888001
+        }]
+
+    dispatched_photos = []
+    monkeypatch.setattr(ms, "execute_multi_account_orders", mock_exec)
+    monkeypatch.setattr(ms, "save_trade_records", lambda r: None)
+    monkeypatch.setattr(ms, "sync_worker", lambda r, overwrite_active=False: None)
+    monkeypatch.setattr(ms, "_safe_send_telegram_photo", lambda chart, msg, specific_chat_id=None, protect_content=False: (dispatched_photos.append((specific_chat_id, msg)) or True))
+
+    count = ms.run_high_quality_ict_sleeve_cycle(state, records, now, 5000.0, telemetry)
+    assert count == 1
+    assert "AUDUSD_15M" in records["active_trades"]
+    tr = records["active_trades"]["AUDUSD_15M"]
+    assert tr["strategy_type"] == "ICT_QUALITY_SLEEVE"
+    assert tr["ctrader_position_id"] == 888001
+    # Entry anchored to live price (0.65210), SL stays 0.65015 (19.5p), TP = 0.65210 + 0.00195*1.5 = 0.65502
+    assert executed_sigs[0]["entry"] == 0.65210
+    assert executed_sigs[0]["sl_pips"] == 19.5
+    assert tr["take_profit"] == 0.65503 or tr["take_profit"] == 0.65502
+    assert len(dispatched_photos) == 1
+    assert dispatched_photos[0][0] == "123456789"
+    assert "Pos#888001" in dispatched_photos[0][1]
+    assert telemetry["signals_generated"] == 1
+
+
+def test_sleeve_cycle_rejects_extended_chase(monkeypatch):
+    """Verify sleeve skips setup if live price has already chased > 10 pips past OTE entry."""
+    import market_scanner as ms
+
+    now = datetime(2026, 12, 2, 10, 0, tzinfo=timezone.utc)
+    sig = _sample_sig(pair="AUDUSD", direction="LONG", sl_pips=18.0)  # OTE entry = 0.65200
+    mock_df = pd.DataFrame({
+        "time": [now],
+        "open": [0.651], "high": [0.654], "low": [0.650], "close": [0.6535],
+    })
+
+    monkeypatch.setattr(ms, "ENABLE_ICT_QUALITY_SLEEVE", True)
+    monkeypatch.setattr(ms, "fetch_candles", lambda *a, **kw: mock_df)
+    monkeypatch.setattr(ms, "get_live_price", lambda ticker, pip, digits: 0.65350)  # +15 pips past OTE!
+    monkeypatch.setattr("core.engine.nonvip_ict_sweeper.scan_nonvip_ict_sweeps", lambda pair, df, now_utc=None: dict(sig) if pair == "AUDUSD" else None)
+
+    records = {"active_trades": {}, "completed_trades": []}
+    count = ms.run_high_quality_ict_sleeve_cycle({"alerted_signals": []}, records, now, 5000.0, {"signals_generated": 0})
+    assert count == 0
+    assert len(records["active_trades"]) == 0
+
+
+def test_sleeve_cycle_respects_disabled_flag(monkeypatch):
+    """Verify run_high_quality_ict_sleeve_cycle is a no-op when ENABLE_ICT_QUALITY_SLEEVE=False."""
+    import market_scanner as ms
+
+    monkeypatch.setattr(ms, "ENABLE_ICT_QUALITY_SLEEVE", False)
+    count = ms.run_high_quality_ict_sleeve_cycle({}, {"active_trades": {}}, datetime.now(timezone.utc), 5000.0, {"signals_generated": 0})
+    assert count == 0

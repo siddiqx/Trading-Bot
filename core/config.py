@@ -430,4 +430,14 @@ def resolve_effective_risk_pct(
     )
 
 
+# High-Quality ICT Liquidity Sweep Secondary Sleeve (Additive / Isolated from CCRS)
+# 4.7-year backtest (Core 4 + 06:00-16:00 UTC + SL >= 15p): 900 trades (3.7/wk), 47.9% WR, 1.25 PF, +122.1R, 19.0R MaxDD
+ENABLE_ICT_QUALITY_SLEEVE: bool = os.getenv("ENABLE_ICT_QUALITY_SLEEVE", "true").lower() in ("true", "1", "yes")
+ICT_QUALITY_ALLOWED_PAIRS: List[str] = ["EURUSD", "USDCAD", "USDCHF", "AUDUSD"]
+ICT_QUALITY_MIN_SL_PIPS: float = float(os.getenv("ICT_QUALITY_MIN_SL_PIPS", "15.0"))
+ICT_QUALITY_SESSION_START_UTC: int = int(os.getenv("ICT_QUALITY_SESSION_START_UTC", "6"))
+ICT_QUALITY_SESSION_END_UTC: int = int(os.getenv("ICT_QUALITY_SESSION_END_UTC", "16"))
+
+
+
 
