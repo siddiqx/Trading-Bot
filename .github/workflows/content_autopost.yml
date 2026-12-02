@@ -43,7 +43,7 @@ jobs:
 
       - name: Install Python Dependencies
         run: |
-          pip install --quiet httpx pandas numpy matplotlib Pillow edge-tts sqlalchemy "psycopg[binary]"
+          pip install --quiet httpx pandas numpy matplotlib Pillow edge-tts sqlalchemy "psycopg[binary]" pydantic pydantic-settings
 
       - name: Run Content & Reels Scheduler
         env:
