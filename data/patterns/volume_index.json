@@ -1,18 +1,18 @@
 {
   "current_volume_no": 1,
   "current_volume_id": "VOL_01",
-  "total_global_trades": 21,
-  "total_wins": 9,
+  "total_global_trades": 22,
+  "total_wins": 10,
   "total_losses": 29,
-  "global_win_rate_pct": 23.7,
+  "global_win_rate_pct": 25.6,
   "volumes": {
     "VOL_01": {
       "volume_no": 1,
       "label": "Volume 1 (Trades 1\u2013100)",
-      "trade_count": 38,
-      "wins": 9,
+      "trade_count": 39,
+      "wins": 10,
       "losses": 29,
-      "win_rate_pct": 23.7,
+      "win_rate_pct": 25.6,
       "status": "IN_PROGRESS"
     }
   }

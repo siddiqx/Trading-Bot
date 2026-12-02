@@ -532,3 +532,28 @@
 
 ---
 
+### #22 · EURUSD (15M) — 🎯 WIN (+1.75R)
+
+- **Global Sequence**: Trade `#22`
+- **Direction**: `SHORT` | **Outcome**: `WIN` (`+31.8 pips` / `1.59R`)
+- **Execution Range**: Entry ` 1.08684 ` ➔ Exit ` 1.08366 `
+- **Targets**: Stop Loss ` 1.08884 ` | Take Profit ` 1.08366 `
+- **Holding Time**: `24.56 hours` (98 bars)
+- **Window**: `2026-12-01 16:15:00 UTC` ➔ `2026-12-02 16:48:21 UTC`
+
+#### 📊 Excursion & Market Regime
+| Metric | Value | Detail |
+| :--- | :--- | :--- |
+| **Max Favorable Excursion (MFE)** | `+29.5 pips` | Reached `+1.47R` (92.7% of TP) |
+| **Max Adverse Excursion (MAE)** | `-7.1 pips` | Deepest drawdown `-0.35R` |
+| **Session** | `New York Afternoon` | Institutional Market Timing |
+| **Entry RSI (14)** | `50.0` | Momentum Baseline |
+| **EMA Alignment** | `BEARISH_EXPANDING` | Structural Trend Bias |
+
+#### 🔬 Post-Mortem Diagnosis: `HIGH_VELOCITY_BREAKOUT`
+> **Analysis**: Take-profit hit within 1 bar(s). High momentum impulse confirmed structural breakout conviction.
+>
+> **Actionable Takeaway**: Validates the 20-period Donchian channel breakout trigger.
+
+---
+
