@@ -151,3 +151,41 @@ def test_sleeve_cycle_respects_disabled_flag(monkeypatch):
     monkeypatch.setattr(ms, "ENABLE_ICT_QUALITY_SLEEVE", False)
     count = ms.run_high_quality_ict_sleeve_cycle({}, {"active_trades": {}}, datetime.now(timezone.utc), 5000.0, {"signals_generated": 0})
     assert count == 0
+
+
+def test_channel_active_trade_ledgers_isolated_and_resolve():
+    """Verify VIP and Public channel signal ledgers are tracked independently and purged on SL/TP hit."""
+    from core.engine.nonvip_ict_sweeper import record_channel_signal, update_channel_active_trades
+
+    state = {}
+    sig_vip_only = _sample_sig(pair="GBPUSD", direction="LONG", sl_pips=20.0)
+    sig_vip_only["id"] = "ICT_GBPUSD_VIP_ONLY"
+    sig_shared = _sample_sig(pair="AUDUSD", direction="LONG", sl_pips=18.0)
+    sig_shared["id"] = "ICT_AUDUSD_SHARED"
+    sig_shared["entry"] = 0.65200
+    sig_shared["stop_loss"] = 0.65020
+    sig_shared["take_profit"] = 0.65470
+
+    record_channel_signal(state, sig_vip_only, "vip")
+    record_channel_signal(state, sig_shared, "vip")
+    record_channel_signal(state, sig_shared, "public")
+
+    assert len(state["vip_active_trades"]) == 2
+    assert len(state["public_active_trades"]) == 1
+    assert "ICT_GBPUSD_VIP_ONLY" not in state["public_active_trades"]
+
+    # Simulate AUDUSD hitting TP (+1 pip spread clearance -> 0.65480+) while GBPUSD stays floating
+    def mock_fetch(ticker, tf, range_days="3d"):
+        t1 = datetime(2026, 12, 2, 9, 15, tzinfo=timezone.utc)
+        if "AUDUSD" in ticker:
+            return pd.DataFrame({"time": [t1], "high": [0.65490], "low": [0.65210], "close": [0.65480]})
+        return pd.DataFrame({"time": [t1], "high": [1.2700], "low": [1.2650], "close": [1.2680]})
+
+    # Make GBPUSD entry/sl/tp consistent with mock_fetch range
+    state["vip_active_trades"]["ICT_GBPUSD_VIP_ONLY"].update({"entry": 1.2670, "stop_loss": 1.2640, "take_profit": 1.2720})
+
+    mod = update_channel_active_trades(state, mock_fetch, now_utc=datetime(2026, 12, 2, 9, 30, tzinfo=timezone.utc))
+    assert mod is True
+    assert "ICT_AUDUSD_SHARED" not in state["vip_active_trades"]
+    assert "ICT_AUDUSD_SHARED" not in state["public_active_trades"]
+    assert "ICT_GBPUSD_VIP_ONLY" in state["vip_active_trades"]

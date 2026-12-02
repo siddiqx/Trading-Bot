@@ -467,6 +467,26 @@ def sync_worker(records, overwrite_active: bool = False):
         logger.warning(f"Could not sync with worker: {e}")
 
 
+def sync_channel_trades_to_worker(state: dict):
+    """Sync isolated VIP and Public channel active signal ledgers to Cloudflare Worker KV."""
+    try:
+        payload = {
+            "event": "sync_channel_trades",
+            "vip_active_trades": state.get("vip_active_trades", {}),
+            "public_active_trades": state.get("public_active_trades", {}),
+        }
+        headers = {"User-Agent": "MarketScanner/2.0"}
+        worker_secret = (os.environ.get("WORKER_ADMIN_SECRET") or os.environ.get("WEBHOOK_SECRET") or "").strip()
+        if worker_secret:
+            headers["Authorization"] = f"Bearer {worker_secret}"
+        with httpx.Client(timeout=10.0) as client:
+            r = client.post(WORKER_SYNC_URL, json=payload, headers=headers)
+            if r.status_code != 200:
+                logger.debug(f"Channel trades worker sync returned {r.status_code}")
+    except Exception as e:
+        logger.debug(f"Could not sync channel trades with worker: {e}")
+
+
 def format_exit_message(
     trade: dict,
     outcome: str,
@@ -1991,6 +2011,12 @@ def broadcast_commercial_signal(sig: dict, state: dict, extra_footer: str = "", 
         results["vip_sent"] = _safe_send_telegram_photo(
             chart_bytes, vip_msg, specific_chat_id=vip_chat, protect_content=True, reply_markup=vip_kb
         )
+        if results["vip_sent"]:
+            try:
+                from core.engine.nonvip_ict_sweeper import record_channel_signal
+                record_channel_signal(state, sig, "vip")
+            except Exception:
+                pass
 
     # 3. Dispatch to Public Channel (QuantFlow Institutional FX)
     pub_chat = TELEGRAM_PUBLIC_CHAT_ID or "@ccrs_forex_signals"
@@ -2007,6 +2033,12 @@ def broadcast_commercial_signal(sig: dict, state: dict, extra_footer: str = "", 
         results["public_sent"] = _safe_send_telegram_photo(
             chart_bytes, pub_msg, specific_chat_id=pub_chat, protect_content=False, reply_markup=viral_kb
         )
+        if results["public_sent"]:
+            try:
+                from core.engine.nonvip_ict_sweeper import record_channel_signal
+                record_channel_signal(state, sig, "public")
+            except Exception:
+                pass
         state["public_signals_count"] = public_count + 1
         save_state(state)
         logger.info(f"Public signal dispatched ({public_count + 1}/{TELEGRAM_MAX_PUBLIC_SIGNALS_PER_WEEK} for week {current_week}).")
@@ -5179,10 +5211,16 @@ def run_scan_cycle():
     # Isolated High-Frequency Non-VIP ICT Liquidity Sweep Engine (Public Telegram + Discord #free-signals ONLY)
     if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
         try:
-            from core.engine.nonvip_ict_sweeper import dispatch_nonvip_ict_signals
+            from core.engine.nonvip_ict_sweeper import (
+                dispatch_nonvip_ict_signals,
+                update_channel_active_trades,
+            )
             nonvip_cnt = dispatch_nonvip_ict_signals(state, now_utc=scan_start)
             if nonvip_cnt:
                 logger.info(f"Non-VIP ICT Sweeper dispatched {nonvip_cnt} setup(s) to Public channels.")
+            update_channel_active_trades(state, fetch_candles, now_utc=scan_start)
+            save_state(state)
+            sync_channel_trades_to_worker(state)
         except Exception as nonvip_err:
             logger.debug(f"Non-VIP ICT Sweeper non-critical error: {nonvip_err}")
 

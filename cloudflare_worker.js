@@ -1062,6 +1062,27 @@ export default {
         return new Response("Gold Trades Synced", { status: 200 });
       }
 
+      // Handle Isolated VIP & Public Channel Signal Active Ledgers
+      if (payload.event === "sync_channel_trades") {
+        if (env && (env.ADMIN_SECRET || env.WEBHOOK_SECRET)) {
+          const authHdr = request.headers.get("Authorization") || request.headers.get("X-Admin-Secret") || request.headers.get("X-Webhook-Secret") || "";
+          const expected = env.ADMIN_SECRET || env.WEBHOOK_SECRET;
+          if (authHdr !== expected && authHdr !== `Bearer ${expected}`) {
+            return new Response("Unauthorized Channel Trade Sync", { status: 403 });
+          }
+        }
+        const kv = env && (env.TRADE_LEDGER || env.TRADES_KV || env.KV);
+        if (kv) {
+          try {
+            await kv.put("vip_active_trades", JSON.stringify(payload.vip_active_trades || {}));
+            await kv.put("public_active_trades", JSON.stringify(payload.public_active_trades || {}));
+          } catch (e) {
+            console.error("KV save error for channel trades:", e);
+          }
+        }
+        return new Response("Channel Trades Synced", { status: 200 });
+      }
+
       // Handle Telegram User Updates
       if (payload.update_id) {
         if (env && env.TELEGRAM_WEBHOOK_SECRET) {
@@ -1110,12 +1131,32 @@ function isAuthorizedOperator(chatId, userId, env) {
   return authList.includes(sChat) || authList.includes(sUser) || sChat === "8142877259" || sUser === "8142877259";
 }
 
-async function buildChannelActivePopupText(env) {
+function resolveChannelScope(chat, env) {
+  if (!chat) return "vip";
+  const pubCfg = String((env && env.TELEGRAM_PUBLIC_CHAT_ID) || "@ccrs_forex_signals").trim().toLowerCase();
+  const chatUsername = String(chat.username || "").trim().toLowerCase();
+  const chatIdStr = String(chat.id || "").trim();
+  if (chatUsername && (chatUsername === "ccrs_forex_signals" || `@${chatUsername}` === pubCfg)) {
+    return "public";
+  }
+  if (pubCfg && !pubCfg.startsWith("@") && chatIdStr === pubCfg) {
+    return "public";
+  }
+  return "vip";
+}
+
+async function buildChannelActivePopupText(env, channelScope = "vip") {
   try {
-    const ledger = await getLedger(env);
-    const activeEntries = Object.entries((ledger && ledger.active) || {});
+    const kv = env && (env.TRADE_LEDGER || env.TRADES_KV || env.KV);
+    const kvKey = channelScope === "public" ? "public_active_trades" : "vip_active_trades";
+    const label = channelScope === "public" ? "PUBLIC" : "VIP";
+    let activeMap = {};
+    if (kv) {
+      activeMap = (await kv.get(kvKey, "json")) || {};
+    }
+    const activeEntries = Object.entries(activeMap || {});
     if (activeEntries.length === 0) {
-      return "📊 ACTIVE TRADES (0)\nNo open positions right now.\nMonitoring EURUSD, USDCAD, USDCHF, AUDUSD.";
+      return `📊 ${label} ACTIVE SIGNALS (0)\nNo open ${label} channel signals right now.`;
     }
     const lines = await Promise.all(
       activeEntries.slice(0, 3).map(async ([symbolKey, rawT]) => {
@@ -1137,25 +1178,27 @@ async function buildChannelActivePopupText(env) {
         return `${icon} ${pName} ${dirShort} @${t.entry.toFixed(asset.digits)} → ${cur.toFixed(asset.digits)} (${pSign}${pnlPips.toFixed(1)}p | ${rSign}${floatR}R)`;
       })
     );
-    const header = `📊 ACTIVE TRADES (${activeEntries.length})\n`;
+    const header = `📊 ${label} ACTIVE SIGNALS (${activeEntries.length})\n`;
     const body = (header + lines.join("\n")).substring(0, 198);
     return body;
   } catch (e) {
-    return "📊 Active Trades unavailable right now. Please try again.";
+    return "📊 Active channel signals unavailable right now. Please try again.";
   }
 }
 
 async function handleTelegramUpdate(update, env) {
   if (update.callback_query) {
     const cb = update.callback_query;
-    const chatId = (cb.message && cb.message.chat && cb.message.chat.id) || (cb.from && cb.from.id);
+    const chatObj = cb.message && cb.message.chat;
+    const chatId = (chatObj && chatObj.id) || (cb.from && cb.from.id);
     const cbUserId = cb.from && cb.from.id;
     const action = cb.data || "";
     const apiUrl = getTelegramApi(env);
 
-    // Public/VIP Channel Option: Live Active Trades & Floating PnL popup
+    // Public/VIP Channel Option: Live Active Signals & Floating PnL popup (isolated per channel)
     if (action === "channel_active_pnl") {
-      const popupText = await buildChannelActivePopupText(env);
+      const channelScope = resolveChannelScope(chatObj, env);
+      const popupText = await buildChannelActivePopupText(env, channelScope);
       await fetch(`${apiUrl}/answerCallbackQuery`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1235,7 +1278,8 @@ async function handleTelegramUpdate(update, env) {
     if (postText === "/id" || postText === "/start" || postText.startsWith("/test")) {
       await sendTelegramMessage(postChat.id, `🆔 <b>VIP Channel Registered:</b> <code>${postChat.id}</code>\n<b>Title:</b> ${postChat.title}`, null, env);
     } else if (postText === "/active" || postText === "/pnl" || postText === "/trades") {
-      const summary = await buildChannelActivePopupText(env);
+      const channelScope = resolveChannelScope(postChat, env);
+      const summary = await buildChannelActivePopupText(env, channelScope);
       await sendTelegramMessage(postChat.id, `<b>${summary.replace(/\n/g, "\n")}</b>`, {
         inline_keyboard: [[{ text: "🔄 Refresh Live PnL", callback_data: "channel_active_pnl" }]]
       }, env);

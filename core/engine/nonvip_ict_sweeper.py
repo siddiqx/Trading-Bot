@@ -300,9 +300,10 @@ def dispatch_nonvip_ict_signals(
                 from core.marketing.organic_growth import build_vip_channel_keyboard
                 vip_msg = msg + "\n\n🔒 <i>QuantFlow VIP Club · High-Frequency ICT Feed</i>"
                 vip_kb = build_vip_channel_keyboard()
-                _safe_send_telegram_photo(
+                if _safe_send_telegram_photo(
                     chart_bytes, vip_msg, specific_chat_id=vip_chat, protect_content=True, reply_markup=vip_kb
-                )
+                ):
+                    record_channel_signal(state, sig, "vip")
             except Exception as e:
                 logger.warning(f"VIP ICT Telegram dispatch error: {e}")
 
@@ -317,9 +318,10 @@ def dispatch_nonvip_ict_signals(
                     from market_scanner import _safe_send_telegram_photo
                     from core.marketing.organic_growth import build_public_viral_keyboard
                     viral_kb = build_public_viral_keyboard(pair=pair, direction=sig["direction"])
-                    _safe_send_telegram_photo(
+                    if _safe_send_telegram_photo(
                         chart_bytes, pub_msg, specific_chat_id=pub_chat, protect_content=False, reply_markup=viral_kb
-                    )
+                    ):
+                        record_channel_signal(state, sig, "public")
                 except Exception as e:
                     logger.warning(f"Non-VIP Public Telegram dispatch error: {e}")
 
@@ -343,6 +345,116 @@ def dispatch_nonvip_ict_signals(
         dispatched += 1
 
     return dispatched
+
+
+def record_channel_signal(
+    state: Dict[str, Any],
+    sig: Dict[str, Any],
+    channel_type: str,
+) -> None:
+    """Records an active signal posted to the VIP or Public channel ledger inside state."""
+    if channel_type not in ("vip", "public") or not sig:
+        return
+    key = f"{channel_type}_active_trades"
+    ledger = state.setdefault(key, {})
+    trade_id = str(sig.get("id") or f"{sig.get('pair')}_{sig.get('direction')}_{sig.get('time', '')}")
+    pair = str(sig.get("pair") or "").upper()
+    cfg = SYMBOLS.get(pair, {"pip": 0.0001, "digits": 5, "ticker": f"{pair}=X"})
+    ledger[trade_id] = {
+        "trade_id": trade_id,
+        "pair": pair,
+        "symbol": pair,
+        "ticker": sig.get("ticker") or cfg["ticker"],
+        "direction": str(sig.get("direction") or "LONG").upper(),
+        "timeframe": str(sig.get("timeframe") or "15M").upper(),
+        "entry": float(sig["entry"]),
+        "stop_loss": float(sig["stop_loss"]),
+        "take_profit": float(sig["take_profit"]),
+        "sl_pips": float(sig.get("sl_pips") or 20.0),
+        "tp_pips": float(sig.get("tp_pips") or 30.0),
+        "rr": float(sig.get("rr") or 1.50),
+        "pip": float(sig.get("pip") or cfg["pip"]),
+        "digits": int(sig.get("digits") or cfg["digits"]),
+        "opened_at": sig.get("time") or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "status": "OPEN",
+        "engine": str(sig.get("engine") or sig.get("strategy_type") or "CHANNEL_SIGNAL"),
+    }
+
+
+def update_channel_active_trades(
+    state: Dict[str, Any],
+    fetch_candles_fn: Any,
+    now_utc: Optional[datetime] = None,
+) -> bool:
+    """
+    Evaluates open VIP and Public channel signals against recent 5M/15M candles
+    (chronological SL-first) and purges resolved or >36h expired trades.
+    """
+    ref_now = now_utc or datetime.now(timezone.utc)
+    if ref_now.tzinfo is None:
+        ref_now = ref_now.replace(tzinfo=timezone.utc)
+
+    modified = False
+    candle_cache: Dict[str, pd.DataFrame] = {}
+
+    for key in ("vip_active_trades", "public_active_trades"):
+        ledger = state.get(key)
+        if not isinstance(ledger, dict) or not ledger:
+            continue
+
+        for trade_id, tr in list(ledger.items()):
+            pair = str(tr.get("pair") or "").upper()
+            ticker = tr.get("ticker") or SYMBOLS.get(pair, {}).get("ticker")
+            if not ticker:
+                continue
+
+            opened_str = str(tr.get("opened_at") or "")
+            try:
+                open_ts = pd.to_datetime(opened_str, utc=True)
+            except Exception:
+                open_ts = pd.Timestamp(ref_now)
+
+            if (ref_now - open_ts.to_pydatetime()).total_seconds() >= 36 * 3600:
+                ledger.pop(trade_id, None)
+                modified = True
+                continue
+
+            if ticker not in candle_cache:
+                df = fetch_candles_fn(ticker, "5m", range_days="3d")
+                if df is None or df.empty:
+                    df = fetch_candles_fn(ticker, "15m", range_days="3d")
+                candle_cache[ticker] = df if df is not None else pd.DataFrame()
+
+            df = candle_cache[ticker]
+            if df.empty or "time" not in df.columns:
+                continue
+
+            df_trade = df[df["time"] > open_ts]
+            if df_trade.empty:
+                continue
+
+            is_long = str(tr.get("direction", "LONG")).upper() == "LONG"
+            sl = float(tr["stop_loss"])
+            tp = float(tr["take_profit"])
+            pip = float(tr.get("pip") or 0.0001)
+            spread_buf = 1.0 * pip
+
+            resolved = False
+            for row in df_trade.itertuples():
+                if is_long:
+                    if row.low <= sl or row.high >= (tp + spread_buf):
+                        resolved = True
+                        break
+                else:
+                    if row.high >= sl or row.low <= (tp - spread_buf):
+                        resolved = True
+                        break
+
+            if resolved:
+                ledger.pop(trade_id, None)
+                modified = True
+
+    return modified
 
 
 def filter_high_quality_ict_setup(
