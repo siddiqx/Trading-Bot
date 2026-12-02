@@ -1074,8 +1074,17 @@ export default {
         const kv = env && (env.TRADE_LEDGER || env.TRADES_KV || env.KV);
         if (kv) {
           try {
-            await kv.put("vip_active_trades", JSON.stringify(payload.vip_active_trades || {}));
-            await kv.put("public_active_trades", JSON.stringify(payload.public_active_trades || {}));
+            const resolvedSet = new Set(payload.resolved_ids || []);
+            const curVip = (await kv.get("vip_active_trades", "json")) || {};
+            const curPub = (await kv.get("public_active_trades", "json")) || {};
+            const mergedVip = { ...curVip, ...(payload.vip_active_trades || {}) };
+            const mergedPub = { ...curPub, ...(payload.public_active_trades || {}) };
+            for (const rid of resolvedSet) {
+              delete mergedVip[rid];
+              delete mergedPub[rid];
+            }
+            await kv.put("vip_active_trades", JSON.stringify(mergedVip));
+            await kv.put("public_active_trades", JSON.stringify(mergedPub));
           } catch (e) {
             console.error("KV save error for channel trades:", e);
           }

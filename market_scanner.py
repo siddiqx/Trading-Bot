@@ -474,6 +474,7 @@ def sync_channel_trades_to_worker(state: dict):
             "event": "sync_channel_trades",
             "vip_active_trades": state.get("vip_active_trades", {}),
             "public_active_trades": state.get("public_active_trades", {}),
+            "resolved_ids": state.get("resolved_channel_trade_ids", [])[-50:],
         }
         headers = {"User-Agent": "MarketScanner/2.0"}
         worker_secret = (os.environ.get("WORKER_ADMIN_SECRET") or os.environ.get("WEBHOOK_SECRET") or "").strip()

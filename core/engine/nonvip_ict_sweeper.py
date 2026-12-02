@@ -416,6 +416,7 @@ def update_channel_active_trades(
 
             if (ref_now - open_ts.to_pydatetime()).total_seconds() >= 36 * 3600:
                 ledger.pop(trade_id, None)
+                state.setdefault("resolved_channel_trade_ids", []).append(trade_id)
                 modified = True
                 continue
 
@@ -452,6 +453,7 @@ def update_channel_active_trades(
 
             if resolved:
                 ledger.pop(trade_id, None)
+                state.setdefault("resolved_channel_trade_ids", []).append(trade_id)
                 modified = True
 
     return modified
