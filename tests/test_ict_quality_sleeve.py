@@ -189,3 +189,56 @@ def test_channel_active_trade_ledgers_isolated_and_resolve():
     assert "ICT_AUDUSD_SHARED" not in state["vip_active_trades"]
     assert "ICT_AUDUSD_SHARED" not in state["public_active_trades"]
     assert "ICT_GBPUSD_VIP_ONLY" in state["vip_active_trades"]
+
+
+def test_channel_active_trades_numeric_time_and_purge():
+    from core.engine.nonvip_ict_sweeper import (
+        purge_resolved_channel_trade,
+        record_channel_signal,
+        update_channel_active_trades,
+    )
+
+    state = {}
+    sig1 = {
+        "id": "CCRS_EURUSD_1",
+        "pair": "EURUSD",
+        "direction": "SHORT",
+        "entry": 1.0920,
+        "stop_loss": 1.0940,
+        "take_profit": 1.0890,
+        "time": "2026-12-03T10:00:00Z",
+    }
+    sig2 = {
+        "id": "CCRS_USDCHF_2",
+        "pair": "USDCHF",
+        "direction": "LONG",
+        "entry": 0.8400,
+        "stop_loss": 0.8380,
+        "take_profit": 0.8430,
+        "time": "2026-12-03T10:00:00Z",
+    }
+    record_channel_signal(state, sig1, "public")
+    record_channel_signal(state, sig2, "vip")
+    record_channel_signal(state, sig2, "public")
+
+    # Numeric epoch seconds + exact TP touch (no +1 pip clearance needed) closes EURUSD
+    t1_epoch = int(datetime(2026, 12, 3, 10, 15, tzinfo=timezone.utc).timestamp())
+
+    def mock_fetch_numeric(ticker, tf, range_days="3d"):
+        if "EURUSD" in ticker:
+            return pd.DataFrame({"time": [t1_epoch], "high": [1.0922], "low": [1.0890], "close": [1.0892]})
+        return pd.DataFrame({"time": [t1_epoch], "high": [0.8410], "low": [0.8395], "close": [0.8405]})
+
+    mod = update_channel_active_trades(state, mock_fetch_numeric, now_utc=datetime(2026, 12, 3, 10, 30, tzinfo=timezone.utc))
+    assert mod is True
+    assert "CCRS_EURUSD_1" not in state["public_active_trades"]
+    assert "CCRS_USDCHF_2" in state["public_active_trades"]
+
+    # Completed CCRS ledger resolution purges matching trade from both channel ledgers
+    purged = purge_resolved_channel_trade(
+        state,
+        {"trade_id": "OTHER_ID", "pair": "USDCHF", "direction": "LONG", "entry": 0.8400},
+    )
+    assert purged is True
+    assert "CCRS_USDCHF_2" not in state["vip_active_trades"]
+    assert "CCRS_USDCHF_2" not in state["public_active_trades"]

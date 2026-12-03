@@ -1075,8 +1075,9 @@ export default {
         if (kv) {
           try {
             const resolvedSet = new Set(payload.resolved_ids || []);
-            const curVip = (await kv.get("vip_active_trades", "json")) || {};
-            const curPub = (await kv.get("public_active_trades", "json")) || {};
+            const isAuth = payload.authoritative === true;
+            const curVip = isAuth ? {} : ((await kv.get("vip_active_trades", "json")) || {});
+            const curPub = isAuth ? {} : ((await kv.get("public_active_trades", "json")) || {});
             const mergedVip = { ...curVip, ...(payload.vip_active_trades || {}) };
             const mergedPub = { ...curPub, ...(payload.public_active_trades || {}) };
             for (const rid of resolvedSet) {
@@ -1168,7 +1169,7 @@ async function buildChannelActivePopupText(env, channelScope = "vip") {
       return `📊 ${label} ACTIVE SIGNALS (0)\nNo open ${label} channel signals right now.`;
     }
     const lines = await Promise.all(
-      activeEntries.slice(0, 3).map(async ([symbolKey, rawT]) => {
+      activeEntries.slice(0, 4).map(async ([symbolKey, rawT]) => {
         const t = normalizeTrade(rawT);
         const asset = getAssetConfig(symbolKey, t);
         const isLong = (t.direction || "").toUpperCase() === "LONG";
@@ -1176,7 +1177,7 @@ async function buildChannelActivePopupText(env, channelScope = "vip") {
         const pName = t.pair || asset.name;
         const cur = await getLivePriceFast(asset, 3000);
         if (cur === null || isNaN(cur)) {
-          return `• ${pName} ${dirShort} @${t.entry.toFixed(asset.digits)} (Live...)`;
+          return `• ${pName} ${dirShort} @${t.entry.toFixed(asset.digits)}`;
         }
         const pnlPips = ((cur - t.entry) / asset.pip) * (isLong ? 1 : -1);
         const riskDist = Math.abs(t.entry - t.stop_loss) / asset.pip;
@@ -1184,10 +1185,10 @@ async function buildChannelActivePopupText(env, channelScope = "vip") {
         const pSign = pnlPips >= 0 ? "+" : "";
         const rSign = parseFloat(floatR) >= 0 ? "+" : "";
         const icon = pnlPips >= 0 ? "🟢" : "🔻";
-        return `${icon} ${pName} ${dirShort} @${t.entry.toFixed(asset.digits)} → ${cur.toFixed(asset.digits)} (${pSign}${pnlPips.toFixed(1)}p | ${rSign}${floatR}R)`;
+        return `${icon} ${pName} ${dirShort} @${t.entry.toFixed(asset.digits)}→${cur.toFixed(asset.digits)} (${pSign}${pnlPips.toFixed(1)}p|${rSign}${floatR}R)`;
       })
     );
-    const header = `📊 ${label} ACTIVE SIGNALS (${activeEntries.length})\n`;
+    const header = `📊 ${label} ACTIVE (${activeEntries.length})\n`;
     const body = (header + lines.join("\n")).substring(0, 198);
     return body;
   } catch (e) {

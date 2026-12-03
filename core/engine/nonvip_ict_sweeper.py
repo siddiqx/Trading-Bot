@@ -385,6 +385,40 @@ def record_channel_signal(
     }
 
 
+def purge_resolved_channel_trade(state: Dict[str, Any], trade: Dict[str, Any]) -> bool:
+    """Removes a resolved trade from both vip_active_trades and public_active_trades."""
+    if not isinstance(state, dict) or not isinstance(trade, dict):
+        return False
+    tid = str(trade.get("trade_id") or trade.get("id") or "")
+    pair = str(trade.get("pair") or trade.get("symbol") or "").upper()
+    direction = str(trade.get("direction") or "").upper()
+    try:
+        entry_val = float(trade.get("entry") or trade.get("entry_price") or 0.0)
+    except Exception:
+        entry_val = 0.0
+
+    removed = False
+    for key in ("vip_active_trades", "public_active_trades"):
+        ledger = state.get(key)
+        if not isinstance(ledger, dict):
+            continue
+        for k in list(ledger.keys()):
+            tr = ledger[k]
+            tr_tid = str(tr.get("trade_id") or k)
+            same_id = bool(tid and (k == tid or tr_tid == tid))
+            same_setup = (
+                bool(pair and direction and entry_val > 0)
+                and str(tr.get("pair") or "").upper() == pair
+                and str(tr.get("direction") or "").upper() == direction
+                and abs(float(tr.get("entry") or 0.0) - entry_val) < 1e-6
+            )
+            if same_id or same_setup:
+                ledger.pop(k, None)
+                state.setdefault("resolved_channel_trade_ids", []).append(k)
+                removed = True
+    return removed
+
+
 def update_channel_active_trades(
     state: Dict[str, Any],
     fetch_candles_fn: Any,
@@ -431,27 +465,36 @@ def update_channel_active_trades(
                 candle_cache[ticker] = df if df is not None else pd.DataFrame()
 
             df = candle_cache[ticker]
-            if df.empty or "time" not in df.columns:
+            if df.empty:
                 continue
 
-            df_trade = df[df["time"] > open_ts]
+            if "time_dt" in df.columns:
+                ts_series = pd.to_datetime(df["time_dt"], utc=True)
+            elif "time" in df.columns:
+                raw_t = df["time"]
+                if pd.api.types.is_numeric_dtype(raw_t):
+                    ts_series = pd.to_datetime(raw_t, unit="s", utc=True)
+                else:
+                    ts_series = pd.to_datetime(raw_t, utc=True)
+            else:
+                continue
+
+            df_trade = df[ts_series > open_ts]
             if df_trade.empty:
                 continue
 
             is_long = str(tr.get("direction", "LONG")).upper() == "LONG"
             sl = float(tr["stop_loss"])
             tp = float(tr["take_profit"])
-            pip = float(tr.get("pip") or 0.0001)
-            spread_buf = 1.0 * pip
 
             resolved = False
             for row in df_trade.itertuples():
                 if is_long:
-                    if row.low <= sl or row.high >= (tp + spread_buf):
+                    if row.low <= sl or row.high >= tp:
                         resolved = True
                         break
                 else:
-                    if row.high >= sl or row.low <= (tp - spread_buf):
+                    if row.high >= sl or row.low <= tp:
                         resolved = True
                         break
 

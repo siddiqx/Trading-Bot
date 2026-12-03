@@ -467,7 +467,7 @@ def sync_worker(records, overwrite_active: bool = False):
         logger.warning(f"Could not sync with worker: {e}")
 
 
-def sync_channel_trades_to_worker(state: dict):
+def sync_channel_trades_to_worker(state: dict, authoritative: bool = True):
     """Sync isolated VIP and Public channel active signal ledgers to Cloudflare Worker KV."""
     try:
         payload = {
@@ -475,6 +475,7 @@ def sync_channel_trades_to_worker(state: dict):
             "vip_active_trades": state.get("vip_active_trades", {}),
             "public_active_trades": state.get("public_active_trades", {}),
             "resolved_ids": state.get("resolved_channel_trade_ids", [])[-50:],
+            "authoritative": authoritative,
         }
         headers = {"User-Agent": "MarketScanner/2.0"}
         worker_secret = (os.environ.get("WORKER_ADMIN_SECRET") or os.environ.get("WEBHOOK_SECRET") or "").strip()
@@ -2065,6 +2066,7 @@ def broadcast_commercial_signal(sig: dict, state: dict, extra_footer: str = "", 
 
     state["last_signal_time"] = now_utc.isoformat()
     save_state(state)
+    sync_channel_trades_to_worker(state, authoritative=True)
 
     return results
 
@@ -5214,14 +5216,17 @@ def run_scan_cycle():
         try:
             from core.engine.nonvip_ict_sweeper import (
                 dispatch_nonvip_ict_signals,
+                purge_resolved_channel_trade,
                 update_channel_active_trades,
             )
             nonvip_cnt = dispatch_nonvip_ict_signals(state, now_utc=scan_start)
             if nonvip_cnt:
                 logger.info(f"Non-VIP ICT Sweeper dispatched {nonvip_cnt} setup(s) to Public channels.")
             update_channel_active_trades(state, fetch_candles, now_utc=scan_start)
+            for c_tr in records.get("completed_trades", [])[-15:]:
+                purge_resolved_channel_trade(state, c_tr)
             save_state(state)
-            sync_channel_trades_to_worker(state)
+            sync_channel_trades_to_worker(state, authoritative=True)
         except Exception as nonvip_err:
             logger.debug(f"Non-VIP ICT Sweeper non-critical error: {nonvip_err}")
 
