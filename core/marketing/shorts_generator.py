@@ -689,6 +689,77 @@ def get_script_for_pair_and_style(
     return base
 
 
+VIRAL_FORMAT_MODES = (
+    "trap_breakdown",
+    "challenge_diary",
+    "chart_quiz",
+    "quant_myth_buster",
+)
+
+
+def apply_viral_format_to_script(
+    config: Dict[str, Any],
+    pair: str,
+    style: str = "smc",
+    format_mode: str = "trap_breakdown",
+) -> Dict[str, Any]:
+    """
+    Phase 3: Adapts script title, 0-2s hook banner, and tight 22-26s seamless-loop voiceover
+    for one of the 4 high-retention viral Forex formats without cluttering the chart.
+    """
+    out = dict(config)
+    norm_pair = pair.upper().replace("/", "").replace("=", "").strip()
+    display_pair = "Gold" if ("XAU" in norm_pair or "GOLD" in norm_pair) else (
+        f"{norm_pair[:3]}/{norm_pair[3:]}" if len(norm_pair) == 6 else norm_pair
+    )
+    spoken_pair = "Gold" if display_pair == "Gold" else display_pair.replace("/", " ")
+    is_long = str(out.get("direction", "LONG")).upper() == "LONG"
+    action_word = "BUY" if is_long else "SELL"
+    fmt = (format_mode or "trap_breakdown").lower().strip()
+
+    if fmt == "challenge_diary":
+        out["hook_banner"] = "$5,000 PYTHON BOT CHALLENGE"
+        out["title"] = f"$5,000 Bot Challenge: {display_pair} {action_word} Setup"
+        out["voiceover"] = (
+            f"Trading a five thousand dollar prop challenge with zero emotion using our Python bot on {spoken_pair}. "
+            f"Retail traders chased the first spike and got stopped out, while the bot waited for the liquidity sweep and structure shift. "
+            f"Position size was calculated automatically with a strict one to one point five target. "
+            f"Full live trades are tracked free in our Telegram, and watch how the bot caught this move on..."
+        )
+    elif fmt == "chart_quiz":
+        out["hook_banner"] = "BUY OR SELL? 92% GET THIS WRONG"
+        out["title"] = f"Buy or Sell on {display_pair}? (92% Get This Wrong)"
+        out["voiceover"] = (
+            f"Buy or sell right here on {spoken_pair}? Ninety two percent of traders get this wrong. "
+            f"Comment your answer before the candle expands. "
+            f"Notice how stops were swept right below the key level before structure shifted {'bullish' if is_long else 'bearish'}. "
+            f"That makes this a clean {action_word} targeting one point five R. "
+            f"Save this setup for your own trading, and test yourself on..."
+        )
+    elif fmt == "quant_myth_buster":
+        out["hook_banner"] = "3,400 TRADES TESTED: STOP THIS"
+        out["title"] = f"Tested 3,400 Trades: Never Do This on {display_pair}"
+        out["voiceover"] = (
+            f"We backtested over three thousand four hundred Forex trades and found why most {spoken_pair} setups fail. "
+            f"Chasing breakouts or using stops under fifteen pips gets wiped out by spread and stop hunts. "
+            f"Waiting for the sweep and displacement puts probability back on your side at one to one point five R. "
+            f"Save this rule before your next session, because when we tested..."
+        )
+    else:
+        # trap_breakdown (default high-retention hook)
+        out["hook_banner"] = f"90% GOT TRAPPED ON {display_pair.upper()}"
+        out["title"] = f"90% Got Trapped on {display_pair} — Here's Why"
+        out["voiceover"] = (
+            f"Ninety percent of traders got trapped right here on {spoken_pair}. "
+            f"Everyone saw the obvious breakout and placed stops right under the swing. "
+            f"Smart money swept those stops, shifted structure, and launched straight into our one point five R target. "
+            f"Free live setups are posted in our Telegram, and that's why..."
+        )
+
+    out["format_mode"] = fmt
+    return out
+
+
 def _get_system_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
     """Loads system JetBrains Mono font cleanly, falling back to default."""
     candidates = [
@@ -1501,28 +1572,208 @@ def _humanize_voiceover_text(script_text: str) -> str:
     return text.replace(". ", "... ")
 
 
-async def _generate_natural_audio(script_text: str, output_path: str) -> float:
-    """Generates warm, conversational human audio using Andrew Multilingual Neural."""
+_HIGHLIGHT_WORDS = {
+    "TRAP", "TRAPPED", "90%", "92%", "STOP", "STOPS", "SWEEP", "LIQUIDITY",
+    "PROFIT", "LOSS", "WIN", "NEVER", "BUY", "SELL", "1.50R", "1:1.50R",
+    "BANKED", "CHALLENGE", "FUNDED", "BOT", "PYTHON", "TELEGRAM", "FREE",
+}
+
+
+def _build_kinetic_caption_chunks(
+    script_text: str,
+    duration: float,
+    word_timings: Optional[List[Tuple[float, float, str]]] = None,
+    max_words: int = 3,
+    max_chars: int = 20,
+) -> List[Tuple[float, float, str]]:
+    """
+    Groups voiceover words into clean 2-3 word kinetic subtitle chunks (start_s, end_s, text).
+    Uses exact edge-tts WordBoundary timings when available, with proportional fallback.
+    """
+    if word_timings:
+        chunks: List[Tuple[float, float, str]] = []
+        buf_words: List[str] = []
+        buf_start = word_timings[0][0]
+        buf_end = word_timings[0][1]
+
+        for w_start, w_end, w_text in word_timings:
+            clean_w = str(w_text or "").strip()
+            if not clean_w:
+                continue
+            cand = (" ".join(buf_words + [clean_w])).strip()
+            if buf_words and (len(buf_words) >= max_words or len(cand) > max_chars):
+                chunks.append((buf_start, max(buf_start + 0.15, buf_end), " ".join(buf_words)))
+                buf_words = [clean_w]
+                buf_start = w_start
+                buf_end = w_end
+            else:
+                if not buf_words:
+                    buf_start = w_start
+                buf_words.append(clean_w)
+                buf_end = max(buf_end, w_end)
+
+        if buf_words:
+            chunks.append((buf_start, max(buf_start + 0.2, buf_end), " ".join(buf_words)))
+        if chunks:
+            return chunks
+
+    words = [w.strip() for w in str(script_text or "").split() if w.strip()]
+    if not words or duration <= 0:
+        return []
+
+    raw_groups: List[str] = []
+    cur: List[str] = []
+    for w in words:
+        cand = " ".join(cur + [w])
+        if cur and (len(cur) >= max_words or len(cand) > max_chars):
+            raw_groups.append(" ".join(cur))
+            cur = [w]
+        else:
+            cur.append(w)
+    if cur:
+        raw_groups.append(" ".join(cur))
+
+    total_chars = sum(max(1, len(g)) for g in raw_groups)
+    t_cursor = 0.0
+    out: List[Tuple[float, float, str]] = []
+    for g in raw_groups:
+        seg_dur = duration * (max(1, len(g)) / total_chars)
+        out.append((t_cursor, t_cursor + seg_dur, g))
+        t_cursor += seg_dur
+    return out
+
+
+def _draw_kinetic_caption(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    canvas_w: int,
+    y_center: int,
+    font: ImageFont.FreeTypeFont,
+) -> None:
+    """Renders a clean, high-contrast 2-3 word caption with subtle dark outline & gold keyword accent."""
+    if not text:
+        return
+    words = text.upper().split()
+    space_w = draw.textlength(" ", font=font)
+    word_widths = [draw.textlength(w, font=font) for w in words]
+    total_w = sum(word_widths) + space_w * max(0, len(words) - 1)
+
+    pad_x, pad_y = 22, 12
+    box_left = (canvas_w - total_w) / 2 - pad_x
+    box_right = (canvas_w + total_w) / 2 + pad_x
+    box_top = y_center - 28 - pad_y
+    box_bottom = y_center + 22 + pad_y
+    draw.rounded_rectangle(
+        [box_left, box_top, box_right, box_bottom],
+        radius=12,
+        fill=(13, 17, 23),
+        outline=(45, 52, 68),
+        width=1,
+    )
+
+    x_cursor = (canvas_w - total_w) / 2
+    for idx, w in enumerate(words):
+        stripped = w.strip(".,!?:;'\"")
+        fill_col = (255, 215, 0) if stripped in _HIGHLIGHT_WORDS else (255, 255, 255)
+        draw.text(
+            (x_cursor, y_center - 4),
+            w,
+            font=font,
+            fill=fill_col,
+            anchor="lm",
+            stroke_width=3,
+            stroke_fill=(8, 10, 14),
+        )
+        x_cursor += word_widths[idx] + space_w
+
+
+def _draw_hook_banner(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    canvas_w: int,
+    y_center: int,
+    font: ImageFont.FreeTypeFont,
+) -> None:
+    """Renders a clean, minimal 0-2.2s hook pill near top of chart without clutter."""
+    if not text:
+        return
+    clean = text.upper().strip()
+    tw = draw.textlength(clean, font=font)
+    pad_x, pad_y = 24, 12
+    draw.rounded_rectangle(
+        [(canvas_w - tw) / 2 - pad_x, y_center - 22 - pad_y, (canvas_w + tw) / 2 + pad_x, y_center + 20 + pad_y],
+        radius=14,
+        fill=(18, 22, 30),
+        outline=(255, 215, 0),
+        width=2,
+    )
+    draw.text((canvas_w // 2, y_center), clean, font=font, fill=(255, 215, 0), anchor="mm")
+
+
+async def _generate_natural_audio_with_timings(
+    script_text: str,
+    output_path: str,
+) -> Tuple[float, List[Tuple[float, float, str]]]:
+    """Generates neural voiceover MP3 + exact WordBoundary timestamps via edge-tts."""
     import edge_tts
     spoken_text = _humanize_voiceover_text(script_text)
     voices_to_try = [PRIMARY_NEURAL_VOICE, FALLBACK_NEURAL_VOICE]
     for v in voices_to_try:
         try:
-            comm = edge_tts.Communicate(spoken_text, v, rate="+2%", pitch="-2Hz")
-            await comm.save(output_path)
+            comm = edge_tts.Communicate(spoken_text, v, rate="+6%", pitch="-1Hz")
+            word_timings: List[Tuple[float, float, str]] = []
+            with open(output_path, "wb") as audio_f:
+                async for chunk in comm.stream():
+                    ctype = chunk.get("type")
+                    if ctype == "audio":
+                        audio_f.write(chunk["data"])
+                    elif ctype == "WordBoundary":
+                        offset_s = float(chunk.get("offset", 0)) / 10_000_000.0
+                        dur_s = float(chunk.get("duration", 0)) / 10_000_000.0
+                        word_timings.append((offset_s, offset_s + max(0.08, dur_s), str(chunk.get("text", ""))))
+
             if os.path.exists(output_path) and os.path.getsize(output_path) > 1000:
+                dur = 26.0
                 if shutil.which("ffprobe"):
                     proc = subprocess.run(
                         ["ffprobe", "-i", output_path, "-show_entries", "format=duration", "-v", "quiet", "-of", "csv=p=0"],
                         stdout=subprocess.PIPE, text=True
                     )
-                    return float(proc.stdout.strip()) if proc.stdout else 48.0
-                return 48.0
+                    if proc.stdout and proc.stdout.strip():
+                        dur = float(proc.stdout.strip())
+                elif word_timings:
+                    dur = max(12.0, word_timings[-1][1] + 0.5)
+                return dur, word_timings
         except Exception as e:
             logger.warning(f"Voice generation with {v} failed: {e}. Trying fallback...")
             continue
 
-    return 48.0
+    return 26.0, []
+
+
+async def _generate_natural_audio(script_text: str, output_path: str) -> float:
+    """Generates warm, conversational human audio using Andrew Multilingual Neural."""
+    dur, _ = await _generate_natural_audio_with_timings(script_text, output_path)
+    return dur
+
+
+def _apply_subtle_camera_zoom(img: Image.Image, progress: float) -> Image.Image:
+    """
+    Applies a smooth, subtle 1.00x -> 1.10x -> 1.00x camera zoom curve across the Short
+    so the first and last frames match seamlessly for high-retention looping.
+    """
+    p = max(0.0, min(1.0, float(progress)))
+    # Smooth sine bell curve peaking at +10% zoom mid-video and returning to 1.00x at end
+    zoom = 1.0 + 0.10 * float(np.sin(np.pi * p))
+    if zoom <= 1.005:
+        return img
+    w, h = img.size
+    crop_w = int(round(w / zoom))
+    crop_h = int(round(h / zoom))
+    left = (w - crop_w) // 2
+    top = (h - crop_h) // 2
+    cropped = img.crop((left, top, left + crop_w, top + crop_h))
+    return cropped.resize((w, h), Image.Resampling.LANCZOS)
 
 
 def generate_trading_short_video(
@@ -1531,7 +1782,8 @@ def generate_trading_short_video(
     voice_enabled: bool = True,
     candle_df: Optional[pd.DataFrame] = None,
     style: str = "smc",
-    trade: Optional[Dict[str, Any]] = None
+    trade: Optional[Dict[str, Any]] = None,
+    format_mode: Optional[str] = None,
 ) -> Tuple[Optional[bytes], Dict[str, Any]]:
     """
     Renders an authentic, full-screen vertical (1080x1920, 38-48s) trading short video.
@@ -1592,21 +1844,27 @@ def generate_trading_short_video(
             return None, {}
         dir_to_use = winner["direction"]
     config = get_script_for_pair_and_style(norm_pair, style=st, direction=dir_to_use)
+    if format_mode:
+        config = apply_viral_format_to_script(config, norm_pair, style=st, format_mode=format_mode)
 
     with tempfile.TemporaryDirectory() as tmpdir:
         audio_path = os.path.join(tmpdir, "voice.mp3")
         video_out = os.path.join(tmpdir, "short.mp4")
 
-        # 2. Generate Natural Neural Audio (Brian, ~45-48s)
+        # 2. Generate Natural Neural Audio + WordBoundary Timings
+        word_timings: List[Tuple[float, float, str]] = []
         if voice_enabled:
             try:
-                duration = asyncio.run(_generate_natural_audio(config["voiceover"], audio_path))
+                duration, word_timings = asyncio.run(_generate_natural_audio_with_timings(config["voiceover"], audio_path))
             except Exception as e:
                 logger.warning(f"Audio generation failed: {e}")
                 voice_enabled = False
-                duration = 48.0
+                duration = 26.0
         else:
-            duration = 48.0
+            duration = 26.0
+
+        caption_chunks = _build_kinetic_caption_chunks(config["voiceover"], duration, word_timings=word_timings)
+        hook_banner = config.get("hook_banner") or f"90% GOT TRAPPED ON {norm_pair}"
 
         # 3. Render Progressive Bar Replay Stages (1080x1620)
         progressive_charts, (start_bar, sweep_idx, entry_idx, end_bar) = render_progressive_candle_charts(
@@ -1618,6 +1876,8 @@ def generate_trading_short_video(
         fps = 24
         total_frames = int(duration * fps)
 
+        font_bold_xl = _get_system_font(44, bold=True)
+        font_bold_hook = _get_system_font(30, bold=True)
         font_bold_lg = _get_system_font(30, bold=True)
         font_bold_md = _get_system_font(24, bold=True)
         font_bold_sm = _get_system_font(20, bold=True)
@@ -1678,8 +1938,10 @@ def generate_trading_short_video(
         else:
             method_badge = "◆ SMART MONEY"
 
+        chunk_idx = 0
         for frame_idx in range(total_frames):
             progress = (frame_idx + 1) / total_frames
+            t_sec = frame_idx / fps
 
             # Determine current phase and current bar index k
             cur_phase = 0
@@ -1693,6 +1955,7 @@ def generate_trading_short_video(
                     break
 
             active_chart = progressive_charts.get(cur_k, progressive_charts[start_bar])
+            active_chart = _apply_subtle_camera_zoom(active_chart, progress)
 
             canvas = Image.new("RGB", (w, h), color=(13, 17, 23))
             draw = ImageDraw.Draw(canvas)
@@ -1705,6 +1968,18 @@ def generate_trading_short_video(
 
             # Paste Full-Screen Unobstructed Chart (y: 120 to 1740)
             canvas.paste(active_chart, (0, 120))
+
+            # Phase 1: Clean 0-2.2s Hook Pill (fades cleanly after opening seconds)
+            if t_sec <= 2.2:
+                _draw_hook_banner(draw, hook_banner, w, 175, font_bold_hook)
+
+            # Phase 1: Clean 2-3 Word Kinetic Captions (lower-safe-zone above divider)
+            while chunk_idx < len(caption_chunks) - 1 and t_sec > caption_chunks[chunk_idx][1]:
+                chunk_idx += 1
+            if caption_chunks:
+                c_start, c_end, c_text = caption_chunks[chunk_idx]
+                if c_start <= t_sec <= c_end + 0.25:
+                    _draw_kinetic_caption(draw, c_text, w, 1590, font_bold_xl)
 
             # Bottom Lower-Third Points (NO BOXES! Clean, hyper-professional open typography)
             tag_text, main_text, sub_text, tag_color = points[cur_phase]

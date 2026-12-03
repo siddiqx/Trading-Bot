@@ -240,7 +240,7 @@ def run_automated_content_schedule(
     Executes the daily (2 pairs x 2 methodologies, max 3/day) and weekly educational
     (max 3/week, non-repeating) Reels/Shorts pipeline without duplicating content.
     """
-    from core.marketing.shorts_generator import generate_trading_short_video
+    from core.marketing.shorts_generator import VIRAL_FORMAT_MODES, generate_trading_short_video
     from core.marketing.social_autopublisher import (
         build_unique_youtube_first_comment,
         format_premium_reel_caption,
@@ -268,17 +268,20 @@ def run_automated_content_schedule(
     pair_a, pair_b = rotated_pool[0], rotated_pool[1] if len(rotated_pool) > 1 else rotated_pool[0]
 
     daily_targets = [(pair_a, meth_a), (pair_b, meth_b)]
-    for pair, methodology in daily_targets:
+    for slot_idx, (pair, methodology) in enumerate(daily_targets):
         if not can_publish_daily_analysis(pair, methodology, now_utc=ref, session=session):
             continue
-        v_bytes, _ = generate_trading_short_video(
+        fmt_mode = VIRAL_FORMAT_MODES[(ref.timetuple().tm_yday + slot_idx) % len(VIRAL_FORMAT_MODES)]
+        v_bytes, short_meta = generate_trading_short_video(
             pair=pair,
             timeframe="15M",
             voice_enabled=True,
             style=methodology,
+            format_mode=fmt_mode,
         )
         if not v_bytes:
             continue
+        hook_title = (short_meta or {}).get("title") or f"{pair} Live {methodology.upper()} Breakdown"
         bullets = [
             f"1H CCRS macro flow aligned on {pair}",
             f"15M {methodology.upper()} liquidity & structure sweep",
@@ -287,7 +290,7 @@ def run_automated_content_schedule(
         caption = format_premium_reel_caption(
             pair=pair,
             methodology=methodology,
-            headline=f"{pair} Live {methodology.upper()} Market Breakdown",
+            headline=hook_title,
             bullets=bullets,
             is_educational=False,
         )
@@ -296,7 +299,7 @@ def run_automated_content_schedule(
             if dry_run
             else publish_to_youtube_shorts(
                 v_bytes,
-                title=f"{pair} {methodology.upper()} Live Analysis | QuantFlow FX",
+                title=f"{hook_title} #Shorts",
                 description=caption,
                 playlist_title=playlist_map.get(methodology.lower(), "QuantFlow FX Live Breakdowns"),
                 first_comment=build_unique_youtube_first_comment(pair, methodology, is_educational=False),

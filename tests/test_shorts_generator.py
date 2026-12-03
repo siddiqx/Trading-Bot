@@ -399,6 +399,76 @@ class TestShortsGenerator(unittest.TestCase):
         res2 = build_live_youtube_comments("EURUSD", "15M", "today-ny", candle_df=df_live, variant=1)
         self.assertNotEqual(res["comments"][0], res2["comments"][0])
 
+    def test_phase1_kinetic_captions_and_hook_banner(self):
+        """Phase 1: Verify WordBoundary & fallback kinetic caption chunking and clean rendering."""
+        from PIL import Image, ImageDraw
+        from core.marketing.shorts_generator import (
+            _build_kinetic_caption_chunks,
+            _draw_kinetic_caption,
+            _draw_hook_banner,
+            _get_system_font,
+        )
+
+        # 1. Exact WordBoundary timings
+        timings = [
+            (0.0, 0.3, "Ninety"),
+            (0.3, 0.6, "percent"),
+            (0.6, 0.9, "got"),
+            (0.9, 1.3, "trapped"),
+            (1.3, 1.6, "here."),
+        ]
+        chunks = _build_kinetic_caption_chunks("Ninety percent got trapped here.", 2.0, word_timings=timings)
+        self.assertGreaterEqual(len(chunks), 2)
+        self.assertLess(chunks[0][0], chunks[0][1])
+
+        # 2. Proportional fallback when word_timings is empty
+        fallback_chunks = _build_kinetic_caption_chunks("Clean liquidity sweep into take profit.", 4.0, word_timings=None)
+        self.assertGreaterEqual(len(fallback_chunks), 2)
+        self.assertAlmostEqual(fallback_chunks[-1][1], 4.0, places=2)
+
+        # 3. Clean PIL rendering without exceptions
+        canvas = Image.new("RGB", (1080, 1920), color=(13, 17, 23))
+        draw = ImageDraw.Draw(canvas)
+        _draw_hook_banner(draw, "90% GOT TRAPPED ON EUR/USD", 1080, 175, _get_system_font(30, bold=True))
+        _draw_kinetic_caption(draw, "90% GOT TRAPPED", 1080, 1590, _get_system_font(44, bold=True))
+
+    def test_phase2_subtle_camera_zoom_seamless_loop(self):
+        """Phase 2: Verify camera zoom preserves (1080, 1620) and returns 1.00x at start/end for seamless looping."""
+        from PIL import Image
+        from core.marketing.shorts_generator import _apply_subtle_camera_zoom
+
+        img = Image.new("RGB", (1080, 1620), color=(20, 25, 35))
+        start_img = _apply_subtle_camera_zoom(img, 0.0)
+        mid_img = _apply_subtle_camera_zoom(img, 0.5)
+        end_img = _apply_subtle_camera_zoom(img, 1.0)
+
+        self.assertEqual(start_img.size, (1080, 1620))
+        self.assertEqual(mid_img.size, (1080, 1620))
+        self.assertEqual(end_img.size, (1080, 1620))
+        self.assertIs(start_img, img)
+        self.assertIs(end_img, img)
+
+    def test_phase3_viral_format_rotation(self):
+        """Phase 3: Verify all 4 high-retention viral formats generate distinct hooks, titles, and loop scripts."""
+        from core.marketing.shorts_generator import (
+            VIRAL_FORMAT_MODES,
+            apply_viral_format_to_script,
+            get_script_for_pair_and_style,
+        )
+
+        base = get_script_for_pair_and_style("EURUSD", style="ict", direction="SHORT")
+        titles = set()
+        hooks = set()
+        for fmt in VIRAL_FORMAT_MODES:
+            adapted = apply_viral_format_to_script(base, "EURUSD", style="ict", format_mode=fmt)
+            self.assertEqual(adapted["format_mode"], fmt)
+            self.assertTrue(adapted.get("hook_banner"))
+            self.assertTrue(adapted.get("voiceover"))
+            titles.add(adapted["title"])
+            hooks.add(adapted["hook_banner"])
+        self.assertEqual(len(titles), 4)
+        self.assertEqual(len(hooks), 4)
+
 
 if __name__ == "__main__":
     unittest.main()
