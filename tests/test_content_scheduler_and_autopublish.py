@@ -276,3 +276,73 @@ def test_instagram_webhook_bridge(monkeypatch):
     assert res["via"] == "webhook"
     assert captured["url"] == "https://hook.eu2.make.com/test123"
     assert "wb_reel.mp4" in captured["body"]
+
+
+def test_curriculum_has_200_plus_aligned_topics_and_6_playlists():
+    from core.marketing.content_curriculum import (
+        ALL_PLAYLISTS,
+        CURRICULUM_TOPICS,
+        PLAYLIST_ICT_COURSE,
+        get_next_unposted_topic_for_playlist,
+    )
+    from core.marketing.shorts_generator import apply_viral_format_to_script, get_script_for_pair_and_style
+
+    assert len(CURRICULUM_TOPICS) >= 200
+    keys = [t["topic_key"] for t in CURRICULUM_TOPICS]
+    assert len(keys) == len(set(keys))
+    playlists_present = {t["playlist"] for t in CURRICULUM_TOPICS}
+    assert playlists_present == set(ALL_PLAYLISTS)
+
+    for topic in CURRICULUM_TOPICS:
+        assert len(topic["steps"]) == 5
+        assert topic["chart_mode"] in ("ict", "smc", "pa", "ind_ema", "ind_bb", "quiz")
+        assert topic["badge"]
+        assert topic["hook"]
+        assert topic["title"]
+        assert topic["core"]
+
+    # ICT Complete Course advances sequentially Ep. 01 -> Ep. 02 -> Ep. 03
+    ep1 = get_next_unposted_topic_for_playlist(PLAYLIST_ICT_COURSE, [])
+    ep2 = get_next_unposted_topic_for_playlist(PLAYLIST_ICT_COURSE, [ep1["topic_key"]])
+    ep3 = get_next_unposted_topic_for_playlist(PLAYLIST_ICT_COURSE, [ep1["topic_key"], ep2["topic_key"]])
+    assert ep1["episode_num"] == 1 and ep2["episode_num"] == 2 and ep3["episode_num"] == 3
+
+    # Script builder aligns points, badge, chart_mode, and voiceover with topic
+    base = get_script_for_pair_and_style(ep1["pair"], style=ep1["methodology"], direction="LONG")
+    aligned = apply_viral_format_to_script(base, ep1["pair"], style=ep1["methodology"], strategy_topic=ep1)
+    assert aligned["points"] == ep1["steps"]
+    assert aligned["badge"] == ep1["badge"]
+    assert aligned["chart_mode"] == ep1["chart_mode"]
+    assert "Episode 1" in aligned["voiceover"]
+
+
+def test_spaced_auto_slots_morning_evening_weekend(db_session, monkeypatch):
+    from core.marketing.content_scheduler import run_automated_content_schedule
+
+    monkeypatch.delenv("ENABLE_YOUTUBE_AUTOPOST", raising=False)
+    monkeypatch.setattr(
+        "core.marketing.shorts_generator.generate_trading_short_video",
+        lambda **kwargs: (b"fake_mp4_bytes", {"ig_caption": "cap", "title": (kwargs.get("strategy_topic") or {}).get("title", "Setup")}),
+    )
+
+    # 12:15 UTC Mon -> morning slot (1 action reel)
+    mon_am = datetime(2026, 12, 7, 12, 15, tzinfo=timezone.utc)
+    res_am = run_automated_content_schedule(now_utc=mon_am, session=db_session, slot="auto")
+    assert res_am["slot"] == "morning"
+    assert len(res_am["daily_published"]) == 1
+    assert res_am["education_published"] is None
+
+    # 22:15 UTC Mon -> evening slot (1 structured education/course/trap reel)
+    mon_pm = datetime(2026, 12, 7, 22, 15, tzinfo=timezone.utc)
+    res_pm = run_automated_content_schedule(now_utc=mon_pm, session=db_session, slot="auto")
+    assert res_pm["slot"] == "evening"
+    assert len(res_pm["daily_published"]) == 0
+    assert res_pm["education_published"] is not None
+
+    # 14:15 UTC Sat -> weekend study slot (ICT Course sequential Ep 01)
+    sat = datetime(2026, 12, 12, 14, 15, tzinfo=timezone.utc)
+    res_sat = run_automated_content_schedule(now_utc=sat, session=db_session, slot="auto")
+    assert res_sat["slot"] == "weekend"
+    assert len(res_sat["daily_published"]) == 0
+    assert res_sat["education_published"] is not None
+    assert "ict_course_01_" in res_sat["education_published"]["topic_key"]

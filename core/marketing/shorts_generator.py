@@ -724,8 +724,8 @@ def apply_viral_format_to_script(
     strategy_topic: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Phase 3: Combines a specific non-repeating Forex strategy topic (ICT, SMC, PA,
-    Candlestick, or Indicator) with one of 4 balanced high-engagement angles.
+    Phase 3+: Combines a structured curriculum topic (or strategy topic) with
+    aligned playlist framing, voiceover, 5-stage lower-third steps, and chart mode.
     """
     out = dict(config)
     norm_pair = pair.upper().replace("/", "").replace("=", "").strip()
@@ -738,51 +738,92 @@ def apply_viral_format_to_script(
     fmt = (format_mode or "strategy_blueprint").lower().strip()
 
     topic = strategy_topic or STRATEGY_TOPIC_POOL[0]
-    t_name = topic["name"]
-    t_hook = topic["hook"]
-    t_core = topic["core"]
+    t_key = topic.get("topic_key") or topic.get("key") or "custom_topic"
+    t_name = topic.get("title") or topic.get("name") or "Institutional Setup"
+    t_hook = topic.get("hook") or t_name.upper()
+    t_core = topic.get("core") or ""
+    playlist = topic.get("playlist", "")
+    chart_mode = topic.get("chart_mode") or style.lower().strip()
 
-    if fmt == "challenge_diary":
-        out["hook_banner"] = f"$5K BOT · {t_name.upper()}"
-        out["title"] = f"$5,000 Bot Diary: {t_name} on {display_pair}"
+    if topic.get("badge"):
+        out["badge"] = topic["badge"]
+    if topic.get("steps") and len(topic["steps"]) == 5:
+        out["points"] = list(topic["steps"])
+
+    # Structured Playlist-Aligned Scripts (100% context, voice, captions & chart alignment)
+    if "ICT Complete Course" in playlist:
+        ep = topic.get("episode_num")
+        ep_label = f"Episode {ep}" if ep else "this lesson"
+        out["hook_banner"] = t_hook
+        out["title"] = t_name
         out["voiceover"] = (
-            f"Day-to-day on our five thousand dollar prop challenge using the {t_name} model on {spoken_pair}. "
+            f"ICT Complete Course, {ep_label}, on {spoken_pair}. "
             f"{t_core} "
-            f"Our Python bot sized this {action_word} automatically at fixed risk targeting one point five R. "
-            f"Live trades are tracked free in Telegram, and watch how {t_name} played out on..."
+            f"Notice how clean structure gives a {action_word} entry with a protected stop and a one to one point five R target. "
+            f"Subscribe and follow the playlist for the next episode on..."
         )
-    elif fmt == "chart_quiz":
-        out["hook_banner"] = f"BUY OR SELL? ({t_name.upper()})"
-        out["title"] = f"Buy or Sell? {t_name} on {display_pair}"
+    elif "How-To" in playlist:
+        out["hook_banner"] = t_hook
+        out["title"] = t_name
+        out["voiceover"] = (
+            f"{t_name}, explained cleanly on {spoken_pair}. "
+            f"{t_core} "
+            f"Applying this rule keeps your {action_word} invalidation protected and targets a clean one point five R. "
+            f"Save this guide for your next session and check the playlist for..."
+        )
+    elif "Why 90% Lose" in playlist:
+        out["hook_banner"] = t_hook
+        out["title"] = t_name
+        out["voiceover"] = (
+            f"{t_name} on {spoken_pair}. "
+            f"{t_core} "
+            f"Once weak hands get swept, the real {action_word} sets up cleanly with a protected stop and one point five R target. "
+            f"Stop being the liquidity, and see how smart money executed on..."
+        )
+    elif "Guess Buy or Sell" in playlist or fmt == "chart_quiz":
+        chart_mode = "quiz"
+        out["hook_banner"] = t_hook if "BUY OR SELL" in t_hook else f"BUY OR SELL? ({t_name.upper()[:24]})"
+        out["title"] = t_name if "Buy or Sell" in t_name else f"Buy or Sell? {t_name} on {display_pair}"
         out["voiceover"] = (
             f"Buy or sell here on {spoken_pair} using {t_name}? Comment your call before the candle expands. "
             f"{t_core} "
-            f"That gives a clean {action_word} entry with a tight stop and a one point five R target. "
-            f"Save this {t_name} checklist and test yourself on..."
+            f"The confirmed move is a {action_word} with a protected stop and a one point five R target. "
+            f"Save this {t_name} quiz and test your chart reading on..."
+        )
+    elif "Bot & Live Journal" in playlist or fmt == "challenge_diary":
+        out["hook_banner"] = t_hook if "$5K" in t_hook else f"$5K BOT · {t_name.upper()[:24]}"
+        out["title"] = t_name if "$5K" in t_name else f"$5,000 Bot Diary: {t_name} on {display_pair}"
+        out["voiceover"] = (
+            f"Inside our five thousand dollar prop bot journal on {spoken_pair} using {t_name}. "
+            f"{t_core} "
+            f"Our Python engine sized this {action_word} at fixed zero point five percent risk targeting one point five R. "
+            f"Live setups are posted free in Telegram, and watch how {t_name} played out on..."
         )
     elif fmt == "quant_insight":
-        out["hook_banner"] = f"QUANT RULE: {t_hook}"
+        out["hook_banner"] = f"QUANT RULE: {t_hook[:26]}"
         out["title"] = f"{t_name} Quant Rule on {display_pair}"
         out["voiceover"] = (
             f"Here is how we turn {t_name} into a repeatable rule on {spoken_pair}. "
             f"{t_core} "
-            f"Backtesting shows keeping stops above fifteen pips and targeting one point five R avoids spread noise. "
+            f"Keeping stops beyond fifteen pips or two ATR and targeting one point five R avoids spread noise. "
             f"Save this setup for your next session, because..."
         )
     else:
-        # strategy_blueprint: clean, high-value strategy breakdown (zero cliché)
+        # High-Probability Strategy / Clean Strategy Blueprint
         out["hook_banner"] = t_hook
-        out["title"] = f"{t_name} Strategy on {display_pair} ({action_word})"
+        out["title"] = t_name if display_pair in t_name or norm_pair in t_name else f"{t_name} on {display_pair} ({action_word})"
         out["voiceover"] = (
             f"Here is the exact {t_name} setup on {spoken_pair}. "
             f"{t_core} "
             f"Enter on confirmation with your stop beyond the swing and target a clean one to one point five R. "
-            f"Free live setups are shared in our Telegram, and watch how {t_name} sets up on..."
+            f"Free live setups are shared in our Telegram, and watch how this plays out on..."
         )
 
     out["format_mode"] = fmt
-    out["topic_key"] = topic["key"]
+    out["topic_key"] = t_key
     out["topic_name"] = t_name
+    out["playlist"] = playlist
+    out["chart_mode"] = chart_mode
     return out
 
 
@@ -1207,7 +1248,8 @@ def render_progressive_candle_charts(
     direction: str = "LONG",
     num_bars: int = 45,
     style: str = "smc",
-    trade: Optional[Dict[str, Any]] = None
+    trade: Optional[Dict[str, Any]] = None,
+    chart_mode: Optional[str] = None,
 ) -> Tuple[Dict[int, Image.Image], Tuple[int, int, int, int]]:
     """
     Renders progressive bar-by-bar replay candle frames tailored to the selected methodology:
@@ -1334,6 +1376,15 @@ def render_progressive_candle_charts(
 
     start_bar = max(5, sweep_idx - 2)
     end_bar = len(bars)
+    cmode = (chart_mode or st or "smc").lower().strip()
+
+    close_series = pd.Series(closes, dtype=float)
+    ema20_vals = close_series.ewm(span=20, adjust=False).mean().values
+    ema50_vals = close_series.ewm(span=50, adjust=False).mean().values
+    bb_mid_vals = close_series.rolling(window=20, min_periods=1).mean().values
+    bb_std_vals = close_series.rolling(window=20, min_periods=1).std(ddof=0).fillna(0.0).values
+    bb_up_vals = bb_mid_vals + 2.0 * bb_std_vals
+    bb_lo_vals = bb_mid_vals - 2.0 * bb_std_vals
 
     progressive_charts: Dict[int, Image.Image] = {}
 
@@ -1538,6 +1589,27 @@ def render_progressive_candle_charts(
             rect = patches.Rectangle((idx - 0.38, rect_y), 0.76, rect_h, facecolor=body_color, edgecolor=edge_color, linewidth=1.2, zorder=3)
             ax.add_patch(rect)
 
+        # Chart-mode indicator / quiz overlays aligned with topic
+        if cmode == "ind_ema" and k > 2:
+            x_idx = np.arange(k)
+            ax.plot(x_idx, ema20_vals[:k], color="#00e5ff", linewidth=2.0, alpha=0.9, label="20 EMA", zorder=4)
+            ax.plot(x_idx, ema50_vals[:k], color="#ffb300", linewidth=2.0, alpha=0.85, linestyle="--", label="50 EMA", zorder=4)
+            ax.text(2, float(ema20_vals[2]), "20 EMA", color="#00e5ff", fontsize=11, fontweight="bold", va="bottom", zorder=6)
+        elif cmode == "ind_bb" and k > 2:
+            x_idx = np.arange(k)
+            ax.plot(x_idx, bb_up_vals[:k], color="#00e5ff", linewidth=1.6, alpha=0.85, zorder=4)
+            ax.plot(x_idx, bb_lo_vals[:k], color="#00e5ff", linewidth=1.6, alpha=0.85, zorder=4)
+            ax.plot(x_idx, bb_mid_vals[:k], color="#ffb300", linewidth=1.2, linestyle=":", alpha=0.8, zorder=4)
+            ax.fill_between(x_idx, bb_lo_vals[:k], bb_up_vals[:k], color="#00e5ff", alpha=0.07, zorder=1)
+        elif cmode == "quiz" and k <= entry_idx:
+            ax.text(
+                len(bars) * 0.52, closes[k - 1] + risk_dist * 0.55,
+                "BUY OR SELL?  [COMMENT NOW]",
+                color="#ffd700", fontsize=13, fontweight="bold", ha="center", va="center",
+                bbox=dict(boxstyle="round,pad=0.35", facecolor="#12161e", edgecolor="#ffd700", linewidth=1.5),
+                zorder=8,
+            )
+
         # TradingView Live Price Line & Quote Badge on Active Candle
         cur_price = closes[k - 1]
         is_cur_bull = closes[k - 1] >= opens[k - 1]
@@ -1713,6 +1785,21 @@ def _draw_kinetic_caption(
         x_cursor += word_widths[idx] + space_w
 
 
+def _fit_text_to_width(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    font: ImageFont.FreeTypeFont,
+    max_width: float,
+) -> str:
+    """Truncates text cleanly with ellipsis so it never overflows canvas bounds."""
+    clean = str(text or "").strip()
+    if not clean or draw.textlength(clean, font=font) <= max_width:
+        return clean
+    while len(clean) > 4 and draw.textlength(clean + "...", font=font) > max_width:
+        clean = clean[:-1].rstrip()
+    return clean + "..."
+
+
 def _draw_hook_banner(
     draw: ImageDraw.ImageDraw,
     text: str,
@@ -1723,7 +1810,7 @@ def _draw_hook_banner(
     """Renders a clean, minimal 0-2.2s hook pill near top of chart without clutter."""
     if not text:
         return
-    clean = text.upper().strip()
+    clean = _fit_text_to_width(draw, text.upper().strip(), font, canvas_w - 140)
     tw = draw.textlength(clean, font=font)
     pad_x, pad_y = 24, 12
     draw.rounded_rectangle(
@@ -1897,7 +1984,7 @@ def generate_trading_short_video(
 
         # 3. Render Progressive Bar Replay Stages (1080x1620)
         progressive_charts, (start_bar, sweep_idx, entry_idx, end_bar) = render_progressive_candle_charts(
-            candle_df, norm_pair, direction=dir_to_use, style=st, trade=trade
+            candle_df, norm_pair, direction=dir_to_use, style=st, trade=trade, chart_mode=config.get("chart_mode")
         )
 
         # 4. Stream 1080x1920 Frames into ffmpeg with Continuous Live Candle Replay
@@ -1966,6 +2053,7 @@ def generate_trading_short_video(
             method_badge = "◆ ICT MODEL"
         else:
             method_badge = "◆ SMART MONEY"
+        header_badge = f"◆ {config['badge']}" if config.get("badge") else f"{method_badge} · {norm_pair} · {timeframe}"
 
         chunk_idx = 0
         for frame_idx in range(total_frames):
@@ -1990,9 +2078,9 @@ def generate_trading_short_video(
             draw = ImageDraw.Draw(canvas)
 
             # Two-row Top Header (Zero text overlap, clean QuantFlow FX branding)
-            draw.text((60, 32), f"{method_badge} · {norm_pair} · {timeframe}", font=font_bold_md, fill=(255, 215, 0))
+            draw.text((60, 32), _fit_text_to_width(draw, header_badge, font_bold_md, w - 340), font=font_bold_md, fill=(255, 215, 0))
             draw.text((w - 60, 34), "QUANTFLOW FX", font=font_bold_sm, fill=(0, 229, 255), anchor="ra")
-            draw.text((60, 72), config["title"], font=font_bold_md, fill=(215, 220, 230))
+            draw.text((60, 72), _fit_text_to_width(draw, config["title"], font_bold_md, w - 120), font=font_bold_md, fill=(215, 220, 230))
             draw.line([60, 112, w - 60, 112], fill=(30, 34, 45), width=1)
 
             # Paste Full-Screen Unobstructed Chart (y: 120 to 1740)
@@ -2015,8 +2103,8 @@ def generate_trading_short_video(
 
             draw.line([60, 1750, w - 60, 1750], fill=(30, 34, 45), width=1)
             draw.text((w // 2, 1785), tag_text, font=font_bold_sm, fill=tag_color, anchor="mm")
-            draw.text((w // 2, 1830), main_text, font=font_bold_lg, fill=(255, 255, 255), anchor="mm")
-            draw.text((w // 2, 1875), sub_text, font=font_reg_md, fill=(150, 155, 165), anchor="mm")
+            draw.text((w // 2, 1830), _fit_text_to_width(draw, main_text, font_bold_lg, w - 120), font=font_bold_lg, fill=(255, 255, 255), anchor="mm")
+            draw.text((w // 2, 1875), _fit_text_to_width(draw, sub_text, font_reg_md, w - 120), font=font_reg_md, fill=(150, 155, 165), anchor="mm")
 
             proc.stdin.write(canvas.tobytes())
 

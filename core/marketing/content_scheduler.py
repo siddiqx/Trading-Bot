@@ -229,19 +229,64 @@ def record_content_publication(
     return c_hash
 
 
+def _get_posted_topic_keys(session: Optional[Session] = None) -> List[str]:
+    """Returns all previously logged topic_keys from content_publication_log."""
+    from app.database.models import ContentPublicationLogModel
+    from core.persistence import _session_scope
+
+    with _session_scope(session) as db:
+        rows = (
+            db.query(ContentPublicationLogModel.topic_key)
+            .filter(ContentPublicationLogModel.topic_key.isnot(None))
+            .order_by(ContentPublicationLogModel.id.desc())
+            .limit(500)
+            .all()
+        )
+        return [r[0] for r in rows if r and r[0]]
+
+
+def pick_structured_slot_topic(
+    playlist_title: str,
+    now_utc: Optional[datetime] = None,
+    session: Optional[Session] = None,
+) -> Optional[Dict[str, Any]]:
+    """Selects the next unposted topic for `playlist_title` from the 212-topic curriculum."""
+    from core.marketing.content_curriculum import get_next_unposted_topic_for_playlist
+
+    ref = now_utc or datetime.now(timezone.utc)
+    posted = _get_posted_topic_keys(session=session)
+    return get_next_unposted_topic_for_playlist(
+        playlist_title=playlist_title,
+        posted_topic_keys=posted,
+        day_seed=ref.timetuple().tm_yday,
+    )
+
+
 def run_automated_content_schedule(
     now_utc: Optional[datetime] = None,
     session: Optional[Session] = None,
     include_education: bool = True,
     pairs_pool: Optional[List[str]] = None,
     dry_run: bool = False,
+    slot: str = "all",
 ) -> Dict[str, Any]:
     """
-    Executes the daily (2 pairs x 2 methodologies, max 3/day) and weekly educational
-    (max 3/week, non-repeating) Reels/Shorts pipeline without duplicating content.
+    Executes the structured Reels/Shorts pipeline without duplicating content.
+    Supports spaced optimal-window publishing via `slot`:
+      - 'morning': 1 actionable Strategy / Quiz / $5K Bot reel (12:15 UTC Mon-Fri)
+      - 'evening': 1 ICT Course / How-To / Trap Breakdown reel (22:15 UTC Mon-Fri)
+      - 'weekend': 1 sequential ICT Course / How-To reel (14:15 UTC Sat-Sun)
+      - 'all':     Full daily + education cycle (default for manual & test runs)
     """
+    from core.marketing.content_curriculum import (
+        PLAYLIST_BOT_JOURNAL,
+        PLAYLIST_HOW_TO,
+        PLAYLIST_ICT_COURSE,
+        PLAYLIST_QUIZ,
+        PLAYLIST_STRATEGIES,
+        PLAYLIST_TRAPS,
+    )
     from core.marketing.shorts_generator import (
-        STRATEGY_TOPIC_POOL,
         VIRAL_FORMAT_MODES,
         generate_trading_short_video,
     )
@@ -253,119 +298,161 @@ def run_automated_content_schedule(
     )
 
     ref = now_utc or datetime.now(timezone.utc)
+    slot_norm = (slot or "all").lower().strip()
+    if slot_norm == "auto":
+        if ref.weekday() >= 5:
+            slot_norm = "weekend"
+        elif ref.hour < 17:
+            slot_norm = "morning"
+        else:
+            slot_norm = "evening"
+
     pool = pairs_pool or ["EURUSD", "USDCAD", "USDCHF", "AUDUSD", "XAUUSD"]
     summary: Dict[str, Any] = {
         "day_key": ref.strftime("%Y-%m-%d"),
         "week_key": ref.strftime("%Y-W%W"),
+        "slot": slot_norm,
         "daily_published": [],
         "education_published": None,
     }
 
     meth_a, meth_b = get_daily_methodology_pair(ref)
-    playlist_map = {
-        "ict": "ICT Liquidity Sweeps & FVG",
-        "smc": "SMC Order Block Setups",
-        "pa": "Price Action Live Structure",
-    }
     day_offset = ref.timetuple().tm_yday % len(pool)
     rotated_pool = pool[day_offset:] + pool[:day_offset]
     pair_a, pair_b = rotated_pool[0], rotated_pool[1] if len(rotated_pool) > 1 else rotated_pool[0]
 
-    daily_targets = [(pair_a, meth_a), (pair_b, meth_b)]
-    for slot_idx, (pair, methodology) in enumerate(daily_targets):
-        if not can_publish_daily_analysis(pair, methodology, now_utc=ref, session=session):
-            continue
-        fmt_mode = VIRAL_FORMAT_MODES[(ref.timetuple().tm_yday + slot_idx) % len(VIRAL_FORMAT_MODES)]
-        topic = STRATEGY_TOPIC_POOL[(ref.timetuple().tm_yday * 2 + slot_idx) % len(STRATEGY_TOPIC_POOL)]
-        v_bytes, short_meta = generate_trading_short_video(
-            pair=pair,
-            timeframe="15M",
-            voice_enabled=True,
-            style=methodology,
-            format_mode=fmt_mode,
-            strategy_topic=topic,
-        )
-        if not v_bytes:
-            continue
-        hook_title = (short_meta or {}).get("title") or f"{topic['name']} on {pair}"
-        bullets = [
-            f"Strategy: {topic['name']} ({topic['category']})",
-            f"Setup: {topic['core']}",
-            "Strict 1:1.50R risk-to-reward with protected invalidation",
-        ]
-        caption = format_premium_reel_caption(
-            pair=pair,
-            methodology=methodology,
-            headline=hook_title,
-            bullets=bullets,
-            is_educational=False,
-        )
-        yt_res = (
-            {"ok": False, "skipped": True, "reason": "dry_run"}
-            if dry_run
-            else publish_to_youtube_shorts(
-                v_bytes,
-                title=f"{hook_title} #Shorts",
-                description=caption,
-                playlist_title=playlist_map.get(methodology.lower(), "QuantFlow FX Live Breakdowns"),
-                first_comment=build_unique_youtube_first_comment(pair, methodology, is_educational=False),
-            )
-        )
-        ig_res = (
-            {"ok": False, "skipped": True, "reason": "dry_run"}
-            if dry_run
-            else publish_reel_to_instagram_bytes(
-                v_bytes,
-                caption=caption,
-                filename_hint=f"{ref.strftime('%Y%m%d')}_{pair}_{methodology}",
-            )
-        )
-        platforms = ["youtube_shorts"]
-        if ig_res.get("ok"):
-            platforms.append("instagram_reels")
-        ext_ids = [x for x in (yt_res.get("video_id"), ig_res.get("media_id")) if x]
-        c_hash = (
-            "dry_run"
-            if dry_run
-            else record_content_publication(
-                post_kind="DAILY_ANALYSIS",
-                pair=pair,
-                methodology=methodology,
-                topic_key=None,
-                platform=",".join(platforms),
-                caption_preview=caption,
-                external_post_id="|".join(ext_ids) if ext_ids else None,
-                now_utc=ref,
-                session=session,
-            )
-        )
-        summary["daily_published"].append(
-            {
-                "pair": pair,
-                "methodology": methodology,
-                "content_hash": c_hash,
-                "youtube": yt_res,
-                "instagram": ig_res,
-            }
-        )
+    # Balanced daily playlist rotation (zero random guessing)
+    action_playlists = [PLAYLIST_STRATEGIES, PLAYLIST_QUIZ, PLAYLIST_BOT_JOURNAL]
+    edu_playlists = [PLAYLIST_ICT_COURSE, PLAYLIST_HOW_TO, PLAYLIST_TRAPS]
 
-    if include_education:
-        topic = pick_next_education_topic(now_utc=ref, session=session)
+    run_daily = slot_norm in ("all", "morning")
+    run_edu = include_education and slot_norm in ("all", "evening", "weekend")
+
+    daily_targets = [(pair_a, meth_a)] if slot_norm == "morning" else [(pair_a, meth_a), (pair_b, meth_b)]
+    if run_daily:
+        for slot_idx, (pair, methodology) in enumerate(daily_targets):
+            if not can_publish_daily_analysis(pair, methodology, now_utc=ref, session=session):
+                continue
+            target_playlist = action_playlists[(ref.timetuple().tm_yday + slot_idx) % len(action_playlists)]
+            topic = pick_structured_slot_topic(target_playlist, now_utc=ref, session=session)
+            topic_pair = pair if slot_norm == "all" else (topic or {}).get("pair", pair)
+            topic_meth = methodology if slot_norm == "all" else (topic or {}).get("methodology", methodology)
+            fmt_mode = "chart_quiz" if target_playlist == PLAYLIST_QUIZ else (
+                "challenge_diary" if target_playlist == PLAYLIST_BOT_JOURNAL else
+                VIRAL_FORMAT_MODES[(ref.timetuple().tm_yday + slot_idx) % len(VIRAL_FORMAT_MODES)]
+            )
+            v_bytes, short_meta = generate_trading_short_video(
+                pair=topic_pair,
+                timeframe="15M",
+                voice_enabled=True,
+                style=topic_meth,
+                format_mode=fmt_mode,
+                strategy_topic=topic,
+            )
+            if not v_bytes:
+                continue
+            hook_title = (short_meta or {}).get("title") or (topic or {}).get("title") or f"{topic_meth.upper()} Setup on {topic_pair}"
+            bullets = [
+                f"Playlist: {target_playlist}",
+                f"Concept: {(topic or {}).get('core', '15M sweep + confirmed close')}",
+                "Strict 1:1.50R risk-to-reward with protected invalidation",
+            ]
+            caption = format_premium_reel_caption(
+                pair=topic_pair,
+                methodology=topic_meth,
+                headline=hook_title,
+                bullets=bullets,
+                is_educational=False,
+            )
+            yt_res = (
+                {"ok": False, "skipped": True, "reason": "dry_run"}
+                if dry_run
+                else publish_to_youtube_shorts(
+                    v_bytes,
+                    title=f"{hook_title} #Shorts",
+                    description=caption,
+                    playlist_title=target_playlist,
+                    first_comment=build_unique_youtube_first_comment(topic_pair, topic_meth, is_educational=False),
+                )
+            )
+            ig_res = (
+                {"ok": False, "skipped": True, "reason": "dry_run"}
+                if dry_run
+                else publish_reel_to_instagram_bytes(
+                    v_bytes,
+                    caption=caption,
+                    filename_hint=f"{ref.strftime('%Y%m%d')}_{topic_pair}_{topic_meth}",
+                )
+            )
+            platforms = ["youtube_shorts"]
+            if ig_res.get("ok"):
+                platforms.append("instagram_reels")
+            ext_ids = [x for x in (yt_res.get("video_id"), ig_res.get("media_id")) if x]
+            c_hash = (
+                "dry_run"
+                if dry_run
+                else record_content_publication(
+                    post_kind="DAILY_ANALYSIS",
+                    pair=pair,
+                    methodology=methodology,
+                    topic_key=(topic or {}).get("topic_key"),
+                    platform=",".join(platforms),
+                    caption_preview=caption,
+                    external_post_id="|".join(ext_ids) if ext_ids else None,
+                    now_utc=ref,
+                    session=session,
+                )
+            )
+            summary["daily_published"].append(
+                {
+                    "pair": pair,
+                    "methodology": methodology,
+                    "playlist": target_playlist,
+                    "topic_key": (topic or {}).get("topic_key"),
+                    "content_hash": c_hash,
+                    "youtube": yt_res,
+                    "instagram": ig_res,
+                }
+            )
+
+    if run_edu:
+        edu_playlist = (
+            PLAYLIST_ICT_COURSE
+            if slot_norm == "weekend" and ref.weekday() == 5
+            else (
+                PLAYLIST_HOW_TO
+                if slot_norm == "weekend"
+                else edu_playlists[ref.timetuple().tm_yday % len(edu_playlists)]
+            )
+        )
+        topic = (
+            pick_structured_slot_topic(edu_playlist, now_utc=ref, session=session)
+            if slot_norm in ("evening", "weekend")
+            else pick_next_education_topic(now_utc=ref, session=session)
+        )
         if topic is not None:
             pair = topic.get("pair", "EURUSD")
             methodology = topic.get("methodology", "ict")
+            headline = topic.get("title") or topic.get("headline") or "Institutional FX Lesson"
+            bullets = topic.get("bullets") or [
+                f"Playlist: {topic.get('playlist', edu_playlist)}",
+                f"Core Rule: {topic.get('core', 'Wait for liquidity sweep + confirmation')}",
+                "Follow the full playlist for step-by-step mastery",
+            ]
             v_bytes, _ = generate_trading_short_video(
                 pair=pair,
                 timeframe="15M",
                 voice_enabled=True,
                 style=methodology,
+                strategy_topic=topic if "steps" in topic else None,
             )
             if v_bytes:
+                target_edu_playlist = topic.get("playlist", edu_playlist)
                 caption = format_premium_reel_caption(
                     pair=pair,
                     methodology=methodology,
-                    headline=topic["headline"],
-                    bullets=topic["bullets"],
+                    headline=headline,
+                    bullets=bullets,
                     is_educational=True,
                 )
                 yt_res = (
@@ -373,9 +460,9 @@ def run_automated_content_schedule(
                     if dry_run
                     else publish_to_youtube_shorts(
                         v_bytes,
-                        title=f"{topic['headline']} ({methodology.upper()})",
+                        title=f"{headline} #Shorts",
                         description=caption,
-                        playlist_title=playlist_map.get(methodology.lower(), "QuantFlow FX Trading Education"),
+                        playlist_title=target_edu_playlist,
                         first_comment=build_unique_youtube_first_comment(pair, methodology, is_educational=True),
                     )
                 )
@@ -409,6 +496,7 @@ def run_automated_content_schedule(
                 )
                 summary["education_published"] = {
                     "topic_key": topic["topic_key"],
+                    "playlist": target_edu_playlist,
                     "pair": pair,
                     "methodology": methodology,
                     "content_hash": c_hash,
@@ -426,14 +514,21 @@ if __name__ == "__main__":
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
     parser = argparse.ArgumentParser(description="CCRS Automated Content & Reels Scheduler")
-    parser.add_argument("--no-education", action="store_true", help="Skip weekly educational reel")
+    parser.add_argument("--no-education", action="store_true", help="Skip educational reel")
     parser.add_argument("--dry-run", action="store_true", help="Render & validate without publishing or logging to DB")
+    parser.add_argument(
+        "--slot",
+        default="auto",
+        choices=("auto", "all", "morning", "evening", "weekend"),
+        help="Time-window slot: auto selects morning/evening/weekend from UTC clock",
+    )
     args = parser.parse_args()
 
     init_db()
     result = run_automated_content_schedule(
         include_education=not args.no_education,
         dry_run=args.dry_run,
+        slot=args.slot,
     )
     print(json.dumps(result, indent=2, default=str))
 
