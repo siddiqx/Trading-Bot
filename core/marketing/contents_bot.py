@@ -1369,6 +1369,7 @@ def dispatch_automated_market_content(
             try:
                 from core.marketing.social_autopublisher import (
                     build_unique_youtube_first_comment,
+                    format_instagram_journal_caption,
                     format_premium_reel_caption,
                     publish_reel_to_instagram_bytes,
                     publish_to_youtube_shorts,
@@ -1391,9 +1392,19 @@ def dispatch_automated_market_content(
                     playlist_title="SMC Order Block Setups",
                     first_comment=build_unique_youtube_first_comment(pair, "smc", is_educational=False),
                 )
+                ig_journal_caption = format_instagram_journal_caption(
+                    pair=pair,
+                    headline=f"$5K Account Trade: {display_pair} {direction}",
+                    bullets=[
+                        f"Status: {status} on 15M liquidity + structure confirmation",
+                        "Fixed 0.50% risk ($25) with 2.0x ATR protected stop",
+                        "Full $5,000 challenge journal tracked live in Telegram",
+                    ],
+                    direction=direction,
+                )
                 publish_reel_to_instagram_bytes(
                     v_bytes,
-                    caption=yt_caption,
+                    caption=ig_journal_caption,
                     filename_hint=f"signal_{pair}_{status.lower()}",
                 )
             except Exception as yt_err:

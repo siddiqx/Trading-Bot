@@ -292,6 +292,7 @@ def run_automated_content_schedule(
     )
     from core.marketing.social_autopublisher import (
         build_unique_youtube_first_comment,
+        format_instagram_journal_caption,
         format_premium_reel_caption,
         publish_reel_to_instagram_bytes,
         publish_to_youtube_shorts,
@@ -375,15 +376,41 @@ def run_automated_content_schedule(
                     first_comment=build_unique_youtube_first_comment(topic_pair, topic_meth, is_educational=False),
                 )
             )
-            ig_res = (
-                {"ok": False, "skipped": True, "reason": "dry_run"}
-                if dry_run
-                else publish_reel_to_instagram_bytes(
-                    v_bytes,
-                    caption=caption,
-                    filename_hint=f"{ref.strftime('%Y%m%d')}_{topic_pair}_{topic_meth}",
+            if dry_run:
+                ig_res = {"ok": False, "skipped": True, "reason": "dry_run"}
+            elif slot_idx == 0:
+                # Instagram is strictly dedicated to $5,000 Account & Trade Journal (1x/day, human-tuned voice)
+                ig_topic = pick_structured_slot_topic(PLAYLIST_BOT_JOURNAL, now_utc=ref, session=session)
+                ig_pair = (ig_topic or {}).get("pair") or (pair if pair != "XAUUSD" else "EURUSD")
+                ig_meth = (ig_topic or {}).get("methodology") or "smc"
+                ig_bytes, ig_meta = generate_trading_short_video(
+                    pair=ig_pair,
+                    timeframe="15M",
+                    voice_enabled=True,
+                    style=ig_meth,
+                    format_mode="instagram_5k_journal",
+                    strategy_topic=ig_topic,
                 )
-            )
+                if ig_bytes:
+                    ig_headline = (ig_meta or {}).get("title") or f"$5,000 Account Journal: {ig_pair} Trade"
+                    ig_caption = format_instagram_journal_caption(
+                        pair=ig_pair,
+                        headline=ig_headline,
+                        bullets=[
+                            "Fixed 0.50% risk ($25 max) per $5K challenge setup",
+                            "Waited for clean liquidity sweep + 15M confirmation",
+                            "1:1.50R target logged transparently in Telegram",
+                        ],
+                    )
+                    ig_res = publish_reel_to_instagram_bytes(
+                        ig_bytes,
+                        caption=ig_caption,
+                        filename_hint=f"{ref.strftime('%Y%m%d')}_{ig_pair}_5k_journal",
+                    )
+                else:
+                    ig_res = {"ok": False, "skipped": True, "reason": "no_clean_5k_setup"}
+            else:
+                ig_res = {"ok": False, "skipped": True, "reason": "instagram_1_per_day_cap"}
             platforms = ["youtube_shorts"]
             if ig_res.get("ok"):
                 platforms.append("instagram_reels")
@@ -466,14 +493,11 @@ def run_automated_content_schedule(
                         first_comment=build_unique_youtube_first_comment(pair, methodology, is_educational=True),
                     )
                 )
+                # Never post generic educational/course videos to Instagram (IG stays pure $5K Account Journal)
                 ig_res = (
                     {"ok": False, "skipped": True, "reason": "dry_run"}
                     if dry_run
-                    else publish_reel_to_instagram_bytes(
-                        v_bytes,
-                        caption=caption,
-                        filename_hint=f"{ref.strftime('%Y%m%d')}_{topic['topic_key']}",
-                    )
+                    else {"ok": False, "skipped": True, "reason": "instagram_5k_journal_only"}
                 )
                 platforms = ["youtube_shorts"]
                 if ig_res.get("ok"):

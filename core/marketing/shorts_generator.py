@@ -790,6 +790,23 @@ def apply_viral_format_to_script(
             f"The confirmed move is a {action_word} with a protected stop and a one point five R target. "
             f"Save this {t_name} quiz and test your chart reading on..."
         )
+    elif fmt == "instagram_5k_journal":
+        out["badge"] = f"$5K ACCOUNT JOURNAL · {norm_pair}"
+        out["hook_banner"] = f"$5K CHALLENGE · {display_pair.upper()} {action_word}"
+        out["title"] = f"$5,000 Account Journal: {display_pair} {action_word} Trade"
+        out["points"] = [
+            ("$5K JOURNAL · CONTEXT", f"{display_pair} 1H Flow Check", "Marked out liquidity before touching anything", (0, 229, 255)),
+            ("PATIENCE · THE SWEEP", "Let Retail Get Wicked", "Waited for stops to clear cleanly", (255, 179, 0)),
+            ("EXECUTION · ENTRY", f"Confirmed {action_word} Setup", "Clean close with zero second-guessing", (41, 98, 255)),
+            ("RISK · $25 MAX (0.5%)", "Protected Stop Loss", "Small fixed risk protects the $5K account", (255, 82, 82)),
+            ("RESULT · +1.50R LOGGED", "Journaled in Telegram", "Would you have taken this setup? Comment below", (0, 230, 118)),
+        ]
+        out["voiceover"] = (
+            f"Alright, logging another trade on our five thousand dollar prop account... right here on {spoken_pair}. "
+            f"Before doing anything, we waited patiently for price to sweep the obvious stops and show real intent. "
+            f"No chasing candles, no over-risking... just zero point five percent risk, twenty-five dollars max, with a protected stop. "
+            f"Clean execution all the way to one point five R. Drop a comment on how you played {spoken_pair} today, and check the full journal in..."
+        )
     elif "Bot & Live Journal" in playlist or fmt == "challenge_diary":
         out["hook_banner"] = t_hook if "$5K" in t_hook else f"$5K BOT · {t_name.upper()[:24]}"
         out["title"] = t_name if "$5K" in t_name else f"$5,000 Bot Diary: {t_name} on {display_pair}"
@@ -1826,6 +1843,8 @@ def _draw_hook_banner(
 async def _generate_natural_audio_with_timings(
     script_text: str,
     output_path: str,
+    rate: str = "+6%",
+    pitch: str = "-1Hz",
 ) -> Tuple[float, List[Tuple[float, float, str]]]:
     """Generates neural voiceover MP3 + exact WordBoundary timestamps via edge-tts."""
     import edge_tts
@@ -1833,7 +1852,7 @@ async def _generate_natural_audio_with_timings(
     voices_to_try = [PRIMARY_NEURAL_VOICE, FALLBACK_NEURAL_VOICE]
     for v in voices_to_try:
         try:
-            comm = edge_tts.Communicate(spoken_text, v, rate="+6%", pitch="-1Hz")
+            comm = edge_tts.Communicate(spoken_text, v, rate=rate, pitch=pitch)
             word_timings: List[Tuple[float, float, str]] = []
             with open(output_path, "wb") as audio_f:
                 async for chunk in comm.stream():
@@ -1970,8 +1989,13 @@ def generate_trading_short_video(
         # 2. Generate Natural Neural Audio + WordBoundary Timings
         word_timings: List[Tuple[float, float, str]] = []
         if voice_enabled:
+            is_ig_human = config.get("format_mode") == "instagram_5k_journal"
+            v_rate = "+2%" if is_ig_human else "+6%"
+            v_pitch = "0Hz" if is_ig_human else "-1Hz"
             try:
-                duration, word_timings = asyncio.run(_generate_natural_audio_with_timings(config["voiceover"], audio_path))
+                duration, word_timings = asyncio.run(
+                    _generate_natural_audio_with_timings(config["voiceover"], audio_path, rate=v_rate, pitch=v_pitch)
+                )
             except Exception as e:
                 logger.warning(f"Audio generation failed: {e}")
                 voice_enabled = False

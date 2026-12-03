@@ -346,3 +346,40 @@ def test_spaced_auto_slots_morning_evening_weekend(db_session, monkeypatch):
     assert len(res_sat["daily_published"]) == 0
     assert res_sat["education_published"] is not None
     assert "ict_course_01_" in res_sat["education_published"]["topic_key"]
+    assert res_sat["education_published"]["instagram"]["reason"] == "instagram_5k_journal_only"
+
+
+def test_instagram_exclusively_5k_journal_with_human_voice(db_session, monkeypatch):
+    from core.marketing.content_scheduler import run_automated_content_schedule
+    from core.marketing.shorts_generator import apply_viral_format_to_script, get_script_for_pair_and_style
+    from core.marketing.social_autopublisher import format_instagram_journal_caption
+
+    cap = format_instagram_journal_caption(
+        pair="EURUSD",
+        headline="$5,000 Account Journal: EUR/USD BUY Trade",
+        bullets=["Fixed 0.50% risk ($25)", "Liquidity sweep + 15M confirmation", "1:1.50R logged"],
+        direction="LONG",
+    )
+    assert "$5,000 Prop Account Journal" in cap
+    assert cap.count("#") <= 4
+    assert "Shorts" not in cap
+
+    base = get_script_for_pair_and_style("EURUSD", style="smc", direction="LONG")
+    ig_script = apply_viral_format_to_script(base, "EURUSD", style="smc", format_mode="instagram_5k_journal")
+    assert "$5K ACCOUNT JOURNAL" in ig_script["badge"]
+    assert "five thousand dollar prop account" in ig_script["voiceover"].lower()
+    assert len(ig_script["points"]) == 5
+
+    captured_formats = []
+    def _fake_gen(**kwargs):
+        captured_formats.append(kwargs.get("format_mode"))
+        return b"fake_mp4_bytes", {"ig_caption": "cap", "title": "Journal"}
+
+    monkeypatch.delenv("ENABLE_YOUTUBE_AUTOPOST", raising=False)
+    monkeypatch.delenv("ENABLE_INSTAGRAM_AUTOPOST", raising=False)
+    monkeypatch.setattr("core.marketing.shorts_generator.generate_trading_short_video", _fake_gen)
+
+    tue_am = datetime(2026, 12, 8, 12, 15, tzinfo=timezone.utc)
+    res = run_automated_content_schedule(now_utc=tue_am, session=db_session, slot="auto")
+    assert len(res["daily_published"]) == 1
+    assert "instagram_5k_journal" in captured_formats

@@ -74,6 +74,43 @@ def format_premium_reel_caption(
     )
 
 
+def format_instagram_journal_caption(
+    pair: str,
+    headline: str,
+    bullets: List[str],
+    direction: Optional[str] = None,
+    channel_url: str = "https://t.me/ccrs_forex_signals",
+) -> str:
+    """
+    Formats a high-engagement, human-toned $5,000 Prop Account Journal caption
+    specifically for Instagram Reels (conversational hook, question CTA, max 4 tags).
+    """
+    clean_pair = str(pair or "EURUSD").upper().replace("/", "")
+    display_pair = "Gold" if "XAU" in clean_pair else (
+        f"{clean_pair[:3]}/{clean_pair[3:]}" if len(clean_pair) == 6 else clean_pair
+    )
+    dir_txt = f" ({direction.upper()})" if direction else ""
+    clean_bullets = "\n".join(f"• {b.strip()}" for b in bullets[:3] if b.strip())
+
+    engagement_prompts = [
+        f"Would you have taken this {display_pair} trade or waited for another candle? Drop your take below 👇",
+        f"Patience on the $5K challenge is everything. How did {display_pair} treat you today? 👇",
+        f"Fixed 0.50% risk ($25) every single time — no guessing. Do you scale out or hold for full TP? 👇",
+    ]
+    seed = sum(ord(c) for c in f"{clean_pair}:{headline}")
+    prompt = engagement_prompts[seed % len(engagement_prompts)]
+    tags = f"#{clean_pair} #PropFirmChallenge #ForexJournal #DayTrading"
+
+    return (
+        f"📒 $5,000 Prop Account Journal · {display_pair}{dir_txt}\n"
+        f"{headline.strip()}\n\n"
+        f"{clean_bullets}\n\n"
+        f"{prompt}\n"
+        f"Full live trade journal & breakdown in Telegram (link in bio) → {channel_url}\n\n"
+        f"{tags}"
+    )
+
+
 def build_unique_youtube_first_comment(
     pair: str,
     methodology: str = "smc",
