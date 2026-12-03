@@ -449,21 +449,26 @@ class TestShortsGenerator(unittest.TestCase):
         self.assertIs(end_img, img)
 
     def test_phase3_viral_format_rotation(self):
-        """Phase 3: Verify all 4 high-retention viral formats generate distinct hooks, titles, and loop scripts."""
+        """Phase 3: Verify all 4 balanced engagement angles and 16 distinct strategy topics rotate cleanly."""
         from core.marketing.shorts_generator import (
+            STRATEGY_TOPIC_POOL,
             VIRAL_FORMAT_MODES,
             apply_viral_format_to_script,
             get_script_for_pair_and_style,
         )
 
+        self.assertGreaterEqual(len(STRATEGY_TOPIC_POOL), 16)
         base = get_script_for_pair_and_style("EURUSD", style="ict", direction="SHORT")
         titles = set()
         hooks = set()
-        for fmt in VIRAL_FORMAT_MODES:
-            adapted = apply_viral_format_to_script(base, "EURUSD", style="ict", format_mode=fmt)
+        for idx, fmt in enumerate(VIRAL_FORMAT_MODES):
+            topic = STRATEGY_TOPIC_POOL[idx]
+            adapted = apply_viral_format_to_script(
+                base, "EURUSD", style="ict", format_mode=fmt, strategy_topic=topic
+            )
             self.assertEqual(adapted["format_mode"], fmt)
-            self.assertTrue(adapted.get("hook_banner"))
-            self.assertTrue(adapted.get("voiceover"))
+            self.assertEqual(adapted["topic_key"], topic["key"])
+            self.assertIn(topic["name"], adapted["voiceover"])
             titles.add(adapted["title"])
             hooks.add(adapted["hook_banner"])
         self.assertEqual(len(titles), 4)

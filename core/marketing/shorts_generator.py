@@ -690,22 +690,42 @@ def get_script_for_pair_and_style(
 
 
 VIRAL_FORMAT_MODES = (
-    "trap_breakdown",
-    "challenge_diary",
+    "strategy_blueprint",
     "chart_quiz",
-    "quant_myth_buster",
+    "quant_insight",
+    "challenge_diary",
 )
+
+STRATEGY_TOPIC_POOL: List[Dict[str, Any]] = [
+    {"key": "london_sweep", "name": "London Open Sweep", "category": "ICT", "hook": "LONDON OPEN LIQUIDITY SWEEP", "core": "Price sweeps the pre-London high or low, prints a displacement candle, and shifts market structure on the 15M chart."},
+    {"key": "asian_sweep", "name": "Asian Range Sweep", "category": "ICT", "hook": "ASIAN RANGE HIGH-LOW SWEEP", "core": "After the 00 to 06 UTC Asian range builds liquidity on both sides, London raids one side before expanding in the real direction."},
+    {"key": "smt_divergence", "name": "SMT Divergence", "category": "ICT", "hook": "SMART MONEY SMT DIVERGENCE", "core": "When correlated pairs like EUR USD and GBP USD fail to make the same high or low, that SMT divergence exposes institutional accumulation."},
+    {"key": "ny_judas_swing", "name": "NY Killzone Judas Swing", "category": "ICT", "hook": "NEW YORK JUDAS SWING SETUP", "core": "At the New York open, price makes a false move into opposing liquidity before snapping back into the higher-timeframe trend."},
+    {"key": "silver_bullet_fvg", "name": "Silver Bullet FVG", "category": "ICT", "hook": "10AM SILVER BULLET FVG", "core": "During the Silver Bullet window, wait for a liquidity sweep followed by a clean 3-candle Fair Value Gap retracement entry."},
+    {"key": "pdh_pdl_hunt", "name": "PDH/PDL Liquidity Hunt", "category": "ICT", "hook": "PREVIOUS DAY HIGH-LOW HUNT", "core": "Previous day highs and lows hold massive resting stop orders. Once swept with a strong rejection close, target 1.50R."},
+    {"key": "order_block_mitigation", "name": "Order Block Mitigation", "category": "SMC", "hook": "INSTITUTIONAL ORDER BLOCK", "core": "When an impulsive Break of Structure leaves an unmitigated Order Block behind, price often returns to tap it before continuing."},
+    {"key": "breaker_block_flip", "name": "Breaker Block Flip", "category": "SMC", "hook": "SMC BREAKER BLOCK STRATEGY", "core": "A failed Order Block that gets broken through turns into a high-probability Breaker Block on the retest."},
+    {"key": "inducement_bos", "name": "Inducement Before BOS", "category": "SMC", "hook": "INDUCEMENT LIQUIDITY TRAP", "core": "Institutions engineer an obvious internal swing as inducement, sweep it first, and only then deliver the real expansion."},
+    {"key": "engulfing_rejection", "name": "Engulfing Candle at Key S/R", "category": "PA", "hook": "ENGULFING REJECTION PATTERN", "core": "At major horizontal support or resistance, a full-body engulfing candle confirms buyers or sellers have taken control."},
+    {"key": "pin_bar_wick", "name": "Pin Bar Liquidity Wick", "category": "PA", "hook": "PIN BAR REJECTION WICK", "core": "A long rejection wick piercing a key level shows aggressive absorption of orders and gives a tight invalidation point."},
+    {"key": "sr_flip_retest", "name": "Break & Retest (S/R Flip)", "category": "PA", "hook": "CLEAN BREAK & RETEST RULE", "core": "Instead of chasing the initial breakout candle, wait for broken resistance to retest as support before entering."},
+    {"key": "inside_bar_squeeze", "name": "Inside Bar Volatility Break", "category": "PA", "hook": "INSIDE BAR COIL BREAKOUT", "core": "An inside bar signals tight range compression. When price breaks out in trend direction, momentum expands rapidly."},
+    {"key": "ema200_pullback", "name": "200-EMA Dynamic Pullback", "category": "IND", "hook": "200-EMA INSTITUTIONAL TREND", "core": "Using the 200 EMA as a macro trend filter and entering only on 20 EMA pullbacks keeps you aligned with dominant flow."},
+    {"key": "rsi_div_sweep", "name": "RSI Divergence + Sweep", "category": "IND", "hook": "RSI DIVERGENCE + STRUCTURE", "core": "RSI divergence alone is weak, but pairing RSI divergence with a structural liquidity sweep creates a high-conviction reversal."},
+    {"key": "bb_squeeze_reversion", "name": "Bollinger Squeeze Expansion", "category": "IND", "hook": "BOLLINGER BAND SQUEEZE", "core": "When Bollinger Bands compress tightly during low volatility, the first displacement close outside the band often starts a clean impulse."},
+]
 
 
 def apply_viral_format_to_script(
     config: Dict[str, Any],
     pair: str,
     style: str = "smc",
-    format_mode: str = "trap_breakdown",
+    format_mode: str = "strategy_blueprint",
+    strategy_topic: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Phase 3: Adapts script title, 0-2s hook banner, and tight 22-26s seamless-loop voiceover
-    for one of the 4 high-retention viral Forex formats without cluttering the chart.
+    Phase 3: Combines a specific non-repeating Forex strategy topic (ICT, SMC, PA,
+    Candlestick, or Indicator) with one of 4 balanced high-engagement angles.
     """
     out = dict(config)
     norm_pair = pair.upper().replace("/", "").replace("=", "").strip()
@@ -715,48 +735,54 @@ def apply_viral_format_to_script(
     spoken_pair = "Gold" if display_pair == "Gold" else display_pair.replace("/", " ")
     is_long = str(out.get("direction", "LONG")).upper() == "LONG"
     action_word = "BUY" if is_long else "SELL"
-    fmt = (format_mode or "trap_breakdown").lower().strip()
+    fmt = (format_mode or "strategy_blueprint").lower().strip()
+
+    topic = strategy_topic or STRATEGY_TOPIC_POOL[0]
+    t_name = topic["name"]
+    t_hook = topic["hook"]
+    t_core = topic["core"]
 
     if fmt == "challenge_diary":
-        out["hook_banner"] = "$5,000 PYTHON BOT CHALLENGE"
-        out["title"] = f"$5,000 Bot Challenge: {display_pair} {action_word} Setup"
+        out["hook_banner"] = f"$5K BOT · {t_name.upper()}"
+        out["title"] = f"$5,000 Bot Diary: {t_name} on {display_pair}"
         out["voiceover"] = (
-            f"Trading a five thousand dollar prop challenge with zero emotion using our Python bot on {spoken_pair}. "
-            f"Retail traders chased the first spike and got stopped out, while the bot waited for the liquidity sweep and structure shift. "
-            f"Position size was calculated automatically with a strict one to one point five target. "
-            f"Full live trades are tracked free in our Telegram, and watch how the bot caught this move on..."
+            f"Day-to-day on our five thousand dollar prop challenge using the {t_name} model on {spoken_pair}. "
+            f"{t_core} "
+            f"Our Python bot sized this {action_word} automatically at fixed risk targeting one point five R. "
+            f"Live trades are tracked free in Telegram, and watch how {t_name} played out on..."
         )
     elif fmt == "chart_quiz":
-        out["hook_banner"] = "BUY OR SELL? 92% GET THIS WRONG"
-        out["title"] = f"Buy or Sell on {display_pair}? (92% Get This Wrong)"
+        out["hook_banner"] = f"BUY OR SELL? ({t_name.upper()})"
+        out["title"] = f"Buy or Sell? {t_name} on {display_pair}"
         out["voiceover"] = (
-            f"Buy or sell right here on {spoken_pair}? Ninety two percent of traders get this wrong. "
-            f"Comment your answer before the candle expands. "
-            f"Notice how stops were swept right below the key level before structure shifted {'bullish' if is_long else 'bearish'}. "
-            f"That makes this a clean {action_word} targeting one point five R. "
-            f"Save this setup for your own trading, and test yourself on..."
+            f"Buy or sell here on {spoken_pair} using {t_name}? Comment your call before the candle expands. "
+            f"{t_core} "
+            f"That gives a clean {action_word} entry with a tight stop and a one point five R target. "
+            f"Save this {t_name} checklist and test yourself on..."
         )
-    elif fmt == "quant_myth_buster":
-        out["hook_banner"] = "3,400 TRADES TESTED: STOP THIS"
-        out["title"] = f"Tested 3,400 Trades: Never Do This on {display_pair}"
+    elif fmt == "quant_insight":
+        out["hook_banner"] = f"QUANT RULE: {t_hook}"
+        out["title"] = f"{t_name} Quant Rule on {display_pair}"
         out["voiceover"] = (
-            f"We backtested over three thousand four hundred Forex trades and found why most {spoken_pair} setups fail. "
-            f"Chasing breakouts or using stops under fifteen pips gets wiped out by spread and stop hunts. "
-            f"Waiting for the sweep and displacement puts probability back on your side at one to one point five R. "
-            f"Save this rule before your next session, because when we tested..."
+            f"Here is how we turn {t_name} into a repeatable rule on {spoken_pair}. "
+            f"{t_core} "
+            f"Backtesting shows keeping stops above fifteen pips and targeting one point five R avoids spread noise. "
+            f"Save this setup for your next session, because..."
         )
     else:
-        # trap_breakdown (default high-retention hook)
-        out["hook_banner"] = f"90% GOT TRAPPED ON {display_pair.upper()}"
-        out["title"] = f"90% Got Trapped on {display_pair} — Here's Why"
+        # strategy_blueprint: clean, high-value strategy breakdown (zero cliché)
+        out["hook_banner"] = t_hook
+        out["title"] = f"{t_name} Strategy on {display_pair} ({action_word})"
         out["voiceover"] = (
-            f"Ninety percent of traders got trapped right here on {spoken_pair}. "
-            f"Everyone saw the obvious breakout and placed stops right under the swing. "
-            f"Smart money swept those stops, shifted structure, and launched straight into our one point five R target. "
-            f"Free live setups are posted in our Telegram, and that's why..."
+            f"Here is the exact {t_name} setup on {spoken_pair}. "
+            f"{t_core} "
+            f"Enter on confirmation with your stop beyond the swing and target a clean one to one point five R. "
+            f"Free live setups are shared in our Telegram, and watch how {t_name} sets up on..."
         )
 
     out["format_mode"] = fmt
+    out["topic_key"] = topic["key"]
+    out["topic_name"] = t_name
     return out
 
 
@@ -1784,6 +1810,7 @@ def generate_trading_short_video(
     style: str = "smc",
     trade: Optional[Dict[str, Any]] = None,
     format_mode: Optional[str] = None,
+    strategy_topic: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Optional[bytes], Dict[str, Any]]:
     """
     Renders an authentic, full-screen vertical (1080x1920, 38-48s) trading short video.
@@ -1844,8 +1871,10 @@ def generate_trading_short_video(
             return None, {}
         dir_to_use = winner["direction"]
     config = get_script_for_pair_and_style(norm_pair, style=st, direction=dir_to_use)
-    if format_mode:
-        config = apply_viral_format_to_script(config, norm_pair, style=st, format_mode=format_mode)
+    if format_mode or strategy_topic:
+        config = apply_viral_format_to_script(
+            config, norm_pair, style=st, format_mode=format_mode or "strategy_blueprint", strategy_topic=strategy_topic
+        )
 
     with tempfile.TemporaryDirectory() as tmpdir:
         audio_path = os.path.join(tmpdir, "voice.mp3")

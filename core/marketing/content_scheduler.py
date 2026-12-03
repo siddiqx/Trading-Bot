@@ -240,7 +240,11 @@ def run_automated_content_schedule(
     Executes the daily (2 pairs x 2 methodologies, max 3/day) and weekly educational
     (max 3/week, non-repeating) Reels/Shorts pipeline without duplicating content.
     """
-    from core.marketing.shorts_generator import VIRAL_FORMAT_MODES, generate_trading_short_video
+    from core.marketing.shorts_generator import (
+        STRATEGY_TOPIC_POOL,
+        VIRAL_FORMAT_MODES,
+        generate_trading_short_video,
+    )
     from core.marketing.social_autopublisher import (
         build_unique_youtube_first_comment,
         format_premium_reel_caption,
@@ -272,20 +276,22 @@ def run_automated_content_schedule(
         if not can_publish_daily_analysis(pair, methodology, now_utc=ref, session=session):
             continue
         fmt_mode = VIRAL_FORMAT_MODES[(ref.timetuple().tm_yday + slot_idx) % len(VIRAL_FORMAT_MODES)]
+        topic = STRATEGY_TOPIC_POOL[(ref.timetuple().tm_yday * 2 + slot_idx) % len(STRATEGY_TOPIC_POOL)]
         v_bytes, short_meta = generate_trading_short_video(
             pair=pair,
             timeframe="15M",
             voice_enabled=True,
             style=methodology,
             format_mode=fmt_mode,
+            strategy_topic=topic,
         )
         if not v_bytes:
             continue
-        hook_title = (short_meta or {}).get("title") or f"{pair} Live {methodology.upper()} Breakdown"
+        hook_title = (short_meta or {}).get("title") or f"{topic['name']} on {pair}"
         bullets = [
-            f"1H CCRS macro flow aligned on {pair}",
-            f"15M {methodology.upper()} liquidity & structure sweep",
-            "Volatility-anchored 2.0x ATR risk framework",
+            f"Strategy: {topic['name']} ({topic['category']})",
+            f"Setup: {topic['core']}",
+            "Strict 1:1.50R risk-to-reward with protected invalidation",
         ]
         caption = format_premium_reel_caption(
             pair=pair,
