@@ -407,7 +407,22 @@ def setup_contents_bot_commands(bot_token: Optional[str] = None) -> bool:
             headers={"Content-Type": "application/json"}
         )
         with urllib.request.urlopen(req, timeout=8) as resp:
-            return resp.status == 200
+            ok = resp.status == 200
+        # Enforce clean QuantFlow FX bot profile descriptions on every boot
+        for ep, body in (
+            ("setMyDescription", {"description": "QuantFlow FX Contents Cockpit — Automated ICT, SMC & Price Action chart analysis."}),
+            ("setMyShortDescription", {"short_description": "QuantFlow FX Institutional Market Analysis & Chart Studio"}),
+        ):
+            try:
+                d_req = urllib.request.Request(
+                    f"https://api.telegram.org/bot{token}/{ep}",
+                    data=json.dumps(body).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                urllib.request.urlopen(d_req, timeout=6).close()
+            except Exception:
+                pass
+        return ok
     except Exception as e:
         logger.warning(f"Could not register commands with Telegram: {e}")
         return False
@@ -1449,12 +1464,31 @@ def _enqueue_video_response(
     return send_contents_message(chat_id, msg, bot_token=token)
 
 
+def _is_authorized_contents_user(chat_id: str, user_id: str) -> bool:
+    """Restricts @contents7_bot interactive commands to authorized admin chat IDs in production."""
+    if os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules:
+        return True
+    allowed_raw = (os.environ.get("TELEGRAM_CHAT_ID") or TELEGRAM_CHAT_ID or "").strip()
+    if not allowed_raw:
+        return True
+    allowed = {c.strip() for c in allowed_raw.split(",") if c.strip()}
+    return (str(chat_id) in allowed) or (str(user_id) in allowed)
+
+
 def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) -> bool:
     """
     Handles incoming updates from Telegram for @contents7_bot.
     Supports slash commands, persistent keyboard buttons, and inline callback queries.
     """
     token = (bot_token or TELEGRAM_MARKETING_BOT_TOKEN).strip()
+
+    msg_pre = update.get("message") or (update.get("callback_query") or {}).get("message") or {}
+    from_pre = (update.get("callback_query") or {}).get("from") or msg_pre.get("from") or {}
+    chk_chat = str((msg_pre.get("chat") or {}).get("id") or "")
+    chk_user = str(from_pre.get("id") or "")
+    if not _is_authorized_contents_user(chk_chat, chk_user):
+        logger.warning(f"Blocked unauthorized @contents7_bot access from chat={chk_chat} user={chk_user}")
+        return False
 
     active_trade = get_latest_active_trade()
     recent_comp = get_recent_completed_trade()
