@@ -387,7 +387,7 @@ def publish_to_instagram_reels(
 
     # Auto-detect Instagram Login tokens (IGAA...) vs Facebook Page tokens (EAA...)
     graph_host = (os.environ.get("IG_GRAPH_HOST") or "").strip()
-    if not graph_host:
+    if graph_host not in ("graph.instagram.com", "graph.facebook.com"):
         graph_host = "graph.instagram.com" if ig_token.startswith("IG") else "graph.facebook.com"
     base_url = f"https://{graph_host}/v21.0"
 
@@ -413,8 +413,11 @@ def publish_to_instagram_reels(
 
         # Step 2: Poll container processing status (up to 60s)
         for _ in range(12):
-            st_url = f"{base_url}/{container_id}?fields=status_code&access_token={urllib.parse.quote(ig_token)}"
-            with urllib.request.urlopen(st_url, timeout=10) as s_resp:
+            st_req = urllib.request.Request(
+                f"{base_url}/{container_id}?fields=status_code",
+                headers={"Authorization": f"Bearer {ig_token}"},
+            )
+            with urllib.request.urlopen(st_req, timeout=10) as s_resp:
                 st_code = json.loads(s_resp.read().decode("utf-8")).get("status_code")
             if st_code == "FINISHED":
                 break
@@ -436,8 +439,10 @@ def publish_to_instagram_reels(
             media_id = json.loads(p_resp.read().decode("utf-8")).get("id")
             return {"ok": True, "media_id": media_id}
     except Exception as e:
-        logger.error(f"Instagram Reels publish failed: {e}")
-        return {"ok": False, "error": str(e)}
+        import re
+        safe_err = re.sub(r"(access_token|token)=[^&\s]+", r"\1=***", str(e))
+        logger.error(f"Instagram Reels publish failed: {safe_err}")
+        return {"ok": False, "error": safe_err}
 
 
 def upload_public_reel_video(

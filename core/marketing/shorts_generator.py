@@ -1606,6 +1606,9 @@ def render_progressive_candle_charts(
             rect = patches.Rectangle((idx - 0.38, rect_y), 0.76, rect_h, facecolor=body_color, edgecolor=edge_color, linewidth=1.2, zorder=3)
             ax.add_patch(rect)
 
+        y_low = min(float(np.min(lows)), sl_price, tp_price) - risk_dist * 0.60
+        y_high = max(float(np.max(highs)), sl_price, tp_price) + risk_dist * 0.65
+
         # Chart-mode indicator / quiz overlays aligned with topic
         if cmode == "ind_ema" and k > 2:
             x_idx = np.arange(k)
@@ -1619,8 +1622,10 @@ def render_progressive_candle_charts(
             ax.plot(x_idx, bb_mid_vals[:k], color="#ffb300", linewidth=1.2, linestyle=":", alpha=0.8, zorder=4)
             ax.fill_between(x_idx, bb_lo_vals[:k], bb_up_vals[:k], color="#00e5ff", alpha=0.07, zorder=1)
         elif cmode == "quiz" and k <= entry_idx:
+            # Placed cleanly below the top hook pill and above candles so it never overlaps
+            quiz_y = y_high - (y_high - y_low) * 0.14
             ax.text(
-                len(bars) * 0.52, closes[k - 1] + risk_dist * 0.55,
+                len(bars) * 0.50, quiz_y,
                 "BUY OR SELL?  [COMMENT NOW]",
                 color="#ffd700", fontsize=13, fontweight="bold", ha="center", va="center",
                 bbox=dict(boxstyle="round,pad=0.35", facecolor="#12161e", edgecolor="#ffd700", linewidth=1.5),
@@ -1640,8 +1645,6 @@ def render_progressive_candle_charts(
         )
 
         ax.set_xlim(-1, len(bars) + 5)
-        y_low = min(float(np.min(lows)), sl_price, tp_price) - risk_dist * 0.60
-        y_high = max(float(np.max(highs)), sl_price, tp_price) + risk_dist * 0.65
         ax.set_ylim(y_low, y_high)
         ax.grid(True, color="#1e222d", linestyle="-", linewidth=0.8, alpha=0.5)
         for spine in ax.spines.values():
@@ -1659,19 +1662,45 @@ def render_progressive_candle_charts(
 
 
 def _humanize_voiceover_text(script_text: str) -> str:
-    """Normalizes trading acronyms and adds natural conversational pacing."""
+    """Normalizes trading acronyms, symbols, and sessions for natural human TTS speech."""
     replacements = {
         "EUR USD": "Euro Dollar",
         "EUR/USD": "Euro Dollar",
+        "EURUSD": "Euro Dollar",
         "USD CAD": "Dollar Cad",
         "USD/CAD": "Dollar Cad",
+        "USDCAD": "Dollar Cad",
         "USD CHF": "Dollar Swiss",
         "USD/CHF": "Dollar Swiss",
+        "USDCHF": "Dollar Swiss",
         "AUD USD": "Aussie Dollar",
         "AUD/USD": "Aussie Dollar",
+        "AUDUSD": "Aussie Dollar",
+        "XAUUSD": "Gold",
+        "+OB / -OB": "bullish and bearish Order Blocks",
+        "HH/HL vs LH/LL": "higher highs and higher lows versus lower lows and lower highs",
+        "00:00-06:00 UTC": "midnight to six A M UTC",
+        "00:00 to 06:00 UTC": "midnight to six A M UTC",
+        "08:30-11:00 EST": "eight thirty to eleven A M Eastern",
         "1:1.50R": "one to one point five R",
         "1:1.5R": "one to one point five R",
+        "1.50R": "one point five R",
+        "2.00R": "two R",
+        "$5K": "five thousand dollar",
+        "$5,000": "five thousand dollar",
+        "$25": "twenty-five dollars",
+        "0.50%": "zero point five percent",
+        "0.5%": "zero point five percent",
+        "PDH / PDL": "Previous Day High and Low",
+        "PDH/PDL": "Previous Day High and Low",
+        "PWH / PWL": "Previous Week High and Low",
+        "PWH/PWL": "Previous Week High and Low",
+        "EQH / EQL": "Equal Highs and Equal Lows",
+        "EQH/EQL": "Equal Highs and Equal Lows",
+        "S/R": "support and resistance",
+        "IFVG": "Inverse Fair Value Gap",
         "FVG": "Fair Value Gap",
+        "BPR": "Balanced Price Range",
         "MSS": "Market Structure Shift",
         "BOS": "Break of Structure",
         "CHoCH": "Change of Character",
@@ -1768,7 +1797,8 @@ def _draw_kinetic_caption(
     """Renders a clean, high-contrast 2-3 word caption with subtle dark outline & gold keyword accent."""
     if not text:
         return
-    words = text.upper().split()
+    clean_text = _fit_text_to_width(draw, text.upper(), font, canvas_w - 84)
+    words = clean_text.split()
     space_w = draw.textlength(" ", font=font)
     word_widths = [draw.textlength(w, font=font) for w in words]
     total_w = sum(word_widths) + space_w * max(0, len(words) - 1)
@@ -2014,7 +2044,7 @@ def generate_trading_short_video(
         # 4. Stream 1080x1920 Frames into ffmpeg with Continuous Live Candle Replay
         w, h = 1080, 1920
         fps = 24
-        total_frames = int(duration * fps)
+        total_frames = int(np.ceil(duration * fps))
 
         font_bold_xl = _get_system_font(44, bold=True)
         font_bold_hook = _get_system_font(30, bold=True)
@@ -2041,7 +2071,7 @@ def generate_trading_short_video(
             "-pix_fmt", "yuv420p"
         ])
         if voice_enabled and os.path.exists(audio_path):
-            ffmpeg_cmd.extend(["-c:a", "aac", "-b:a", "192k"])
+            ffmpeg_cmd.extend(["-c:a", "aac", "-b:a", "192k", "-shortest"])
 
         ffmpeg_cmd.extend([
             "-movflags", "+faststart",
