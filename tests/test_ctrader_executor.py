@@ -1714,6 +1714,23 @@ def test_create_connected_tls_socket_fails_closed_on_proxy_error_and_masks_creds
     assert "alice" not in caplog.text
 
 
+def test_default_risk_mode_is_flat_fixed_22p(monkeypatch):
+    """Verify default configuration uses fixed % flat risk (not 1.25% dynamic boost) and canonical 22.0p SL."""
+    from core.config import CANONICAL_STOP_LOSS_PIPS, PROP_FIRM_RISK_PCT, RISK_MODE_DEFAULT, resolve_effective_risk_pct
+    from core.instrument_validator import calculate_position_size
+
+    monkeypatch.delenv("RISK_MODE", raising=False)
+    monkeypatch.delenv("ENABLE_DYNAMIC_RISK", raising=False)
+    monkeypatch.delenv("RISK_PCT", raising=False)
+
+    assert RISK_MODE_DEFAULT == "flat"
+    assert CANONICAL_STOP_LOSS_PIPS == 22.0
+    risk_pct, meta = resolve_effective_risk_pct(current_equity=5000.0)
+    assert meta["mode"] == "flat"
+    assert risk_pct == PROP_FIRM_RISK_PCT
+    assert calculate_position_size(5000.0, risk_pct, CANONICAL_STOP_LOSS_PIPS, "EURUSD") == 0.17
+
+
 
 
 

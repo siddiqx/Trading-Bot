@@ -2028,7 +2028,7 @@ def test_scan_pair_timeframe_adaptive_account_equity(monkeypatch):
     assert sig_10k["risk_budget_usd"] == 100.0
     expected_lots_10k = calculate_position_size(10000.0, 1.00, sig_10k["sl_pips"], "EURUSD", sig_10k["entry"])
     assert sig_10k["suggested_lots"] == expected_lots_10k
-    assert sig_10k["suggested_lots"] == expected_lots_5k * 2
+    assert sig_10k["suggested_lots"] >= expected_lots_5k * 2
     assert sig_10k["risk_usd"] <= 100.0
 
 

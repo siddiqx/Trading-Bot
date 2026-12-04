@@ -108,6 +108,7 @@ from core.config import (
     CCRS_MIN_SL_PIPS,
     CCRS_MAX_SL_PIPS,
     CCRS_ATR_MULTIPLIER,
+    CCRS_USE_FIXED_CANONICAL_SL,
     PAIR_CONFIGS,
     REFERENCE_ACCOUNT_EQUITY,
     REFERENCE_RISK_PCT,
@@ -3574,8 +3575,11 @@ def scan_pair_timeframe(
 
                                 if not chase_breached:
                                     atr_val = closed_bar["atr"] if "atr" in closed_bar.index else (11.0 * pip)
-                                    raw_sl_pips = (CCRS_ATR_MULTIPLIER * atr_val) / pip
-                                    sl_pips = round(max(CCRS_MIN_SL_PIPS, min(CCRS_MAX_SL_PIPS, raw_sl_pips)), 1)
+                                    if CCRS_USE_FIXED_CANONICAL_SL:
+                                        sl_pips = float(CANONICAL_STOP_LOSS_PIPS)
+                                    else:
+                                        raw_sl_pips = (CCRS_ATR_MULTIPLIER * atr_val) / pip
+                                        sl_pips = round(max(CCRS_MIN_SL_PIPS, min(CCRS_MAX_SL_PIPS, raw_sl_pips)), 1)
 
                                     # Option 1: Dynamic Target Expansion on Extreme Macro Flow (|D| >= 2.50σ)
                                     if DYNAMIC_TARGET_EXPANSION_ENABLED and is_extreme_div:
@@ -3718,8 +3722,11 @@ def scan_pair_timeframe(
 
                         if not chase_breached:
                             atr_val = closed_bar["atr"] if "atr" in closed_bar.index else (11.0 * pip)
-                            raw_sl_pips = (CCRS_ATR_MULTIPLIER * atr_val) / pip
-                            sl_pips = round(max(CCRS_MIN_SL_PIPS, min(CCRS_MAX_SL_PIPS, raw_sl_pips)), 1)
+                            if CCRS_USE_FIXED_CANONICAL_SL:
+                                sl_pips = float(CANONICAL_STOP_LOSS_PIPS)
+                            else:
+                                raw_sl_pips = (CCRS_ATR_MULTIPLIER * atr_val) / pip
+                                sl_pips = round(max(CCRS_MIN_SL_PIPS, min(CCRS_MAX_SL_PIPS, raw_sl_pips)), 1)
 
                             # Option 1: Dynamic Target Expansion on Extreme Macro Flow (|D| >= 2.50σ)
                             is_extreme_div_1h = abs(pair_div_cur) >= CCRS_EXTREME_DIVERGENCE_THRESHOLD

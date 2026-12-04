@@ -74,6 +74,7 @@ CCRS_STATE_MODE: bool = True           # State-based continuous flow execution (
 CCRS_ATR_MULTIPLIER: float = 2.0       # 2.0x 14-period ATR stop distance
 CCRS_MIN_SL_PIPS: float = 20.0         # Minimum stop loss ceiling (suppresses noise stopouts)
 CCRS_MAX_SL_PIPS: float = 25.0         # Maximum stop loss cap (calibrated to intraday ADR)
+CCRS_USE_FIXED_CANONICAL_SL: bool = os.getenv("CCRS_USE_FIXED_CANONICAL_SL", "true").lower() in ("true", "1", "yes")
 
 # Canonical Target Geometry (Calibrated Swing 1:1.59 R:R)
 CANONICAL_STOP_LOSS_PIPS: float = 22.0
@@ -263,9 +264,9 @@ MAX_GOLD_SLIPPAGE_POINTS: float = float(os.getenv("MAX_GOLD_SLIPPAGE_POINTS", "5
 CTRADER_ORDER_TYPE: str = os.getenv("CTRADER_ORDER_TYPE", "MARKET").strip().upper()
 
 # ==============================================================================
-# 7. PHASE-ASYMMETRIC DYNAMIC RISK SIZING (RANK 3 PROP ENGINE)
+# 7. FIXED RISK DEFAULT & OPTIONAL RANK 3 DYNAMIC SIZING
 # ==============================================================================
-RISK_MODE_DEFAULT: str = "dynamic_rank3"
+RISK_MODE_DEFAULT: str = "flat"
 ACCOUNT_STAGE_DEFAULT: str = "EVALUATION"
 PROP_STANDARD_TIER_BALANCES: Tuple[float, ...] = (
     2500.0, 5000.0, 10000.0, 15000.0, 20000.0, 25000.0, 50000.0, 100000.0, 200000.0
@@ -391,23 +392,14 @@ def resolve_effective_risk_pct(
     except ValueError:
         env_risk_val = 0.0
 
-    use_flat = (not enable_dyn) or (risk_mode in ("flat", "fixed", "manual"))
-    if not use_flat and not risk_mode and env_risk_val > 0.0:
-        # Honor explicit RISK_PCT env pin when RISK_MODE is not explicitly dynamic
-        return env_risk_val, {
-            "mode": "flat_env_override",
-            "stage": "CUSTOM",
-            "tier": "ENV_RISK_PCT",
-            "initial_balance": float(current_equity),
-            "dd_pct": 0.0,
-        }
-
+    explicit_dynamic = enable_dyn and (risk_mode in ("dynamic", "dynamic_rank3", "rank3"))
+    use_flat = not explicit_dynamic
     if use_flat:
         flat_val = env_risk_val if env_risk_val > 0.0 else float(default_risk_pct)
         return flat_val, {
             "mode": "flat",
             "stage": "CUSTOM",
-            "tier": "FLAT",
+            "tier": "ENV_RISK_PCT" if env_risk_val > 0.0 else "FLAT",
             "initial_balance": float(current_equity),
             "dd_pct": 0.0,
         }
