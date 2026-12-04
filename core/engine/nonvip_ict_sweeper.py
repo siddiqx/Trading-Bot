@@ -317,6 +317,7 @@ def dispatch_nonvip_ict_signals(
                 msg
                 + f"\n\n🎁 <b>Free Public Signal ({public_count + 1}/{TELEGRAM_MAX_PUBLIC_SIGNALS_PER_WEEK} this week)</b>"
             )
+            pub_dispatched = False
             if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
                 try:
                     from market_scanner import _safe_send_telegram_photo
@@ -326,16 +327,19 @@ def dispatch_nonvip_ict_signals(
                         chart_bytes, pub_msg, specific_chat_id=pub_chat, protect_content=False, reply_markup=viral_kb
                     ):
                         record_channel_signal(state, sig, "public")
+                        pub_dispatched = True
                 except Exception as e:
                     logger.warning(f"Non-VIP Public Telegram dispatch error: {e}")
 
             try:
                 from core.marketing import send_discord_signal
-                send_discord_signal(sig, chart_bytes=chart_bytes, target_channel="free-signals")
+                if send_discord_signal(sig, chart_bytes=chart_bytes, target_channel="free-signals"):
+                    pub_dispatched = True
             except Exception as e:
                 logger.debug(f"Non-VIP Discord dispatch error: {e}")
 
-            state["public_signals_count"] = public_count + 1
+            if pub_dispatched:
+                state["public_signals_count"] = public_count + 1
         else:
             if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
                 try:
@@ -385,6 +389,15 @@ def record_channel_signal(
     }
 
 
+def _record_resolved_channel_id(state: Dict[str, Any], trade_id: str, max_history: int = 500) -> None:
+    resolved_ids = state.setdefault("resolved_channel_trade_ids", [])
+    if not isinstance(resolved_ids, list):
+        resolved_ids = []
+    if trade_id and trade_id not in resolved_ids:
+        resolved_ids.append(trade_id)
+    state["resolved_channel_trade_ids"] = resolved_ids[-max_history:]
+
+
 def purge_resolved_channel_trade(state: Dict[str, Any], trade: Dict[str, Any]) -> bool:
     """Removes a resolved trade from both vip_active_trades and public_active_trades."""
     if not isinstance(state, dict) or not isinstance(trade, dict):
@@ -414,7 +427,7 @@ def purge_resolved_channel_trade(state: Dict[str, Any], trade: Dict[str, Any]) -
             )
             if same_id or same_setup:
                 ledger.pop(k, None)
-                state.setdefault("resolved_channel_trade_ids", []).append(k)
+                _record_resolved_channel_id(state, k)
                 removed = True
     return removed
 
@@ -454,7 +467,7 @@ def update_channel_active_trades(
 
             if (ref_now - open_ts.to_pydatetime()).total_seconds() >= 36 * 3600:
                 ledger.pop(trade_id, None)
-                state.setdefault("resolved_channel_trade_ids", []).append(trade_id)
+                _record_resolved_channel_id(state, trade_id)
                 modified = True
                 continue
 
@@ -500,7 +513,7 @@ def update_channel_active_trades(
 
             if resolved:
                 ledger.pop(trade_id, None)
-                state.setdefault("resolved_channel_trade_ids", []).append(trade_id)
+                _record_resolved_channel_id(state, trade_id)
                 modified = True
 
     return modified

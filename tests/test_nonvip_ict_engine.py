@@ -131,3 +131,19 @@ def test_scan_nonvip_ict_sweeps_rejects_sl_below_10_pips():
 
     sig_rejected = scan_nonvip_ict_sweeps("EURUSD", df, now_utc=now_utc, min_sl_pips=sig_ok["sl_pips"])
     assert sig_rejected is None
+
+
+@patch("core.marketing.send_discord_signal", return_value=False)
+def test_nonvip_failed_dispatch_does_not_burn_quota_and_resolved_ids_capped(_mock_dc):
+    from core.engine.nonvip_ict_sweeper import purge_resolved_channel_trade
+
+    df, now_utc = _build_synthetic_pdh_sweep_15m()
+    state = {}
+    dispatch_nonvip_ict_signals(state, now_utc=now_utc, candles_override={"EURUSD": df})
+    assert state.get("public_signals_count", 0) == 0
+
+    for i in range(700):
+        sig = {"id": f"CAP_{i}", "pair": "EURUSD", "direction": "LONG", "entry": 1.1}
+        state.setdefault("vip_active_trades", {})[f"CAP_{i}"] = sig
+        purge_resolved_channel_trade(state, sig)
+    assert len(state["resolved_channel_trade_ids"]) <= 500

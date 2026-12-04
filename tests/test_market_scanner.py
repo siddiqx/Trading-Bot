@@ -2695,4 +2695,21 @@ def test_atomic_save_preserves_trade_records_on_serialization_error(monkeypatch,
     assert leftover_tmps == []
 
 
+def test_cooldown_handles_out_of_order_completed_trades():
+    """Verify cooldown selects latest trade by closed_at rather than list index."""
+    from datetime import datetime, timedelta, timezone
+    from core.engine.risk_manager import is_pair_in_post_loss_cooldown
+
+    now = datetime(2026, 6, 3, 12, 0, tzinfo=timezone.utc)
+    records = {
+        "completed_trades": [
+            {"pair": "EURUSD", "outcome": "LOSS", "closed_at": (now - timedelta(minutes=15)).isoformat()},
+            {"pair": "EURUSD", "outcome": "WIN", "closed_at": (now - timedelta(days=2)).isoformat()},
+        ]
+    }
+    in_cd, remaining = is_pair_in_post_loss_cooldown(records, "EURUSD", cooldown_minutes=60.0, now_utc=now)
+    assert in_cd is True
+    assert 44.0 <= remaining <= 46.0
+
+
 

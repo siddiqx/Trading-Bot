@@ -58,8 +58,25 @@ def count_usd_direction_exposure(active_trades: dict, target_bias: int) -> int:
     return len(distinct_slots)
 
 
-def is_pair_in_post_loss_cooldown(records: dict, pair_name: str, cooldown_minutes: float = 60.0) -> tuple[bool, float]:
-    """Checks if a currency pair is in a mandatory post-loss lockout period."""
+def _parse_closed_timestamp(raw: Any) -> Optional[datetime]:
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except Exception:
+        return None
+
+
+def is_pair_in_post_loss_cooldown(
+    records: dict,
+    pair_name: str,
+    cooldown_minutes: float = 60.0,
+    now_utc: datetime | None = None,
+) -> tuple[bool, float]:
+    """Checks if a currency pair is in a mandatory post-loss lockout period based on latest closed_at."""
     completed = records.get("completed_trades", [])
     if not completed:
         return False, 0.0
@@ -72,23 +89,25 @@ def is_pair_in_post_loss_cooldown(records: dict, pair_name: str, cooldown_minute
     if not pair_trades:
         return False, 0.0
 
-    last_trade = pair_trades[-1]
-    if last_trade.get("outcome") != "LOSS":
+    # Pick the chronologically latest closed trade rather than trusting list append order
+    indexed_trades = [
+        (idx, t, _parse_closed_timestamp(t.get("closed_at")))
+        for idx, t in enumerate(pair_trades)
+    ]
+    _, last_trade, closed_dt = max(
+        indexed_trades,
+        key=lambda item: (item[2] is not None, item[2] or datetime.min.replace(tzinfo=timezone.utc), item[0]),
+    )
+    if last_trade.get("outcome") != "LOSS" or closed_dt is None:
         return False, 0.0
 
-    closed_at_str = last_trade.get("closed_at")
-    if not closed_at_str:
-        return False, 0.0
-
-    try:
-        closed_dt = datetime.fromisoformat(closed_at_str.replace("Z", "+00:00"))
-        now_dt = datetime.now(timezone.utc)
-        elapsed_mins = (now_dt - closed_dt).total_seconds() / 60.0
-        if elapsed_mins < cooldown_minutes:
-            remaining = cooldown_minutes - elapsed_mins
-            return True, remaining
-    except Exception:
-        pass
+    now_dt = now_utc or datetime.now(timezone.utc)
+    if now_dt.tzinfo is None:
+        now_dt = now_dt.replace(tzinfo=timezone.utc)
+    elapsed_mins = (now_dt - closed_dt).total_seconds() / 60.0
+    if elapsed_mins < cooldown_minutes:
+        remaining = cooldown_minutes - elapsed_mins
+        return True, remaining
 
     return False, 0.0
 
