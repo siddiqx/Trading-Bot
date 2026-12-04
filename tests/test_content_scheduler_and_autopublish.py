@@ -215,6 +215,26 @@ def test_youtube_first_comment_unique_and_subtle(monkeypatch):
     assert post_youtube_first_comment("tok", "VID_123", c1) == "CMT_1"
 
 
+def test_youtube_analytics_report_formatting():
+    from scripts.youtube_analytics_report import format_report_text
+    from scripts.setup_youtube_oauth import YOUTUBE_UPLOAD_SCOPE
+
+    assert "yt-analytics.readonly" in YOUTUBE_UPLOAD_SCOPE
+    txt = format_report_text({
+        "ok": True,
+        "channel_title": "QuantFlow FX",
+        "window": "2026-11-06..2026-12-04",
+        "channel_stats": {"subscriberCount": "2", "viewCount": "119", "videoCount": "6"},
+        "analytics_summary": {"views": 196, "averageViewDuration": 34.2, "averageViewPercentage": 74.5, "subscribersGained": 2, "shares": 1},
+        "per_video_retention": {"v1": {"averageViewDuration": 36.0, "averageViewPercentage": 78.0}},
+        "videos": [{"id": "v1", "title": "ICT Short", "views": 44, "likes": 2, "comments": 1}],
+        "traffic_sources": [{"insightTrafficSourceType": "SHORTS", "views": 180}],
+    })
+    assert "QuantFlow FX" in txt
+    assert "avg_pct=74.5%" in txt
+    assert "SHORTS: 180 views" in txt
+
+
 def test_instagram_bytes_publisher_and_storage_upload(monkeypatch):
     from core.marketing.social_autopublisher import (
         publish_reel_to_instagram_bytes,
