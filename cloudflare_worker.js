@@ -64,6 +64,11 @@ function verifyAdminAuth(request, env, allowWebhookSecret = false, bodySecret = 
   return null;
 }
 
+function resolveKv(env = null) {
+  const activeEnv = env || CURRENT_ENV;
+  return (activeEnv && (activeEnv.TRADE_LEDGER || activeEnv.TRADES_KV || activeEnv.KV)) || null;
+}
+
 function getBotToken(env = null) {
   const activeEnv = env || CURRENT_ENV;
   return (activeEnv && (activeEnv.TELEGRAM_BOT_TOKEN || activeEnv.BOT_TOKEN)) || "";
@@ -723,7 +728,7 @@ async function triggerGitHubScanner(env) {
       const errBody = await res.text().catch(() => "");
       console.error(`[GitHub Dispatch] Workflow dispatch rejected (HTTP ${res.status}): ${errBody}`);
       try {
-        const kv = getKv(env);
+        const kv = resolveKv(env);
         const notifyChatId = getTelegramChatId(env);
         if (notifyChatId) {
           let alertedRecently = false;

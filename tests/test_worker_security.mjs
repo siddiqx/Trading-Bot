@@ -117,6 +117,36 @@ try {
       envTg
     );
     assert.equal(await kvPoison.get("LAST_VIP_CHANNEL_ID"), "-1009999");
+
+    // AUD-08: triggerGitHubScanner HTTP 422 alert path uses resolveKv(env) without ReferenceError
+    const kvErr = makeMockKV();
+    const origFetch2 = globalThis.fetch;
+    let ghAlertSent = false;
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes("api.github.com")) return new Response("disabled", { status: 422 });
+      if (u.includes("sendMessage")) {
+        ghAlertSent = true;
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return origFetch2(url);
+    };
+    const OrigDate = globalThis.Date;
+    const monNoon = Date.UTC(2026, 5, 1, 12, 17, 0);
+    globalThis.Date = class extends OrigDate {
+      constructor(...a) { super(a.length ? a[0] : monNoon); }
+      static now() { return monNoon; }
+    };
+    try {
+      const waits = [];
+      await worker.scheduled({}, { TRADE_LEDGER: kvErr, TELEGRAM_BOT_TOKEN: "tok", TELEGRAM_CHAT_ID: "111222", GITHUB_TOKEN: "pat" }, { waitUntil: (p) => waits.push(Promise.resolve(p)) });
+      await Promise.all(waits);
+      assert.equal(ghAlertSent, true);
+      assert.equal(await kvErr.get("gh_dispatch_error_alert"), "1");
+    } finally {
+      globalThis.Date = OrigDate;
+      globalThis.fetch = origFetch2;
+    }
   }
   console.log("WORKER_SECURITY_CHECKS_OK");
 } finally {
