@@ -4834,6 +4834,22 @@ def run_high_quality_ict_sleeve_cycle(
     return dispatched_count
 
 
+def _run_vip_expiry_sweep_if_configured(now_utc=None) -> int:
+    """Revoke expired VIP memberships when PostgreSQL entitlement storage is configured."""
+    try:
+        from core.persistence import is_postgres_configured
+        if not is_postgres_configured():
+            return 0
+        from core.vip_entitlements import sweep_expired_vip_memberships
+        revoked = sweep_expired_vip_memberships(now_utc=now_utc)
+        if revoked:
+            logger.info(f"VIP Expiry Sweeper revoked {revoked} expired membership(s).")
+        return int(revoked or 0)
+    except Exception as vip_err:
+        logger.debug(f"VIP expiry sweep skipped: {vip_err}")
+        return 0
+
+
 def run_scan_cycle():
     """Performs one full scan cycle under distributed DB + OS file lock guards."""
     import uuid
@@ -5346,6 +5362,9 @@ def _execute_scan_cycle_body():
             check_and_dispatch_weekly_digest(state, records, now_dt=scan_start)
         except Exception as og_err:
             logger.debug(f"Organic growth cycle skipped: {og_err}")
+
+        # VIP Subscription Expiry Sweeper (when PostgreSQL entitlement store is configured)
+        _run_vip_expiry_sweep_if_configured(now_utc=scan_start)
 
     save_state(state)
     save_trade_records(records)

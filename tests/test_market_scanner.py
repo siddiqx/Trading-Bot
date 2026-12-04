@@ -2712,4 +2712,28 @@ def test_cooldown_handles_out_of_order_completed_trades():
     assert 44.0 <= remaining <= 46.0
 
 
+def test_vip_expiry_sweeper_hook_runs_only_when_postgres_configured(monkeypatch):
+    """Gap-3: Verify VIP expiry sweeper runs when Postgres is active and skips gracefully otherwise."""
+    from datetime import datetime, timezone
+    import market_scanner
+    import core.persistence as persistence
+    import core.vip_entitlements as vip_entitlements
+
+    called = []
+    monkeypatch.setattr(persistence, "is_postgres_configured", lambda: False)
+    monkeypatch.setattr(
+        vip_entitlements,
+        "sweep_expired_vip_memberships",
+        lambda now_utc=None: called.append(now_utc) or 2,
+    )
+
+    assert market_scanner._run_vip_expiry_sweep_if_configured() == 0
+    assert called == []
+
+    now = datetime(2026, 6, 4, 12, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(persistence, "is_postgres_configured", lambda: True)
+    assert market_scanner._run_vip_expiry_sweep_if_configured(now_utc=now) == 2
+    assert called == [now]
+
+
 
