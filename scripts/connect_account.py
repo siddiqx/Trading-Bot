@@ -55,7 +55,8 @@ from ctrader_open_api.messages.OpenApiMessages_pb2 import (
     ProtoOAErrorRes
 )
 
-TARGET_LOGIN = 17257909
+_raw_target_login = (os.environ.get("CTRADER_TARGET_LOGIN") or "").strip()
+TARGET_LOGIN: Optional[int] = int(_raw_target_login) if _raw_target_login.isdigit() else None
 TARGET_EQUITY = 10000.0
 
 

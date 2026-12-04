@@ -128,8 +128,9 @@ def sync_all_ctrader_accounts(timeout: float = 8.0) -> List[Dict[str, Any]]:
                     # Known user mappings & prop firm rules
                     if "ftmo" in broker_lower:
                         firm_name = "FTMO"
-                        # FTMO Free trial detection (demo trial is 10k or user's specific demo login 17257909)
-                        if t_login == 17257909 or not a.isLive or "demo" in broker_lower or bal <= 10100:
+                        demo_login_raw = (os.environ.get("CTRADER_DEMO_LOGIN") or "").strip()
+                        demo_login_match = demo_login_raw.isdigit() and t_login == int(demo_login_raw)
+                        if demo_login_match or not a.isLive or "demo" in broker_lower or bal <= 10100:
                             alias = "FTMO-10K-DEMO"
                             classification = "DEMO_TRIAL"
                             status = "trial"
@@ -223,7 +224,12 @@ def sync_all_ctrader_accounts(timeout: float = 8.0) -> List[Dict[str, Any]]:
         }, f, indent=2)
 
     # Also update single-account live_equity_cache for the primary account
-    primary_acc = next((a for a in discovered_accounts if a["trader_login"] == 17257909), discovered_accounts[0] if discovered_accounts else None)
+    primary_login_raw = (os.environ.get("CTRADER_PRIMARY_LOGIN") or "").strip()
+    primary_login = int(primary_login_raw) if primary_login_raw.isdigit() else None
+    primary_acc = next(
+        (a for a in discovered_accounts if primary_login is not None and a["trader_login"] == primary_login),
+        discovered_accounts[0] if discovered_accounts else None,
+    )
     if primary_acc:
         with open(EQUITY_CACHE_PATH, "w") as f:
             json.dump({

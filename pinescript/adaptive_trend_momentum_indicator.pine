@@ -44,7 +44,7 @@ risk_pct         = input.float(1.0, "Risk Per Trade (%)", minval=0.1, maxval=5.0
 account_size     = input.float(10000.0, "Account Size (USD)", minval=100.0, step=1000.0, group=grp_strat)
 
 grp_alerts = "Cloud Webhook Relay Settings"
-webhook_secret   = input.string("test-secret-key-12345", "Webhook Secret Key", group=grp_alerts)
+webhook_secret   = input.string("REPLACE_WITH_WEBHOOK_SECRET", "Webhook Secret Key", group=grp_alerts)
 env_label        = input.string("LIVE", "Environment (LIVE or TEST)", options=["LIVE", "TEST"], group=grp_alerts)
 
 grp_visuals = "Visual Display & Aesthetics"

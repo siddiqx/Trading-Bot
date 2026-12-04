@@ -7,7 +7,7 @@
 #>
 
 $BaseUrl = "http://localhost:8000"
-$Secret = "test-secret-key-12345"
+$Secret = if ($env:WEBHOOK_SECRET) { $env:WEBHOOK_SECRET } else { "REPLACE_WITH_WEBHOOK_SECRET" }
 
 Write-Host "=====================================================" -ForegroundColor Cyan
 Write-Host " 1. TESTING HEALTH ENDPOINT (GET /health)" -ForegroundColor Cyan

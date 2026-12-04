@@ -137,3 +137,26 @@ def test_requirements_include_mplfinance_and_proxy_dependencies():
     req_text = Path(__file__).resolve().parent.parent.joinpath("requirements.txt").read_text(encoding="utf-8")
     for pkg in ("six", "PySocks", "Pillow", "mplfinance", "cryptography"):
         assert pkg in req_text
+
+
+def test_chart_generator_no_dead_block_and_templates_clean():
+    """AUD-19: Verify unreachable dead block is removed and templates exclude hardcoded test secrets."""
+    import ast
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parent.parent
+    cg_src = (repo / "core" / "chart_generator.py").read_text(encoding="utf-8")
+    ast.parse(cg_src)
+    assert len(cg_src.splitlines()) <= 545
+
+    for rel in (
+        "pinescript/adaptive_trend_momentum_indicator.pine",
+        "pinescript/alert_payload_template.json",
+        "scripts/test_local_webhook.ps1",
+        "scripts/trace_pinescript_exact.py",
+    ):
+        text = (repo / rel).read_text(encoding="utf-8")
+        assert "test-secret-key-12345" not in text
+
+    for rel in ("scripts/connect_account.py", "scripts/sync_ctrader_fleet.py"):
+        assert "17257909" not in (repo / rel).read_text(encoding="utf-8")

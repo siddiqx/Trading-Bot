@@ -19,7 +19,7 @@ def trace_pinescript_exact():
     d1['time_dt'] = pd.to_datetime(d1['time'], unit='s')
     
     # User's inputs from screenshot:
-    # ICT-Fixed-MTF 1 10,000 1.75 0.5 18 60 3 160 4 2 48 60 20 28 200 50 0.35 20 1.1 14 68 32 0700-1530 test-secret-key-12345 LIVE
+    # ICT-Fixed-MTF 1 10,000 1.75 0.5 18 60 3 160 4 2 48 60 20 28 200 50 0.35 20 1.1 14 68 32 0700-1530 <WEBHOOK_SECRET> LIVE
     # rr = 1.75
     # sl_mult = 0.5
     # min_sl = 18, max_sl = 60

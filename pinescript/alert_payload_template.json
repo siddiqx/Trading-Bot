@@ -32,6 +32,6 @@
   "breakout_length": 20,
   "atr_multiplier": 1.5,
   "strategy_version": "1.0.0",
-  "webhook_secret": "test-secret-key-12345",
+  "webhook_secret": "REPLACE_WITH_WEBHOOK_SECRET",
   "environment": "LIVE"
 }
