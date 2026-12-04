@@ -521,54 +521,6 @@ def _comment_timeline_keyboard(pair: str, tf: str) -> dict:
     }
 
 
-def _slice_df_for_session_window(df: pd.DataFrame, timeline: str) -> Tuple[pd.DataFrame, str]:
-    """Slices candle DataFrame to the requested date + session window (UTC)."""
-    from datetime import datetime, timedelta, timezone
-
-    tl = timeline.lower().strip()
-    now_utc = datetime.now(timezone.utc)
-    if "time_dt" in df.columns:
-        ts_col = pd.to_datetime(df["time_dt"], utc=True)
-    elif isinstance(df.index, pd.DatetimeIndex):
-        idx_utc = df.index.tz_localize("UTC") if df.index.tz is None else df.index.tz_convert("UTC")
-        ts_col = pd.Series(idx_utc, index=df.index)
-    else:
-        return df.tail(30).copy(), "recent price action"
-
-    if tl == "week-all":
-        return df.tail(120).copy(), "this week's structure"
-
-    if tl.startswith("yest-"):
-        days_back = 3 if now_utc.weekday() == 0 else (2 if now_utc.weekday() == 6 else 1)
-        target_date = (now_utc - timedelta(days=days_back)).date()
-        date_str = target_date.strftime("%b %d")
-    else:
-        target_date = now_utc.date()
-        date_str = target_date.strftime("%b %d")
-
-    if tl.endswith("-london"):
-        sess_name, h_start, h_end = "London session", 7, 13
-    elif tl.endswith("-ny"):
-        sess_name, h_start, h_end = "NY session", 13, 21
-    else:
-        return df.tail(30).copy(), f"today's live price action ({date_str})"
-
-    mask = (ts_col.dt.date == target_date) & (ts_col.dt.hour >= h_start) & (ts_col.dt.hour < h_end)
-    sliced = df.loc[mask].copy()
-    if len(sliced) >= 8:
-        day_word = "yesterday's" if tl.startswith("yest-") else "today's"
-        return sliced, f"{day_word} {sess_name} ({date_str})"
-
-    # Fallback to target_date overall if exact session hours haven't closed yet
-    day_mask = (ts_col.dt.date == target_date)
-    day_sliced = df.loc[day_mask].copy()
-    if len(day_sliced) >= 8:
-        day_word = "yesterday's" if tl.startswith("yest-") else "today's"
-        return day_sliced.tail(30), f"{day_word} {sess_name} ({date_str})"
-
-    return df.tail(30).copy(), f"{sess_name} ({date_str})"
-
-
 _COMMENT_CANDLE_CACHE: Dict[str, Tuple[float, pd.DataFrame]] = {}
 
 
@@ -1465,14 +1417,14 @@ def _enqueue_video_response(
 
 
 def _is_authorized_contents_user(chat_id: str, user_id: str) -> bool:
-    """Restricts @contents7_bot interactive commands to authorized admin chat IDs in production."""
+    """Restricts @contents7_bot interactive commands to authorized admin chat IDs (strictly fail-closed)."""
     if os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules:
         return True
     allowed_raw = (os.environ.get("TELEGRAM_CHAT_ID") or TELEGRAM_CHAT_ID or "").strip()
     if not allowed_raw:
-        return True
+        return False
     allowed = {c.strip() for c in allowed_raw.split(",") if c.strip()}
-    return (str(chat_id) in allowed) or (str(user_id) in allowed)
+    return (str(chat_id).strip() in allowed) or (str(user_id).strip() in allowed)
 
 
 def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) -> bool:
@@ -2043,16 +1995,22 @@ def _dispatch_updates_batch(updates: list, bot_token: str, offset: Optional[int]
     return (last_id + 1) if updates else offset
 
 
+_LAST_POLL_OK: bool = True
+
+
 def process_contents_bot_pending_updates(bot_token: Optional[str] = None, offset: Optional[int] = None) -> Optional[int]:
     """
     Fetches and processes pending Telegram updates in a single pass.
     Can be invoked during scheduled scan cycles to keep commands responsive.
     Returns the next update_id offset.
     """
+    global _LAST_POLL_OK
     token = (bot_token or TELEGRAM_MARKETING_BOT_TOKEN).strip()
     if not token:
+        _LAST_POLL_OK = False
         return None
     if os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules:
+        _LAST_POLL_OK = True
         return None
 
     url = f"https://api.telegram.org/bot{token}/getUpdates?timeout=25"
@@ -2064,8 +2022,10 @@ def process_contents_bot_pending_updates(bot_token: Optional[str] = None, offset
         with urllib.request.urlopen(req, timeout=32) as resp:
             data = json.loads(resp.read().decode())
             updates = data.get("result", [])
+            _LAST_POLL_OK = True
             return _dispatch_updates_batch(updates, bot_token=token, offset=offset)
     except Exception as e:
+        _LAST_POLL_OK = False
         logger.warning(f"Error checking Contents bot updates: {e}")
         return offset
 
@@ -2083,6 +2043,7 @@ def run_contents_bot_loop(
     setup_contents_bot_commands(bot_token=token)
     print(f"🚀 Contents Marketing Bot (@contents7_bot) live listener starting...")
     offset = None
+    err_streak = 0
     import time
     start_time = time.time()
     while True:
@@ -2091,10 +2052,18 @@ def run_contents_bot_loop(
             break
         try:
             offset = process_contents_bot_pending_updates(bot_token=token, offset=offset)
-            time.sleep(poll_interval)
+            if _LAST_POLL_OK:
+                err_streak = 0
+                time.sleep(poll_interval)
+            else:
+                err_streak += 1
+                backoff = min(30.0, float(2 ** min(err_streak, 5)))
+                time.sleep(backoff)
         except KeyboardInterrupt:
             print("\nShutting down Contents Bot listener.")
             break
         except Exception as e:
-            logger.error(f"Listener loop error: {e}")
-            time.sleep(5)
+            err_streak += 1
+            backoff = min(30.0, float(2 ** min(err_streak, 5)))
+            logger.error(f"Listener loop error: {e}; backing off {backoff:.1f}s")
+            time.sleep(backoff)

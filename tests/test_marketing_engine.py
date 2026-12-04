@@ -404,3 +404,18 @@ def test_discord_hygiene_no_test_spam_or_general_clutter(monkeypatch):
     assert discord_publisher.send_discord_poll("Session Focus?", ["London", "NY"]) is True
     assert dispatched[-1][0] == "announcements"
 
+
+def test_contents_bot_auth_fails_closed_when_unconfigured(monkeypatch):
+    import sys
+    from core.marketing import contents_bot
+
+    monkeypatch.setattr(contents_bot, "TELEGRAM_CHAT_ID", "")
+    monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    saved_pytest = sys.modules.pop("pytest", None)
+    try:
+        assert contents_bot._is_authorized_contents_user("123456", "123456") is False
+    finally:
+        if saved_pytest is not None:
+            sys.modules["pytest"] = saved_pytest
+
