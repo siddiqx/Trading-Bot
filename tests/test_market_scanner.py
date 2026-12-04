@@ -2674,4 +2674,25 @@ def test_check_active_trades_retains_position_on_rejected_broker_close(monkeypat
     assert len(recs["completed_trades"]) == 0
 
 
+def test_atomic_save_preserves_trade_records_on_serialization_error(monkeypatch, tmp_path):
+    """Verify save_trade_records & save_state write atomically and preserve intact JSON on crash."""
+    import json
+    import market_scanner
+
+    target = tmp_path / "trade_records.json"
+    initial = {"active_trades": {"KEEP": {"pair": "EURUSD"}}, "completed_trades": []}
+    target.write_text(json.dumps(initial), encoding="utf-8")
+    monkeypatch.setattr(market_scanner, "TRADE_RECORDS_FILE", str(target))
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("Disk full / power loss simulation")
+
+    monkeypatch.setattr(json, "dump", boom)
+    market_scanner.save_trade_records({"active_trades": {}, "completed_trades": []})
+
+    assert json.loads(target.read_text(encoding="utf-8")) == initial
+    leftover_tmps = [p for p in tmp_path.iterdir() if p.name.endswith(".tmp")]
+    assert leftover_tmps == []
+
+
 

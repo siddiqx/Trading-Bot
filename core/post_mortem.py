@@ -11,6 +11,7 @@ import math
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from core.persistence import atomic_write_json, atomic_write_text
 
 logger = logging.getLogger("post_mortem")
 if not logger.handlers:
@@ -285,11 +286,10 @@ def load_volume_index() -> Dict[str, Any]:
 
 
 def save_volume_index(index: Dict[str, Any]):
-    """Persists volume index to disk."""
+    """Persists volume index to disk atomically."""
     ensure_directories()
     index_file = DATA_DIR / "volume_index.json"
-    with open(index_file, "w", encoding="utf-8") as f:
-        json.dump(index, f, indent=2)
+    atomic_write_json(index_file, index, indent=2)
 
 
 def record_trade_post_mortem(
@@ -407,8 +407,7 @@ def record_trade_post_mortem(
         except Exception:
             vol_trades = []
     vol_trades.append(enriched_record)
-    with open(target_vol_file, "w", encoding="utf-8") as f:
-        json.dump(vol_trades, f, indent=2)
+    atomic_write_json(target_vol_file, vol_trades, indent=2)
 
     # 6. Save into Master Cumulative JSON Files
     master_file = DATA_DIR / ("master_winning_trades.json" if is_win else "master_losing_trades.json")
@@ -420,8 +419,7 @@ def record_trade_post_mortem(
         except Exception:
             master_trades = []
     master_trades.append(enriched_record)
-    with open(master_file, "w", encoding="utf-8") as f:
-        json.dump(master_trades, f, indent=2)
+    atomic_write_json(master_file, master_trades, indent=2)
 
     # 7. Update Volume Summary & Index
     update_volume_summary(vol_no, vol_id, enriched_record)
@@ -506,8 +504,7 @@ def update_volume_summary(vol_no: int, vol_id: str, latest_record: Dict[str, Any
     }
 
     summary_file = vol_folder / "volume_summary.json"
-    with open(summary_file, "w", encoding="utf-8") as f:
-        json.dump(summary, f, indent=2)
+    atomic_write_json(summary_file, summary, indent=2)
 
     # Update index
     vol_index = load_volume_index()
@@ -639,5 +636,4 @@ def update_benchmarks_markdown():
         f"3. **Version Benchmarking**: Successive volumes must demonstrate progressive improvement in Profit Factor and Loss MFE reduction.\n"
     )
 
-    with open(benchmarks_path, "w", encoding="utf-8") as f:
-        f.write(content)
+    atomic_write_text(benchmarks_path, content)

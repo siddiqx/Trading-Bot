@@ -332,13 +332,12 @@ def load_state():
 
 def save_state(state):
     try:
+        from core.persistence import atomic_write_json, is_postgres_configured, save_scanner_state
         # Keep last 500 signal IDs to prevent file bloat while covering long-term dedup
         if "alerted_signals" in state and isinstance(state["alerted_signals"], list):
             state["alerted_signals"] = state["alerted_signals"][-500:]
-        with open(STATE_FILE, "w") as f:
-            json.dump(state, f, indent=2)
+        atomic_write_json(STATE_FILE, state, indent=2)
         if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
-            from core.persistence import is_postgres_configured, save_scanner_state
             if is_postgres_configured():
                 save_scanner_state("forex_scanner", state)
     except Exception as e:
@@ -438,10 +437,9 @@ def load_trade_records() -> dict:
 
 def save_trade_records(records):
     try:
-        with open(TRADE_RECORDS_FILE, "w") as f:
-            json.dump(records, f, indent=2)
+        from core.persistence import atomic_write_json, is_postgres_configured, save_trade_ledger
+        atomic_write_json(TRADE_RECORDS_FILE, records, indent=2)
         if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
-            from core.persistence import is_postgres_configured, save_trade_ledger
             if is_postgres_configured():
                 save_trade_ledger(records, engine="FOREX")
     except Exception as e:
@@ -3287,6 +3285,7 @@ def scan_pair_timeframe(
     ccrs_matrix: dict | None = None,
     account_equity: float | None = None,
     risk_pct: float | None = None,
+    records: dict | None = None,
 ) -> list:
     """Scans a single pair and timeframe for confirmed Two-Phase Pullback & Rejection setups."""
     now_utc = datetime.now(timezone.utc)
@@ -3368,7 +3367,15 @@ def scan_pair_timeframe(
     # Post-Loss Cooldown Guard: Enforce 60-minute lockout on pairs that suffered a recent loss.
     # Prevents entering choppy whipsaw ranges or repeated consolidation stop-outs.
     if not os.environ.get("PYTEST_CURRENT_TEST"):
-        records_tmp = load_trade_records()
+        records_tmp = records
+        if records_tmp is None:
+            records_tmp = {"active_trades": {}, "completed_trades": []}
+            if os.path.exists(TRADE_RECORDS_FILE):
+                try:
+                    with open(TRADE_RECORDS_FILE, "r", encoding="utf-8") as f:
+                        records_tmp = json.load(f)
+                except Exception:
+                    pass
         in_cooldown, remaining_mins = is_pair_in_post_loss_cooldown(records_tmp, pair_name, cooldown_minutes=60.0)
         if in_cooldown:
             logger.info(f"Skipping {pair_name} ({tf}): Post-loss cooldown active ({remaining_mins:.1f}m remaining). Capital preservation active.")
@@ -3701,7 +3708,6 @@ def scan_pair_timeframe(
                                             "account_equity": eff_equity,
                                             "max_hold_hours": 36.0,
                                         })
-                                        state["alerted_signals"].append(sig_id)
                                         return signals
 
                     if not os.environ.get("ENABLE_NON_CCRS_FALLBACK"):
@@ -3846,7 +3852,6 @@ def scan_pair_timeframe(
                                     "account_equity": eff_equity,
                                     "max_hold_hours": 48.0,
                                 })
-                                state["alerted_signals"].append(sig_id)
                                 return signals
 
                     if not os.environ.get("ENABLE_NON_CCRS_FALLBACK"):
@@ -3930,7 +3935,6 @@ def scan_pair_timeframe(
                             "account_equity": eff_equity,
                             "max_hold_hours": 4.0,
                         })
-                        state["alerted_signals"].append(sig_id)
                         return signals
 
         short_mr, mr_time_s, mr_entry_s, mr_sl_s, mr_tp_s, mr_sl_p_s, mr_tp_p_s, mr_rr_s = detect_night_mean_reversion(
@@ -4004,7 +4008,6 @@ def scan_pair_timeframe(
                             "account_equity": eff_equity,
                             "max_hold_hours": 4.0,
                         })
-                        state["alerted_signals"].append(sig_id)
                         return signals
 
     # CONFIRMED LONG SIGNAL (ICT Liquidity Sweep or Pullback Rejection)
@@ -4156,8 +4159,6 @@ def scan_pair_timeframe(
                 "account_equity": eff_equity
             })
 
-            state["alerted_signals"].append(sig_id)
-
     # CONFIRMED SHORT SIGNAL (ICT Liquidity Sweep or Pullback Rejection)
     # ICT Liquidity Sweep is decoupled from 15M EMA slope (since sweeps occur on rallies) and uses 1H HTF alignment.
     # Pullback Rejection requires 15M trend alignment, RSI filter, and non-choppy conviction.
@@ -4303,8 +4304,6 @@ def scan_pair_timeframe(
                 "risk_pct": eff_risk_pct,
                 "account_equity": eff_equity
             })
-
-            state["alerted_signals"].append(sig_id)
             
     for s in signals:
         s["_df"] = df
@@ -4836,6 +4835,59 @@ def run_high_quality_ict_sleeve_cycle(
 
 
 def run_scan_cycle():
+    """Performs one full scan cycle under distributed DB + OS file lock guards."""
+    import uuid
+    lock_owner = f"pid-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+    db_lock_acquired = False
+    file_lock_fh = None
+
+    if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
+        try:
+            import fcntl
+            file_lock_fh = open(".market_scanner.lock", "w", encoding="utf-8")
+            fcntl.flock(file_lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except ImportError:
+            pass
+        except BlockingIOError:
+            logger.warning("Another local market_scanner cycle holds .market_scanner.lock; skipping overlapping run.")
+            if file_lock_fh is not None:
+                file_lock_fh.close()
+            return 0
+        except Exception as lock_err:
+            logger.warning(f"Local file lock note: {lock_err}")
+
+        try:
+            from core.persistence import acquire_distributed_lock, is_postgres_configured
+            if is_postgres_configured():
+                db_lock_acquired = acquire_distributed_lock("forex_scanner_cycle", lock_owner, ttl_seconds=180)
+                if not db_lock_acquired:
+                    logger.warning("Distributed lock 'forex_scanner_cycle' held by another active runner; skipping run.")
+                    return 0
+        except Exception as db_lock_err:
+            logger.warning(f"Distributed lock check warning: {db_lock_err}")
+
+    try:
+        return _execute_scan_cycle_body()
+    finally:
+        if db_lock_acquired:
+            try:
+                from core.persistence import release_distributed_lock
+                release_distributed_lock("forex_scanner_cycle", lock_owner)
+            except Exception:
+                pass
+        if file_lock_fh is not None:
+            try:
+                import fcntl
+                fcntl.flock(file_lock_fh.fileno(), fcntl.LOCK_UN)
+            except Exception:
+                pass
+            try:
+                file_lock_fh.close()
+            except Exception:
+                pass
+
+
+def _execute_scan_cycle_body():
     """Performs one full scan cycle across all pairs and timeframes with structured diagnostic telemetry."""
     scan_start = datetime.now(timezone.utc)
     telemetry = {
@@ -5067,7 +5119,8 @@ def run_scan_cycle():
                     pair_name, cfg, tf, state,
                     ccrs_matrix=ccrs_matrix,
                     account_equity=current_eq,
-                    risk_pct=active_risk_pct
+                    risk_pct=active_risk_pct,
+                    records=records,
                 )
                 if not signals:
                     telemetry["slots_scanned"].append({"pair": pair_name, "tf": tf, "status": "NO_SETUP", "detail": "Conditions not met"})
@@ -5184,6 +5237,8 @@ def run_scan_cycle():
                     telemetry["telegram_attempts"] += 1
                     dispatch_res = broadcast_commercial_signal(sig, state, extra_footer=multi_acc_text, df=sig.get("_df"))
                     mark_signal_dispatched(state, idem_key)
+                    if sig.get("id") and sig["id"] not in state.setdefault("alerted_signals", []):
+                        state["alerted_signals"].append(sig["id"])
                     if any(dispatch_res.values()):
                         telemetry["telegram_successes"] += 1
 
