@@ -92,7 +92,7 @@ def fetch_youtube_channel_report(
             analytics_summary = dict(zip(headers, rows[0]))
 
         vid_resp = _api_get(
-            f"{base_q}&dimensions=video&metrics=views,averageViewDuration,averageViewPercentage,likes,shares&sort=-views&maxResults=25",
+            f"{base_q}&dimensions=video&metrics=views,estimatedMinutesWatched,averageViewDuration,likes&sort=-views&maxResults=25",
             access_token,
         )
         v_headers = [h["name"] for h in vid_resp.get("columnHeaders", [])]
@@ -149,7 +149,7 @@ def format_report_text(report: Dict[str, Any]) -> str:
     for v in report.get("videos", []):
         r = ret.get(v["id"], {})
         ret_str = (
-            f" | avg={float(r.get('averageViewDuration', 0)):.1f}s ({float(r.get('averageViewPercentage', 0)):.1f}%)"
+            f" | avg={float(r.get('averageViewDuration', 0)):.1f}s ({float(r.get('estimatedMinutesWatched', 0)):.0f}m)"
             if r
             else ""
         )

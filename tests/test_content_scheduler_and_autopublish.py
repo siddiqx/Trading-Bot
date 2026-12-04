@@ -226,7 +226,7 @@ def test_youtube_analytics_report_formatting():
         "window": "2026-11-06..2026-12-04",
         "channel_stats": {"subscriberCount": "2", "viewCount": "119", "videoCount": "6"},
         "analytics_summary": {"views": 196, "averageViewDuration": 34.2, "averageViewPercentage": 74.5, "subscribersGained": 2, "shares": 1},
-        "per_video_retention": {"v1": {"averageViewDuration": 36.0, "averageViewPercentage": 78.0}},
+        "per_video_retention": {"v1": {"averageViewDuration": 36.0, "estimatedMinutesWatched": 26}},
         "videos": [{"id": "v1", "title": "ICT Short", "views": 44, "likes": 2, "comments": 1}],
         "traffic_sources": [{"insightTrafficSourceType": "SHORTS", "views": 180}],
     })
