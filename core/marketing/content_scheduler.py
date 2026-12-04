@@ -28,8 +28,8 @@ EDUCATIONAL_CURRICULUM: List[Dict[str, Any]] = [
     {
         "topic_key": "ict_draw_on_liquidity",
         "methodology": "ict",
-        "pair": "EURUSD",
-        "headline": "How Institutions Target Liquidity Pools Before Reversing",
+        "pair": "XAUUSD",
+        "headline": "Why 90% of Traders Get Trapped Before Gold Reverses",
         "bullets": [
             "Price seeks resting buy-side or sell-side stops above equal highs/lows.",
             "Wait for displacement and Market Structure Shift (MSS) after the sweep.",
@@ -39,7 +39,7 @@ EDUCATIONAL_CURRICULUM: List[Dict[str, Any]] = [
     {
         "topic_key": "smc_order_block_mitigation",
         "methodology": "smc",
-        "pair": "USDCAD",
+        "pair": "USDJPY",
         "headline": "Order Block Mitigation: Why Smart Money Returns to Origin",
         "bullets": [
             "Strong impulsive Break of Structure (BOS) leaves unmitigated institutional orders.",
@@ -50,8 +50,8 @@ EDUCATIONAL_CURRICULUM: List[Dict[str, Any]] = [
     {
         "topic_key": "pa_sr_flip_retest",
         "methodology": "pa",
-        "pair": "AUDUSD",
-        "headline": "Support-Turned-Resistance: Clean Structure Retest Rules",
+        "pair": "XAUUSD",
+        "headline": "Support-Turned-Resistance: Clean Gold Retest Rules",
         "bullets": [
             "Wait for a decisive candle body close beyond horizontal key levels.",
             "Avoid chasing the initial breakout candle where spreads widen.",
@@ -62,7 +62,7 @@ EDUCATIONAL_CURRICULUM: List[Dict[str, Any]] = [
         "topic_key": "ict_fvg_imbalance",
         "methodology": "ict",
         "pair": "XAUUSD",
-        "headline": "Fair Value Gaps Explained: Spotting True Displacement",
+        "headline": "Fair Value Gaps Explained: Spotting True Gold Displacement",
         "bullets": [
             "A 3-candle imbalance proves one-sided institutional delivery.",
             "Look for FVG alignment with 1H macro directional bias.",
@@ -72,8 +72,8 @@ EDUCATIONAL_CURRICULUM: List[Dict[str, Any]] = [
     {
         "topic_key": "smc_inducement_sweep",
         "methodology": "smc",
-        "pair": "USDCHF",
-        "headline": "Why Retail Breakouts Get Trapped (Liquidity Sweep Mechanics)",
+        "pair": "USDJPY",
+        "headline": "Why Retail Breakouts Fail on USD/JPY (Liquidity Sweep)",
         "bullets": [
             "Obvious double tops/bottoms attract early retail stop orders.",
             "Smart Money sweeps that liquidity before shifting structure.",
@@ -84,10 +84,10 @@ EDUCATIONAL_CURRICULUM: List[Dict[str, Any]] = [
         "topic_key": "pa_risk_reward_discipline",
         "methodology": "pa",
         "pair": "EURUSD",
-        "headline": "Why 1:1.59 Asymmetric Risk-Reward Beats High-Lot Gambling",
+        "headline": "Why 1:1.50R Asymmetric Risk-Reward Beats High-Lot Gambling",
         "bullets": [
             "Fixed 0.50% risk per trade protects prop-firm daily drawdown limits.",
-            "Consistent 1:1.59 R:R stays profitable even below a 50% win rate.",
+            "Consistent 1:1.50 R:R stays profitable even below a 50% win rate.",
             "Never widen stops after entry; let invalidation do its job.",
         ],
     },

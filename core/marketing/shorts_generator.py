@@ -533,7 +533,7 @@ def get_script_for_pair_and_style(
     base = dict(library.get(norm_pair, library.get("XAUUSD", SMC_SCRIPTS["XAUUSD"])))
 
     target_dir = direction.upper() if direction and direction.upper() in ("LONG", "SHORT") else base["direction"]
-    if target_dir == base["direction"]:
+    if (norm_pair in library) and target_dir == base["direction"]:
         return base
 
     display_pair = "Gold" if ("XAU" in norm_pair or "GOLD" in norm_pair) else (
@@ -1172,7 +1172,8 @@ def _find_winning_setup_in_df(
     lows = scan_df["low"].values
 
     is_gold = ("XAU" in pair.upper() or "GOLD" in pair.upper())
-    min_risk = 1.20 if is_gold else 0.0012
+    is_jpy = ("JPY" in pair.upper())
+    min_risk = 1.20 if is_gold else (0.15 if is_jpy else 0.0012)
 
     dirs = ["LONG", "SHORT"]
     if preferred_direction and preferred_direction.upper() in ("LONG", "SHORT"):
@@ -1289,8 +1290,9 @@ def render_progressive_candle_charts(
 
     st = style.lower().strip()
     is_gold = ("XAU" in pair.upper() or "GOLD" in pair.upper())
-    min_risk = 1.20 if is_gold else 0.0015
-    digits = 2 if is_gold else 5
+    is_jpy = ("JPY" in pair.upper())
+    min_risk = 1.20 if is_gold else (0.15 if is_jpy else 0.0015)
+    digits = 2 if is_gold else (3 if is_jpy else 5)
     tp_reached = True
 
     if not trade:
@@ -1675,6 +1677,8 @@ def _humanize_voiceover_text(script_text: str) -> str:
         "USDCHF": "Dollar Swiss",
         "AUD USD": "Aussie Dollar",
         "AUD/USD": "Aussie Dollar",
+        "USD JPY": "Dollar Yen",
+        "USD/JPY": "Dollar Yen",
         "AUDUSD": "Aussie Dollar",
         "XAUUSD": "Gold",
         "+OB / -OB": "bullish and bearish Order Blocks",

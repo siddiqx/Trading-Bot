@@ -345,6 +345,11 @@ class TestShortsGenerator(unittest.TestCase):
         self.assertIn("BULLISH", cfg_long["title"])
         self.assertIn("sell-side", cfg_long["voiceover"].lower())
 
+        cfg_jpy = get_script_for_pair_and_style("USDJPY", style="smc", direction="LONG")
+        self.assertIn("USD/JPY", cfg_jpy["title"])
+        self.assertNotIn("GOLD", cfg_jpy["title"])
+        self.assertIn("#USDJPY", cfg_jpy["ig_caption"])
+
     def test_humanize_voiceover_and_natural_voice_profile(self):
         """Verify natural conversational voice profile and spoken acronym expansion."""
         from core.marketing.shorts_generator import PRIMARY_NEURAL_VOICE, _humanize_voiceover_text

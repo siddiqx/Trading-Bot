@@ -235,6 +235,14 @@ def test_youtube_analytics_report_formatting():
     assert "SHORTS: 180 views" in txt
 
 
+def test_educational_curriculum_focuses_on_high_engagement_pairs():
+    from core.marketing.content_scheduler import EDUCATIONAL_CURRICULUM
+
+    pairs = [item["pair"] for item in EDUCATIONAL_CURRICULUM]
+    assert set(pairs).issubset({"XAUUSD", "USDJPY", "EURUSD"})
+    assert pairs.count("XAUUSD") >= pairs.count("USDJPY") >= pairs.count("EURUSD")
+
+
 def test_instagram_bytes_publisher_and_storage_upload(monkeypatch):
     from core.marketing.social_autopublisher import (
         publish_reel_to_instagram_bytes,
