@@ -124,3 +124,16 @@ def test_safe_send_telegram_photo_fallback(monkeypatch):
     assert res is True
     assert len(calls) == 1
     assert calls[0] == "Fallback text message"
+
+
+def test_requirements_include_mplfinance_and_proxy_dependencies():
+    """Verify runtime dependency pins cover mplfinance (six), Pillow, and PySocks."""
+    from pathlib import Path
+    import mplfinance  # noqa: F401
+    import PIL  # noqa: F401
+    import six  # noqa: F401
+    import socks  # noqa: F401
+
+    req_text = Path(__file__).resolve().parent.parent.joinpath("requirements.txt").read_text(encoding="utf-8")
+    for pkg in ("six", "PySocks", "Pillow", "mplfinance", "cryptography"):
+        assert pkg in req_text
