@@ -233,3 +233,20 @@ def test_tier1_us_medium_catalyst_outside_buffer_permits_trade():
     assert is_active is False
     assert reason == ""
 
+
+def test_news_filter_fails_closed_when_feed_down_and_cache_empty(monkeypatch, tmp_path):
+    """Verify live news check fails closed if ForexFactory is unreachable and local cache is empty."""
+    from unittest.mock import patch
+    from core import news_filter
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(news_filter, "_CALENDAR_CACHE", [])
+    monkeypatch.setattr(news_filter, "_CACHE_TIMESTAMP", None)
+    monkeypatch.setattr(news_filter, "_LAST_CALENDAR_UNAVAILABLE", False)
+
+    with patch("urllib.request.urlopen", side_effect=TimeoutError("FF timeout")):
+        blocked, reason = is_news_window_active("EURUSD", now_utc=datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc))
+
+    assert blocked is True
+    assert "fail-closed" in reason.lower()
+

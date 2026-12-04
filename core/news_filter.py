@@ -25,14 +25,17 @@ logger = logging.getLogger("NewsFilter")
 _CALENDAR_CACHE: List[Dict[str, Any]] = []
 _CACHE_TIMESTAMP: Optional[datetime] = None
 _CACHE_TTL_SECONDS = 900  # 15 minutes
+_LAST_CALENDAR_UNAVAILABLE: bool = False
+NEWS_FILTER_FAIL_CLOSED: bool = os.getenv("NEWS_FILTER_FAIL_CLOSED", "true").strip().lower() in ("true", "1", "yes")
 
 
 def fetch_economic_calendar(calendar_url: str = NEWS_CALENDAR_URL, force_refresh: bool = False) -> List[Dict[str, Any]]:
     """Fetch high-impact calendar events with in-memory and disk fallback caching."""
-    global _CALENDAR_CACHE, _CACHE_TIMESTAMP
+    global _CALENDAR_CACHE, _CACHE_TIMESTAMP, _LAST_CALENDAR_UNAVAILABLE
     now = datetime.now(timezone.utc)
 
     if not force_refresh and _CACHE_TIMESTAMP and (now - _CACHE_TIMESTAMP).total_seconds() < _CACHE_TTL_SECONDS:
+        _LAST_CALENDAR_UNAVAILABLE = False
         return _CALENDAR_CACHE
 
     try:
@@ -45,17 +48,18 @@ def fetch_economic_calendar(calendar_url: str = NEWS_CALENDAR_URL, force_refresh
             if isinstance(data, list):
                 _CALENDAR_CACHE = data
                 _CACHE_TIMESTAMP = now
+                _LAST_CALENDAR_UNAVAILABLE = False
                 logger.info(f"Updated economic calendar cache with {len(data)} events.")
                 try:
-                    os.makedirs("data", exist_ok=True)
-                    with open("data/ff_calendar_cache.json", "w", encoding="utf-8") as f:
-                        json.dump(data, f)
+                    from core.persistence import atomic_write_json
+                    atomic_write_json("data/ff_calendar_cache.json", data)
                 except Exception:
                     pass
                 return _CALENDAR_CACHE
     except Exception as ex:
         logger.warning(f"Could not refresh economic calendar from {calendar_url}: {ex}. Using cached data if available.")
         if _CALENDAR_CACHE:
+            _LAST_CALENDAR_UNAVAILABLE = False
             return _CALENDAR_CACHE
         # Secondary fallback: restore from persistent disk cache
         try:
@@ -65,11 +69,13 @@ def fetch_economic_calendar(calendar_url: str = NEWS_CALENDAR_URL, force_refresh
                     if isinstance(disk_data, list) and disk_data:
                         _CALENDAR_CACHE = disk_data
                         _CACHE_TIMESTAMP = now
+                        _LAST_CALENDAR_UNAVAILABLE = False
                         logger.info(f"Loaded {len(disk_data)} calendar events from disk fallback cache.")
                         return _CALENDAR_CACHE
         except Exception:
             pass
 
+    _LAST_CALENDAR_UNAVAILABLE = True
     return []
 
 
@@ -117,7 +123,12 @@ def is_news_window_active(
     quote_curr = clean_pair[3:6]
     target_currencies = {base_curr, quote_curr}
 
-    calendar_events = events if events is not None else fetch_economic_calendar()
+    if events is not None:
+        calendar_events = events
+    else:
+        calendar_events = fetch_economic_calendar()
+        if _LAST_CALENDAR_UNAVAILABLE and not calendar_events and NEWS_FILTER_FAIL_CLOSED:
+            return True, "Economic calendar unavailable with empty cache (fail-closed risk blackout)"
 
     for ev in calendar_events:
         impact = str(ev.get("impact") or "")
