@@ -14,6 +14,56 @@
 // Module-level environment reference and credential accessors
 let CURRENT_ENV = null;
 
+function timingSafeEqual(a, b) {
+  const enc = new TextEncoder();
+  const ba = enc.encode(String(a || ""));
+  const bb = enc.encode(String(b || ""));
+  if (ba.length === 0 || ba.length !== bb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ba.length; i++) {
+    diff |= ba[i] ^ bb[i];
+  }
+  return diff === 0;
+}
+
+function extractAuthToken(request, extraHeaders = ["X-Admin-Secret", "X-Webhook-Secret"]) {
+  const rawAuth = (request.headers.get("Authorization") || "").trim();
+  if (rawAuth.toLowerCase().startsWith("bearer ")) {
+    return rawAuth.slice(7).trim();
+  }
+  if (rawAuth) return rawAuth;
+  for (const h of extraHeaders) {
+    const val = (request.headers.get(h) || "").trim();
+    if (val) return val;
+  }
+  return "";
+}
+
+function getConfiguredAdminSecret(env) {
+  return String((env && (env.WORKER_ADMIN_SECRET || env.ADMIN_SECRET)) || "").trim();
+}
+
+function verifyAdminAuth(request, env, allowWebhookSecret = false, bodySecret = "") {
+  const adminSec = getConfiguredAdminSecret(env);
+  const webhookSec = allowWebhookSecret ? String((env && env.WEBHOOK_SECRET) || "").trim() : "";
+  const candidates = [adminSec, webhookSec].filter(Boolean);
+  if (candidates.length === 0) {
+    return new Response(JSON.stringify({ error: "Authentication secret not configured (fail-closed)" }), {
+      status: 401,
+      headers: { "Content-Type": "application/json" }
+    });
+  }
+  const provided = extractAuthToken(request) || (allowWebhookSecret ? String(bodySecret || "").trim() : "");
+  const matched = candidates.some(expected => timingSafeEqual(provided, expected));
+  if (!matched) {
+    return new Response(JSON.stringify({ error: "Unauthorized" }), {
+      status: 401,
+      headers: { "Content-Type": "application/json" }
+    });
+  }
+  return null;
+}
+
 function getBotToken(env = null) {
   const activeEnv = env || CURRENT_ENV;
   return (activeEnv && (activeEnv.TELEGRAM_BOT_TOKEN || activeEnv.BOT_TOKEN)) || "";
@@ -863,6 +913,9 @@ export default {
   async fetch(request, env) {
     CURRENT_ENV = env;
     if (request.method === "GET") {
+      const authErr = verifyAdminAuth(request, env, false);
+      if (authErr) return authErr;
+
       const url = new URL(request.url);
       if (url.pathname === "/cron" || url.pathname === "/tick" || url.pathname === "/check" || url.pathname === "/dispatch_scan") {
         await ensureWebhookRegistered(env);
@@ -888,14 +941,6 @@ export default {
       }
 
       const kv = env && (env.TRADE_LEDGER || env.TRADES_KV || env.KV);
-      let kvActive = null;
-      let kvCompleted = null;
-      if (kv) {
-        try {
-          kvActive = await kv.get("active_trades", "json");
-          kvCompleted = await kv.get("completed_trades", "json");
-        } catch(e) {}
-      }
 
       if (url.pathname === "/test_radar" || url.searchParams.get("test") === "radar") {
         const radarPreview = await Promise.all(
@@ -927,10 +972,8 @@ export default {
         kv_bound: !!kv,
         github_token_configured: !!(env && (env.GH_TOKEN || env.GITHUB_TOKEN || env.GITHUB_PAT)),
         cron_trigger: "2,17,32,47 * * * *",
-        env_keys: env ? Object.keys(env) : [],
-        kv_active: kvActive,
-        kv_completed: kvCompleted,
-        resolved_ledger: ledger
+        active_count: Object.keys(ledger.active || {}).length,
+        completed_count: (ledger.completed || []).length
       }, null, 2), {
         status: 200,
         headers: { "Content-Type": "application/json" }
@@ -944,12 +987,8 @@ export default {
 
       // Handle Reset / Fresh Start from Market Scanner Engine
       if (payload.event === "reset_trades" || payload.reset === true) {
-        if (env && env.ADMIN_SECRET) {
-          const authHdr = request.headers.get("Authorization") || request.headers.get("X-Admin-Secret") || "";
-          if (authHdr !== env.ADMIN_SECRET && authHdr !== `Bearer ${env.ADMIN_SECRET}`) {
-            return new Response("Unauthorized Admin Reset", { status: 403 });
-          }
-        }
+        const authErr = verifyAdminAuth(request, env, false);
+        if (authErr) return authErr;
         const kv = env && (env.TRADE_LEDGER || env.TRADES_KV || env.KV);
         if (kv) {
           try {
@@ -969,13 +1008,8 @@ export default {
       // The worker may have resolved a trade (auto-resolved TP/SL) between scanner runs.
       // We always let KV be the source of truth for active trades; scanner only ADDS new ones.
       if (payload.event === "sync_trades") {
-        if (env && (env.ADMIN_SECRET || env.WEBHOOK_SECRET)) {
-          const authHdr = request.headers.get("Authorization") || request.headers.get("X-Admin-Secret") || request.headers.get("X-Webhook-Secret") || "";
-          const expected = env.ADMIN_SECRET || env.WEBHOOK_SECRET;
-          if (authHdr !== expected && authHdr !== `Bearer ${expected}`) {
-            return new Response("Unauthorized Trade Sync", { status: 403 });
-          }
-        }
+        const authErr = verifyAdminAuth(request, env, true);
+        if (authErr) return authErr;
         const kv = env && (env.TRADE_LEDGER || env.TRADES_KV || env.KV);
 
         // Incoming trades from scanner
@@ -1041,13 +1075,8 @@ export default {
 
       // Handle Sync from Gold Satellite Engine
       if (payload.event === "sync_gold_trades") {
-        if (env && (env.ADMIN_SECRET || env.WEBHOOK_SECRET)) {
-          const authHdr = request.headers.get("Authorization") || request.headers.get("X-Admin-Secret") || request.headers.get("X-Webhook-Secret") || "";
-          const expected = env.ADMIN_SECRET || env.WEBHOOK_SECRET;
-          if (authHdr !== expected && authHdr !== `Bearer ${expected}`) {
-            return new Response("Unauthorized Gold Trade Sync", { status: 403 });
-          }
-        }
+        const authErr = verifyAdminAuth(request, env, true);
+        if (authErr) return authErr;
         const kv = env && (env.TRADE_LEDGER || env.TRADES_KV || env.KV);
         const incomingActive = payload.active_trades || {};
         const incomingCompleted = payload.completed_trades || [];
@@ -1064,13 +1093,8 @@ export default {
 
       // Handle Isolated VIP & Public Channel Signal Active Ledgers
       if (payload.event === "sync_channel_trades") {
-        if (env && (env.ADMIN_SECRET || env.WEBHOOK_SECRET)) {
-          const authHdr = request.headers.get("Authorization") || request.headers.get("X-Admin-Secret") || request.headers.get("X-Webhook-Secret") || "";
-          const expected = env.ADMIN_SECRET || env.WEBHOOK_SECRET;
-          if (authHdr !== expected && authHdr !== `Bearer ${expected}`) {
-            return new Response("Unauthorized Channel Trade Sync", { status: 403 });
-          }
-        }
+        const authErr = verifyAdminAuth(request, env, true);
+        if (authErr) return authErr;
         const kv = env && (env.TRADE_LEDGER || env.TRADES_KV || env.KV);
         if (kv) {
           try {
@@ -1093,25 +1117,19 @@ export default {
         return new Response("Channel Trades Synced", { status: 200 });
       }
 
-      // Handle Telegram User Updates
+      // Handle Telegram User Updates (Fail-closed when TELEGRAM_WEBHOOK_SECRET is unset or mismatches)
       if (payload.update_id) {
-        if (env && env.TELEGRAM_WEBHOOK_SECRET) {
-          const secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
-          if (secret !== env.TELEGRAM_WEBHOOK_SECRET) {
-            return new Response("Unauthorized Telegram Webhook", { status: 403 });
-          }
+        const expectedTgSecret = String((env && env.TELEGRAM_WEBHOOK_SECRET) || "").trim();
+        const providedTgSecret = (request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "").trim();
+        if (!expectedTgSecret || !timingSafeEqual(providedTgSecret, expectedTgSecret)) {
+          return new Response("Unauthorized Telegram Webhook", { status: 401 });
         }
         return await handleTelegramUpdate(payload, env);
       }
 
-      // Handle Incoming Trade Signals (Requires Authentication if WEBHOOK_SECRET or ADMIN_SECRET is configured)
-      if (env && (env.WEBHOOK_SECRET || env.ADMIN_SECRET)) {
-        const auth = request.headers.get("Authorization") || request.headers.get("X-Webhook-Secret") || request.headers.get("X-Admin-Secret") || "";
-        const expected = env.WEBHOOK_SECRET || env.ADMIN_SECRET;
-        if (auth !== expected && auth !== `Bearer ${expected}`) {
-          return new Response("Unauthorized Signal Submission", { status: 403 });
-        }
-      }
+      // Handle Incoming Trade Signals (Strictly Fail-Closed)
+      const sigAuthErr = verifyAdminAuth(request, env, true, payload && payload.webhook_secret);
+      if (sigAuthErr) return sigAuthErr;
       return await handleIncomingSignal(payload, env);
     } catch (err) {
       return new Response("Error: " + err.message, { status: 500 });
