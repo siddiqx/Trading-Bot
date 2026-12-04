@@ -118,3 +118,16 @@ def test_telegram_webhook_secret_enforcement(client, monkeypatch):
     finally:
         monkeypatch.delenv("WEBHOOK_SECRET", raising=False)
         get_settings.cache_clear()
+
+
+def test_app_telegram_polling_disabled_by_default(monkeypatch):
+    """Verify app lifespan does not launch Telegram getUpdates polling by default (avoids Worker webhook conflict)."""
+    from unittest.mock import AsyncMock, patch
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    monkeypatch.delenv("ENABLE_APP_TELEGRAM_POLLING", raising=False)
+    with patch("app.services.telegram.TelegramService.run_polling", new=AsyncMock()) as mock_poll:
+        with TestClient(app) as tc:
+            assert tc.get("/health").status_code == 200
+        mock_poll.assert_not_called()
