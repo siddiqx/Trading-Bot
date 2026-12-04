@@ -204,6 +204,9 @@ def _read_exact(sock: ssl.SSLSocket, num_bytes: int) -> Optional[bytes]:
     return bytes(buf)
 
 
+MAX_TLS_FRAME_BYTES = 16 * 1024 * 1024  # 16 MiB upper bound against malformed frames
+
+
 def _read_tls_frame(sock: ssl.SSLSocket) -> Optional[Tuple[int, bytes]]:
     """Read a single length-prefixed Protobuf message frame from cTrader Open API over TLS."""
     from ctrader_open_api.messages.OpenApiCommonMessages_pb2 import ProtoMessage
@@ -211,6 +214,8 @@ def _read_tls_frame(sock: ssl.SSLSocket) -> Optional[Tuple[int, bytes]]:
     if not len_bytes or len(len_bytes) < 4:
         return None
     resp_len = struct.unpack('>I', len_bytes)[0]
+    if resp_len <= 0 or resp_len > MAX_TLS_FRAME_BYTES:
+        raise ValueError(f"cTrader TLS frame size limit exceeded: {resp_len} bytes")
     resp_data = _read_exact(sock, resp_len)
     if not resp_data or len(resp_data) < resp_len:
         return None
@@ -1241,29 +1246,9 @@ def execute_ctrader_order(sig: Dict[str, Any], account_id: Optional[int] = None)
             "environment": CTRADER_ENV
         }
 
-    # 2. Live / Stage 2 cTrader Demo Execution via Open API Protobuf
-    from core.execution_gateway import build_client_order_id, claim_order_idempotency, record_execution_telemetry
-    client_order_id = sig.get("client_order_id") or build_client_order_id(
-        pair=pair,
-        timeframe=sig.get("timeframe", "15M"),
-        bar_time=sig.get("time", ""),
-        direction=direction,
-        account_id=target_account_id,
-    )
-    if sig.get("enforce_idempotency") or not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
-        if not claim_order_idempotency(client_order_id, metadata={"pair": pair, "account_id": target_account_id}):
-            logger.warning(f"[cTrader Execution] Duplicate order blocked by idempotency guard: {client_order_id}")
-            return {
-                "status": "REJECTED_DUPLICATE_ORDER",
-                "error": f"Duplicate client_order_id blocked: {client_order_id}",
-                "client_order_id": client_order_id,
-                "pair": pair,
-                "account_id": str(target_account_id),
-            }
-
     exec_start_ts = time.perf_counter()
 
-    # Pre-Flight Permissions Guard: Check if broker trading is disabled
+    # Pre-Flight Permissions Guard BEFORE idempotency claim so blocked states never lock out retries
     if sig.get("is_trading_allowed") is False:
         access_name = sig.get("access_rights_name", "CLOSE_ONLY")
         err_msg = (
@@ -1291,6 +1276,26 @@ def execute_ctrader_order(sig: Dict[str, Any], account_id: Optional[int] = None)
             "account_id": str(target_account_id),
             "environment": CTRADER_ENV
         }
+
+    # 2. Live / Stage 2 cTrader Demo Execution via Open API Protobuf
+    from core.execution_gateway import build_client_order_id, claim_order_idempotency, record_execution_telemetry
+    client_order_id = sig.get("client_order_id") or build_client_order_id(
+        pair=pair,
+        timeframe=sig.get("timeframe", "15M"),
+        bar_time=sig.get("time", ""),
+        direction=direction,
+        account_id=target_account_id,
+    )
+    if sig.get("enforce_idempotency") or not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
+        if not claim_order_idempotency(client_order_id, metadata={"pair": pair, "account_id": target_account_id}):
+            logger.warning(f"[cTrader Execution] Duplicate order blocked by idempotency guard: {client_order_id}")
+            return {
+                "status": "REJECTED_DUPLICATE_ORDER",
+                "error": f"Duplicate client_order_id blocked: {client_order_id}",
+                "client_order_id": client_order_id,
+                "pair": pair,
+                "account_id": str(target_account_id),
+            }
 
     try:
         from ctrader_open_api.messages.OpenApiMessages_pb2 import ProtoOANewOrderReq

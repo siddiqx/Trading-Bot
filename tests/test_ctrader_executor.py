@@ -1770,6 +1770,21 @@ def test_dispatch_close_over_socket_checks_execution_type(monkeypatch):
     assert res_ok["status"] == "CLOSED"
 
 
+def test_read_tls_frame_rejects_oversized_and_zero_frames(monkeypatch):
+    """Verify _read_tls_frame enforces upper and lower frame length bounds."""
+    import struct
+    from unittest.mock import MagicMock
+    import core.ctrader_executor as ce
+
+    monkeypatch.setattr(ce, "_read_exact", lambda _s, _n: struct.pack(">I", 0x7FFFFFFF))
+    with pytest.raises(ValueError, match="frame size limit exceeded"):
+        ce._read_tls_frame(MagicMock())
+
+    monkeypatch.setattr(ce, "_read_exact", lambda _s, _n: struct.pack(">I", 0))
+    with pytest.raises(ValueError, match="frame size limit exceeded"):
+        ce._read_tls_frame(MagicMock())
+
+
 
 
 
