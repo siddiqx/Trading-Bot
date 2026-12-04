@@ -163,9 +163,18 @@ async def sync_ledger_from_cloud(force: bool = False):
         return
     LAST_CLOUD_SYNC_TIME = now
     try:
-        worker_url = "https://tradingview-telegram-relay.siddiqsiddiq00012.workers.dev/"
+        worker_secret = (os.getenv("WORKER_ADMIN_SECRET") or os.getenv("WEBHOOK_SECRET") or "").strip()
+        if not worker_secret:
+            return
+        worker_url = "https://tradingview-telegram-relay.siddiqsiddiq00012.workers.dev/export_trades"
         async with httpx.AsyncClient(timeout=5.0) as client:
-            resp = await client.get(worker_url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) TelegramBotSupervisor/5.0"})
+            resp = await client.get(
+                worker_url,
+                headers={
+                    "User-Agent": "TelegramBotSupervisor/5.0",
+                    "Authorization": f"Bearer {worker_secret}",
+                },
+            )
             if resp.status_code == 200:
                 cloud_data = resp.json()
                 cloud_active = cloud_data.get("resolved_ledger", {}).get("active") or cloud_data.get("kv_active") or {}

@@ -66,3 +66,38 @@ def test_scanner_webhook_watchdog_preserves_secret_token(monkeypatch):
     finally:
         if saved_pytest is not None:
             sys.modules["pytest"] = saved_pytest
+
+
+def test_load_trade_records_pulls_authenticated_export_endpoint(monkeypatch, tmp_path):
+    import sys
+    from unittest.mock import MagicMock, patch
+    import market_scanner
+
+    ledger_path = tmp_path / "trade_records.json"
+    monkeypatch.setattr(market_scanner, "TRADE_RECORDS_FILE", str(ledger_path))
+    monkeypatch.setenv("WORKER_ADMIN_SECRET", "exp-sec")
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+
+    fake_resp = MagicMock(status_code=200)
+    fake_resp.json.return_value = {
+        "resolved_ledger": {
+            "active": {"EURUSD_15M": {"pair": "EURUSD", "status": "OPEN"}},
+            "completed": [],
+        }
+    }
+    fake_client = MagicMock()
+    fake_client.__enter__.return_value = fake_client
+    fake_client.get.return_value = fake_resp
+
+    saved_pytest = sys.modules.pop("pytest", None)
+    try:
+        with patch("httpx.Client", return_value=fake_client), \
+             patch.object(market_scanner, "save_trade_records"):
+            recs = market_scanner.load_trade_records()
+        call_args = fake_client.get.call_args
+        assert call_args.args[0].endswith("/export_trades")
+        assert call_args.kwargs["headers"]["Authorization"] == "Bearer exp-sec"
+        assert "EURUSD_15M" in recs["active_trades"]
+    finally:
+        if saved_pytest is not None:
+            sys.modules["pytest"] = saved_pytest

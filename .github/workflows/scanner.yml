@@ -45,11 +45,13 @@ jobs:
         run: |
           pip install --quiet httpx pandas numpy websocket-client ctrader-open-api "protobuf>=3.20.0,<5.0.0" Twisted service-identity matplotlib Pillow edge-tts sqlalchemy "psycopg[binary]" pydantic pydantic-settings
 
-      - name: Restore Signal State Cache
+      - name: Restore Signal State & Ledger Cache
         id: cache-restore
         uses: actions/cache@v4
         with:
-          path: market_scanner_state.json
+          path: |
+            market_scanner_state.json
+            trade_records.json
           key: market-state-${{ github.run_id }}
           restore-keys: |
             market-state-
@@ -119,23 +121,25 @@ jobs:
             echo "=== [2/2] Gold Satellite Engine de-whitelisted (ENABLE_GOLD_TRADING=false). Skipping Gold scan. ==="
           fi
 
-      - name: Commit & Push Updated Trade Records
+      - name: Commit & Push Updated Journals
         if: always()
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
           git pull --rebase origin main || true
-          if [ -n "$(git status --porcelain trade_records.json data/ journals/)" ]; then
-            git add trade_records.json data/ journals/
-            git commit -m "chore(ledger): update trade records and post-mortem journals [skip ci]"
+          if [ -n "$(git status --porcelain data/ journals/)" ]; then
+            git add data/ journals/
+            git commit -m "chore(ledger): update post-mortem journals [skip ci]"
             git push origin main || echo "::warning title=Git Push Denied::git push to main failed. Verify Settings -> Actions -> General -> Workflow permissions has 'Read and write permissions' enabled."
           else
-            echo "No trade record changes to commit."
+            echo "No journal changes to commit."
           fi
 
-      - name: Save Signal State Cache
+      - name: Save Signal State & Ledger Cache
         uses: actions/cache@v4
         if: always()
         with:
-          path: market_scanner_state.json
+          path: |
+            market_scanner_state.json
+            trade_records.json
           key: market-state-${{ github.run_id }}

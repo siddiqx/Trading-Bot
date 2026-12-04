@@ -405,13 +405,7 @@ async function getLedger(env) {
         }
       }
 
-      // If we found active trades in KV, OR if both active and goldActive were explicitly populated in KV
-      // Return from KV if: we have active trades, OR the completed_trades key exists in KV (even if active is empty)
-      // This prevents falling through to the slow GitHub fallback when the account is flat (no open positions)
-      const hasActive = (Object.keys(mergedActive).length > 0);
-      const hasKvCompleted = (completed !== null);  // key exists in KV (may be empty array)
-      const hasKvData = hasActive || hasKvCompleted;
-      if (hasKvData) {
+      if (kv) {
         return sanitizeLedger({
           active: mergedActive,
           completed: mergedCompleted
@@ -422,126 +416,7 @@ async function getLedger(env) {
     }
   }
 
-  // 2. Private GitHub API fallback via GITHUB_TOKEN (in case trades were committed to git)
-  const ghAuthToken = (env && (env.GITHUB_TOKEN || env.GH_TOKEN)) || DEFAULT_GH_TOKEN;
-  if (ghAuthToken) {
-    try {
-      let ghActive = {};
-      let ghCompleted = [];
-      const ghRes = await fetch("https://api.github.com/repos/siddiqx/Trading-Bot/contents/trade_records.json", {
-        headers: {
-          "Authorization": `Bearer ${ghAuthToken}`,
-          "Accept": "application/vnd.github.raw",
-          "User-Agent": "Cloudflare-Worker-Ledger"
-        }
-      });
-      if (ghRes.ok) {
-        const ghData = await ghRes.json();
-        ghActive = { ...(ghData.active_trades || {}) };
-        ghCompleted = [ ...(ghData.completed_trades || []) ];
-      }
-
-      try {
-        const ghGoldRes = await fetch("https://api.github.com/repos/siddiqx/Trading-Bot/contents/data/gold_trade_records.json", {
-          headers: {
-            "Authorization": `Bearer ${ghAuthToken}`,
-            "Accept": "application/vnd.github.raw",
-            "User-Agent": "Cloudflare-Worker-Ledger"
-          }
-        });
-        if (ghGoldRes.ok) {
-          const goldData = await ghGoldRes.json();
-          ghActive = { ...ghActive, ...(goldData.active_trades || {}) };
-          if (Array.isArray(goldData.completed_trades)) {
-            for (const t of goldData.completed_trades) {
-              if (!ghCompleted.some(x => (x.trade_id && x.trade_id === t.trade_id))) {
-                ghCompleted.push(t);
-              }
-            }
-          }
-        }
-      } catch (ge) {}
-
-      if (Object.keys(ghActive).length > 0 || ghCompleted.length > 0) {
-        // Backfill KV so future lookups are fast
-        if (kv) {
-          const ghForexActive = {};
-          const ghGoldActive = {};
-          for (const [k, t] of Object.entries(ghActive)) {
-            if (getBaseSymbol(k, t) === "XAUUSD") {
-              ghGoldActive[k] = t;
-            } else {
-              ghForexActive[k] = t;
-            }
-          }
-          kv.put("active_trades", JSON.stringify(ghForexActive)).catch(() => {});
-          if (Object.keys(ghGoldActive).length > 0) {
-            kv.put("gold_active_trades", JSON.stringify(ghGoldActive)).catch(() => {});
-          }
-        }
-        return sanitizeLedger({
-          active: { ...mergedActive, ...ghActive },
-          completed: (completed && completed.length > 0) ? completed : ghCompleted
-        });
-      }
-    } catch (e) {
-      console.error("GitHub API fetch error:", e);
-    }
-  }
-
-  // 3. Raw GitHub URL (public repo fallback)
-  try {
-    let rawActive = {};
-    let rawCompleted = [];
-    const rawRes = await fetch("https://raw.githubusercontent.com/siddiqx/Trading-Bot/main/trade_records.json?t=" + Date.now(), {
-      headers: { "User-Agent": "Cloudflare-Worker-Ledger" }
-    });
-    if (rawRes.ok) {
-      const rawData = await rawRes.json();
-      rawActive = { ...(rawData.active_trades || {}) };
-      rawCompleted = [ ...(rawData.completed_trades || []) ];
-    }
-    try {
-      const rawGoldRes = await fetch("https://raw.githubusercontent.com/siddiqx/Trading-Bot/main/data/gold_trade_records.json?t=" + Date.now(), {
-        headers: { "User-Agent": "Cloudflare-Worker-Ledger" }
-      });
-      if (rawGoldRes.ok) {
-        const rawGoldData = await rawGoldRes.json();
-        rawActive = { ...rawActive, ...(rawGoldData.active_trades || {}) };
-        if (Array.isArray(rawGoldData.completed_trades)) {
-          for (const t of rawGoldData.completed_trades) {
-            if (!rawCompleted.some(x => (x.trade_id && x.trade_id === t.trade_id))) {
-              rawCompleted.push(t);
-            }
-          }
-        }
-      }
-    } catch (ge) {}
-
-    if (Object.keys(rawActive).length > 0 || rawCompleted.length > 0) {
-      if (kv) {
-        const rawForexActive = {};
-        const rawGoldActive = {};
-        for (const [k, t] of Object.entries(rawActive)) {
-          if (getBaseSymbol(k, t) === "XAUUSD") {
-            rawGoldActive[k] = t;
-          } else {
-            rawForexActive[k] = t;
-          }
-        }
-        kv.put("active_trades", JSON.stringify(rawForexActive)).catch(() => {});
-        if (Object.keys(rawGoldActive).length > 0) {
-          kv.put("gold_active_trades", JSON.stringify(rawGoldActive)).catch(() => {});
-        }
-      }
-      return sanitizeLedger({
-        active: { ...mergedActive, ...rawActive },
-        completed: (completed && completed.length > 0) ? completed : rawCompleted
-      });
-    }
-  } catch (e) {}
-
-  // 4. Fallback to in-memory cache or KV baseline
+  // Fallback to in-memory isolate ledger (public raw.githubusercontent.com fallback removed)
   return sanitizeLedger({
     active: active || STORED_ACTIVE_TRADES || {},
     completed: completed || STORED_COMPLETED_TRADES || []
@@ -960,6 +835,19 @@ export default {
       if (url.pathname === "/repair_webhook" || url.pathname === "/set_webhook") {
         await ensureWebhookRegistered(env);
         return new Response(JSON.stringify({ status: "WEBHOOK_VERIFIED", url: WORKER_PUBLIC_URL }, null, 2), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+
+      if (url.pathname === "/export_trades") {
+        const ledger = await getLedger(env);
+        return new Response(JSON.stringify({
+          status: "OK",
+          resolved_ledger: ledger,
+          active_trades: ledger.active,
+          completed_trades: ledger.completed
+        }, null, 2), {
           status: 200,
           headers: { "Content-Type": "application/json" }
         });

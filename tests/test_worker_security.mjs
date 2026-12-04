@@ -205,6 +205,35 @@ try {
     } finally {
       globalThis.fetch = origFetch4;
     }
+
+    // AUD-06: GET /export_trades requires auth, returns KV ledger, and never fetches raw.githubusercontent.com
+    const kvExp = makeMockKV({
+      active_trades: JSON.stringify({ T_PRIV: { pair: "EURUSD", direction: "LONG", entry: 1.1 } }),
+      completed_trades: JSON.stringify([]),
+    });
+    const rExpUnauth = await worker.fetch(new Request("https://worker.example.com/export_trades"), { TRADE_LEDGER: kvExp, WORKER_ADMIN_SECRET: "exp-sec" });
+    assert.equal(rExpUnauth.status, 401);
+
+    const origFetch5 = globalThis.fetch;
+    let rawGithubCalled = false;
+    globalThis.fetch = async (url) => {
+      if (String(url).includes("raw.githubusercontent.com") || String(url).includes("api.github.com/repos")) {
+        rawGithubCalled = true;
+      }
+      return origFetch5(url);
+    };
+    try {
+      const rExpOk = await worker.fetch(
+        new Request("https://worker.example.com/export_trades", { headers: { Authorization: "Bearer exp-sec" } }),
+        { TRADE_LEDGER: kvExp, WORKER_ADMIN_SECRET: "exp-sec" }
+      );
+      assert.equal(rExpOk.status, 200);
+      const expJson = await rExpOk.json();
+      assert.ok(expJson.resolved_ledger?.active?.T_PRIV);
+      assert.equal(rawGithubCalled, false);
+    } finally {
+      globalThis.fetch = origFetch5;
+    }
   }
   console.log("WORKER_SECURITY_CHECKS_OK");
 } finally {

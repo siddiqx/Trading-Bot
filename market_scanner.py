@@ -361,13 +361,20 @@ def load_trade_records() -> dict:
     if os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules:
         return records
 
-    # Cloud-Native Synchronization: Pull latest active & completed trades from 24/7 Cloudflare Worker
+    # Cloud-Native Synchronization: Pull latest active & completed trades from authenticated Cloudflare Worker KV
     try:
-        with httpx.Client(timeout=6.0) as client:
-            resp = client.get(WORKER_SYNC_URL, headers={"User-Agent": "MarketScanner/2.0"})
-            if resp.status_code == 200:
-                cloud_data = resp.json()
-                cloud_ledger = cloud_data.get("resolved_ledger") or {}
+        worker_secret = (os.environ.get("WORKER_ADMIN_SECRET") or os.environ.get("WEBHOOK_SECRET") or "").strip()
+        if worker_secret:
+            export_url = f"{WORKER_SYNC_URL.rstrip('/')}/export_trades"
+            headers = {
+                "User-Agent": "MarketScanner/2.0",
+                "Authorization": f"Bearer {worker_secret}",
+            }
+            with httpx.Client(timeout=6.0) as client:
+                resp = client.get(export_url, headers=headers)
+                if resp.status_code == 200:
+                    cloud_data = resp.json()
+                    cloud_ledger = cloud_data.get("resolved_ledger") or {}
                 cloud_active = cloud_ledger.get("active") or {}
                 cloud_completed = cloud_ledger.get("completed") or []
 
