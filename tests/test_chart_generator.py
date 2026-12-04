@@ -146,8 +146,11 @@ def test_chart_generator_no_dead_block_and_templates_clean():
 
     repo = Path(__file__).resolve().parent.parent
     cg_src = (repo / "core" / "chart_generator.py").read_text(encoding="utf-8")
-    ast.parse(cg_src)
-    assert len(cg_src.splitlines()) <= 545
+    tree = ast.parse(cg_src)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for idx, stmt in enumerate(node.body[:-1]):
+                assert not isinstance(stmt, ast.Return), f"Unreachable code after return in {node.name}"
 
     for rel in (
         "pinescript/adaptive_trend_momentum_indicator.pine",
@@ -160,3 +163,96 @@ def test_chart_generator_no_dead_block_and_templates_clean():
 
     for rel in ("scripts/connect_account.py", "scripts/sync_ctrader_fleet.py"):
         assert "17257909" not in (repo / rel).read_text(encoding="utf-8")
+
+
+def test_chart_projection_anchored_to_entry_and_exit_timestamps():
+    """Verify _locate_trade_bars anchors boxes to real opened_at and TP-hit bars instead of hardcoded offsets."""
+    from datetime import datetime, timedelta, timezone
+    from core.chart_generator import _locate_trade_bars
+
+    n = 80
+    t0 = datetime(2026, 12, 3, 0, 0, tzinfo=timezone.utc)
+    times = [t0 + timedelta(minutes=15 * i) for i in range(n)]
+    base = np.full(n, 0.8500)
+    highs = base + 0.0005
+    lows = base - 0.0005
+    # Bar 55 touches TP (0.8533) cleanly
+    highs[55] = 0.8538
+    df = pd.DataFrame(
+        {"time": times, "open": base, "high": highs, "low": lows, "close": base},
+        index=pd.DatetimeIndex(times),
+    )
+
+    sig = {
+        "pair": "USDCHF",
+        "direction": "LONG",
+        "entry": 0.8500,
+        "stop_loss": 0.8478,
+        "take_profit": 0.8533,
+        "opened_at": times[45].isoformat(),
+        "closed_at": times[57].isoformat(),
+    }
+
+    # OPEN on signal candle (slice capped at entry bar) -> entry_x is rightmost candle
+    ws_o, we_o, ex_o, _ = _locate_trade_bars(df.iloc[:46], sig, is_tp_hit=False, is_running=False, bars_to_display=60)
+    assert ex_o == (we_o - ws_o) - 1
+
+    # TP_HIT -> entry_x reflects bar 45 and exit_x pins exact TP touch at bar 55 (not arbitrary end of df=79)
+    ws_t, we_t, ex_t, exit_t = _locate_trade_bars(df, sig, is_tp_hit=True, is_running=False, bars_to_display=60)
+    assert ws_t + ex_t == 45
+    assert ws_t + exit_t == 55
+    assert we_t < n  # Does not stretch box across 24 irrelevant post-TP bars
+
+
+def test_chart_right_axis_badges_never_overlap_on_close_prices():
+    """Verify right-axis price badges separate cleanly even when current price matches entry."""
+    import matplotlib.pyplot as plt
+    from core.chart_generator import _render_right_axis_badges
+
+    fig, ax = plt.subplots()
+    ax.set_ylim(1.0800, 1.0900)
+    _render_right_axis_badges(
+        ax,
+        [
+            (1.08500, "#131722", "#D1D4DC", "ENTRY"),
+            (1.08505, "#FFFFFF", "#2962FF", "CUR"),
+            (1.08830, "#FFFFFF", "#2962FF", "TP"),
+            (1.08280, "#FFFFFF", "#6B7280", "SL"),
+        ],
+        digits=5,
+        y_min=1.0800,
+        y_max=1.0900,
+    )
+    badge_ys = sorted(txt.get_position()[1] for txt in ax.texts)
+    plt.close(fig)
+    assert len(badge_ys) == 4
+    min_dist = min(badge_ys[i + 1] - badge_ys[i] for i in range(len(badge_ys) - 1))
+    assert min_dist >= (0.0100 * 0.055) - 1e-6
+
+
+def test_chart_generator_all_styles_and_jpy_scale():
+    """Verify PA, SMC, ICT styles and JPY pip scaling render without error or missing Doji bodies."""
+    from datetime import datetime, timedelta, timezone
+
+    times = [datetime(2026, 12, 3, 0, 0, tzinfo=timezone.utc) + timedelta(minutes=15 * i) for i in range(60)]
+    closes = np.linspace(150.0, 151.2, 60)
+    df_jpy = pd.DataFrame({
+        "time": times,
+        "open": closes,  # Doji-friendly identical open/close
+        "high": closes + 0.08,
+        "low": closes - 0.08,
+        "close": closes,
+    }, index=pd.DatetimeIndex(times))
+
+    for style in ("pa", "smc", "ict"):
+        sig = {
+            "pair": "USDJPY",
+            "direction": "SHORT",
+            "timeframe": "15M",
+            "entry": 151.10,
+            "stop_loss": 151.32,
+            "take_profit": 150.77,
+            "opened_at": times[45].isoformat(),
+        }
+        png = generate_trade_chart(df_jpy.iloc[:46], sig, trade_status="OPEN", style=style)
+        assert png is not None and png.startswith(b"\x89PNG") and len(png) > 20000

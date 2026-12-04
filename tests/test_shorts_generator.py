@@ -530,6 +530,38 @@ class TestShortsGenerator(unittest.TestCase):
         fake_proc.kill.assert_called()
         fake_stdin.close.assert_called()
 
+    def test_progressive_charts_anchor_projection_to_trade_timestamp(self):
+        """Verify progressive shorts charts anchor entry_idx to trade opened_at timestamp."""
+        dates = pd.date_range("2026-12-03 00:00", periods=60, freq="15min", tz="UTC")
+        closes = np.linspace(0.8480, 0.8540, 60)
+        df = pd.DataFrame({
+            "time": dates,
+            "open": closes - 0.0001,
+            "high": closes + 0.0004,
+            "low": closes - 0.0004,
+            "close": closes,
+            "volume": [1000] * 60,
+        }, index=dates)
+
+        trade = {
+            "pair": "USDCHF",
+            "direction": "LONG",
+            "entry": float(closes[40]),
+            "stop_loss": float(closes[40] - 0.0020),
+            "take_profit": float(closes[40] + 0.0030),
+            "opened_at": dates[40].isoformat(),
+            "outcome": "WIN",
+            "realized_r": 1.50,
+        }
+        prog_charts, (start_bar, sweep_idx, entry_idx, end_bar) = render_progressive_candle_charts(
+            df, pair="USDCHF", direction="LONG", num_bars=45, style="ict", trade=trade
+        )
+        self.assertLess(sweep_idx, entry_idx)
+        self.assertIn(start_bar, prog_charts)
+        self.assertIn(end_bar, prog_charts)
+        for img in prog_charts.values():
+            self.assertEqual(img.size, (1080, 1620))
+
 
 if __name__ == "__main__":
     unittest.main()
