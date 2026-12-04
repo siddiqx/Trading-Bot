@@ -1903,7 +1903,9 @@ async def _generate_natural_audio_with_timings(
                 if shutil.which("ffprobe"):
                     proc = subprocess.run(
                         ["ffprobe", "-i", output_path, "-show_entries", "format=duration", "-v", "quiet", "-of", "csv=p=0"],
-                        stdout=subprocess.PIPE, text=True
+                        stdout=subprocess.PIPE,
+                        text=True,
+                        timeout=15,
                     )
                     if proc.stdout and proc.stdout.strip():
                         dur = float(proc.stdout.strip())
@@ -2083,93 +2085,116 @@ def generate_trading_short_video(
         ])
 
         proc = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        ffmpeg_ok = False
+        try:
+            points = list(config["points"])
+            if trade and trade.get("entry"):
+                is_gold = ("XAU" in norm_pair or "GOLD" in norm_pair)
+                dgts = 2 if is_gold else (3 if "JPY" in norm_pair else 5)
+                e_val = float(trade["entry"])
+                points[2] = (
+                    points[2][0],
+                    f"Live Execution Entry: {e_val:.{dgts}f}",
+                    points[2][2],
+                    points[2][3]
+                )
 
-        points = list(config["points"])
-        if trade and trade.get("entry"):
-            is_gold = ("XAU" in norm_pair or "GOLD" in norm_pair)
-            dgts = 2 if is_gold else (3 if "JPY" in norm_pair else 5)
-            e_val = float(trade["entry"])
-            points[2] = (
-                points[2][0],
-                f"Live Execution Entry: {e_val:.{dgts}f}",
-                points[2][2],
-                points[2][3]
-            )
+            # Timeline mapping for continuous bar replay
+            phase_ranges = [
+                (0.00, 0.20, start_bar, max(start_bar, sweep_idx - 1)),
+                (0.20, 0.40, sweep_idx, min(end_bar, sweep_idx + 4)),
+                (0.40, 0.60, min(end_bar, sweep_idx + 4), min(end_bar, entry_idx + 1)),
+                (0.60, 0.80, min(end_bar, entry_idx + 1), min(end_bar, entry_idx + 3)),
+                (0.80, 1.00, min(end_bar, entry_idx + 3), end_bar)
+            ]
 
-        # Timeline mapping for continuous bar replay
-        phase_ranges = [
-            (0.00, 0.20, start_bar, max(start_bar, sweep_idx - 1)),
-            (0.20, 0.40, sweep_idx, min(end_bar, sweep_idx + 4)),
-            (0.40, 0.60, min(end_bar, sweep_idx + 4), min(end_bar, entry_idx + 1)),
-            (0.60, 0.80, min(end_bar, entry_idx + 1), min(end_bar, entry_idx + 3)),
-            (0.80, 1.00, min(end_bar, entry_idx + 3), end_bar)
-        ]
+            if st in ("pa", "priceaction", "price_action"):
+                method_badge = "◆ PRICE ACTION"
+            elif st in ("ict", "innercircle", "inner_circle"):
+                method_badge = "◆ ICT MODEL"
+            else:
+                method_badge = "◆ SMART MONEY"
+            header_badge = f"◆ {config['badge']}" if config.get("badge") else f"{method_badge} · {norm_pair} · {timeframe}"
 
-        if st in ("pa", "priceaction", "price_action"):
-            method_badge = "◆ PRICE ACTION"
-        elif st in ("ict", "innercircle", "inner_circle"):
-            method_badge = "◆ ICT MODEL"
-        else:
-            method_badge = "◆ SMART MONEY"
-        header_badge = f"◆ {config['badge']}" if config.get("badge") else f"{method_badge} · {norm_pair} · {timeframe}"
+            chunk_idx = 0
+            for frame_idx in range(total_frames):
+                progress = (frame_idx + 1) / total_frames
+                t_sec = frame_idx / fps
 
-        chunk_idx = 0
-        for frame_idx in range(total_frames):
-            progress = (frame_idx + 1) / total_frames
-            t_sec = frame_idx / fps
+                # Determine current phase and current bar index k
+                cur_phase = 0
+                cur_k = start_bar
+                for p_idx, (p_start, p_end, k_start, k_end) in enumerate(phase_ranges):
+                    if progress < p_end or p_idx == 4:
+                        cur_phase = p_idx
+                        p_rel = max(0.0, min(1.0, (progress - p_start) / max(0.001, (p_end - p_start))))
+                        cur_k = int(k_start + p_rel * (k_end - k_start))
+                        cur_k = max(start_bar, min(end_bar, cur_k))
+                        break
 
-            # Determine current phase and current bar index k
-            cur_phase = 0
-            cur_k = start_bar
-            for p_idx, (p_start, p_end, k_start, k_end) in enumerate(phase_ranges):
-                if progress < p_end or p_idx == 4:
-                    cur_phase = p_idx
-                    p_rel = max(0.0, min(1.0, (progress - p_start) / max(0.001, (p_end - p_start))))
-                    cur_k = int(k_start + p_rel * (k_end - k_start))
-                    cur_k = max(start_bar, min(end_bar, cur_k))
-                    break
+                active_chart = progressive_charts.get(cur_k, progressive_charts[start_bar])
+                active_chart = _apply_subtle_camera_zoom(active_chart, progress)
 
-            active_chart = progressive_charts.get(cur_k, progressive_charts[start_bar])
-            active_chart = _apply_subtle_camera_zoom(active_chart, progress)
+                canvas = Image.new("RGB", (w, h), color=(13, 17, 23))
+                draw = ImageDraw.Draw(canvas)
 
-            canvas = Image.new("RGB", (w, h), color=(13, 17, 23))
-            draw = ImageDraw.Draw(canvas)
+                # Two-row Top Header (Zero text overlap, clean QuantFlow FX branding)
+                draw.text((60, 32), _fit_text_to_width(draw, header_badge, font_bold_md, w - 340), font=font_bold_md, fill=(255, 215, 0))
+                draw.text((w - 60, 34), "QUANTFLOW FX", font=font_bold_sm, fill=(0, 229, 255), anchor="ra")
+                draw.text((60, 72), _fit_text_to_width(draw, config["title"], font_bold_md, w - 120), font=font_bold_md, fill=(215, 220, 230))
+                draw.line([60, 112, w - 60, 112], fill=(30, 34, 45), width=1)
 
-            # Two-row Top Header (Zero text overlap, clean QuantFlow FX branding)
-            draw.text((60, 32), _fit_text_to_width(draw, header_badge, font_bold_md, w - 340), font=font_bold_md, fill=(255, 215, 0))
-            draw.text((w - 60, 34), "QUANTFLOW FX", font=font_bold_sm, fill=(0, 229, 255), anchor="ra")
-            draw.text((60, 72), _fit_text_to_width(draw, config["title"], font_bold_md, w - 120), font=font_bold_md, fill=(215, 220, 230))
-            draw.line([60, 112, w - 60, 112], fill=(30, 34, 45), width=1)
+                # Paste Full-Screen Unobstructed Chart (y: 120 to 1740)
+                canvas.paste(active_chart, (0, 120))
 
-            # Paste Full-Screen Unobstructed Chart (y: 120 to 1740)
-            canvas.paste(active_chart, (0, 120))
+                # Phase 1: Clean 0-2.2s Hook Pill (fades cleanly after opening seconds)
+                if t_sec <= 2.2:
+                    _draw_hook_banner(draw, hook_banner, w, 175, font_bold_hook)
 
-            # Phase 1: Clean 0-2.2s Hook Pill (fades cleanly after opening seconds)
-            if t_sec <= 2.2:
-                _draw_hook_banner(draw, hook_banner, w, 175, font_bold_hook)
+                # Phase 1: Clean 2-3 Word Kinetic Captions (lower-safe-zone above divider)
+                while chunk_idx < len(caption_chunks) - 1 and t_sec > caption_chunks[chunk_idx][1]:
+                    chunk_idx += 1
+                if caption_chunks:
+                    c_start, c_end, c_text = caption_chunks[chunk_idx]
+                    if c_start <= t_sec <= c_end + 0.25:
+                        _draw_kinetic_caption(draw, c_text, w, 1590, font_bold_xl)
 
-            # Phase 1: Clean 2-3 Word Kinetic Captions (lower-safe-zone above divider)
-            while chunk_idx < len(caption_chunks) - 1 and t_sec > caption_chunks[chunk_idx][1]:
-                chunk_idx += 1
-            if caption_chunks:
-                c_start, c_end, c_text = caption_chunks[chunk_idx]
-                if c_start <= t_sec <= c_end + 0.25:
-                    _draw_kinetic_caption(draw, c_text, w, 1590, font_bold_xl)
+                # Bottom Lower-Third Points (NO BOXES! Clean, hyper-professional open typography)
+                tag_text, main_text, sub_text, tag_color = points[cur_phase]
 
-            # Bottom Lower-Third Points (NO BOXES! Clean, hyper-professional open typography)
-            tag_text, main_text, sub_text, tag_color = points[cur_phase]
+                draw.line([60, 1750, w - 60, 1750], fill=(30, 34, 45), width=1)
+                draw.text((w // 2, 1785), tag_text, font=font_bold_sm, fill=tag_color, anchor="mm")
+                draw.text((w // 2, 1830), _fit_text_to_width(draw, main_text, font_bold_lg, w - 120), font=font_bold_lg, fill=(255, 255, 255), anchor="mm")
+                draw.text((w // 2, 1875), _fit_text_to_width(draw, sub_text, font_reg_md, w - 120), font=font_reg_md, fill=(150, 155, 165), anchor="mm")
 
-            draw.line([60, 1750, w - 60, 1750], fill=(30, 34, 45), width=1)
-            draw.text((w // 2, 1785), tag_text, font=font_bold_sm, fill=tag_color, anchor="mm")
-            draw.text((w // 2, 1830), _fit_text_to_width(draw, main_text, font_bold_lg, w - 120), font=font_bold_lg, fill=(255, 255, 255), anchor="mm")
-            draw.text((w // 2, 1875), _fit_text_to_width(draw, sub_text, font_reg_md, w - 120), font=font_reg_md, fill=(150, 155, 165), anchor="mm")
+                proc.stdin.write(canvas.tobytes())
 
-            proc.stdin.write(canvas.tobytes())
+            proc.stdin.close()
+            rc = proc.wait(timeout=120)
+            ffmpeg_ok = (rc == 0)
+            if not ffmpeg_ok:
+                logger.warning(f"ffmpeg exited with non-zero status {rc} for {norm_pair}")
+        except subprocess.TimeoutExpired:
+            logger.error(f"ffmpeg timed out rendering {norm_pair} short; terminating process.")
+            proc.kill()
+            proc.wait(timeout=5)
+        except Exception as e:
+            logger.error(f"ffmpeg frame streaming failed for {norm_pair}: {e}")
+            raise
+        finally:
+            if getattr(proc, "stdin", None) and not proc.stdin.closed:
+                try:
+                    proc.stdin.close()
+                except Exception:
+                    pass
+            if proc.poll() is None:
+                try:
+                    proc.kill()
+                    proc.wait(timeout=5)
+                except Exception:
+                    pass
 
-        proc.stdin.close()
-        proc.wait()
-
-        if os.path.exists(video_out) and os.path.getsize(video_out) > 0:
+        if ffmpeg_ok and os.path.exists(video_out) and os.path.getsize(video_out) > 0:
             with open(video_out, "rb") as vf:
                 video_bytes = vf.read()
             metadata = {

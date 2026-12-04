@@ -166,6 +166,10 @@ def publish_reddit_case_study(
                 return {"status": "SUBMIT_ERROR", "error": post_resp.text}
 
             res_json = post_resp.json()
+            api_errors = res_json.get("json", {}).get("errors")
+            if api_errors:
+                logger.error(f"Reddit post submission returned API errors: {api_errors}")
+                return {"status": "SUBMIT_ERROR", "error": str(api_errors)}
             post_url = res_json.get("json", {}).get("data", {}).get("url")
 
             # Record in history for cooldown tracking

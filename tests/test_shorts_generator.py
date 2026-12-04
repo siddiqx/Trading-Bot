@@ -479,6 +479,57 @@ class TestShortsGenerator(unittest.TestCase):
         self.assertEqual(len(titles), 4)
         self.assertEqual(len(hooks), 4)
 
+    @patch("core.marketing.shorts_generator._apply_subtle_camera_zoom", side_effect=lambda img, _p: img)
+    @patch("core.marketing.shorts_generator.render_progressive_candle_charts")
+    @patch("core.marketing.shorts_generator.shutil.which", side_effect=lambda cmd: f"/usr/bin/{cmd}")
+    @patch("core.marketing.shorts_generator.subprocess.Popen")
+    def test_shorts_ffmpeg_popen_cleanup_on_timeout(self, mock_popen, _mock_which, mock_render, _mock_zoom):
+        """AUD-17: Verify timed-out ffmpeg process is killed and stdin is closed cleanly."""
+        import subprocess
+        import sys
+        from PIL import Image
+        from core.marketing import shorts_generator
+
+        mock_render.return_value = ({25: Image.new("RGB", (1080, 1620), color=(20, 25, 35))}, (25, 30, 35, 45))
+
+        fake_stdin = MagicMock()
+        fake_stdin.closed = False
+        fake_proc = MagicMock()
+        fake_proc.stdin = fake_stdin
+        fake_proc.poll.return_value = None
+        fake_proc.wait.side_effect = [subprocess.TimeoutExpired(cmd="ffmpeg", timeout=120), 0]
+        mock_popen.return_value = fake_proc
+
+        dates = pd.date_range("2026-01-01", periods=50, freq="15min")
+        df = pd.DataFrame({
+            "Open": np.linspace(1.080, 1.090, 50),
+            "High": np.linspace(1.081, 1.091, 50),
+            "Low": np.linspace(1.079, 1.089, 50),
+            "Close": np.linspace(1.0805, 1.0905, 50),
+            "Volume": np.ones(50) * 100,
+        }, index=dates)
+
+        saved_pytest_mod = sys.modules.pop("pytest", None)
+        saved_pytest_env = os.environ.pop("PYTEST_CURRENT_TEST", None)
+        try:
+            video_bytes, meta = shorts_generator.generate_trading_short_video(
+                pair="EURUSD",
+                voice_enabled=False,
+                candle_df=df,
+                style="ict",
+                trade={"pair": "EURUSD", "direction": "LONG", "entry": 1.085, "stop_loss": 1.0828, "take_profit": 1.0883},
+            )
+        finally:
+            if saved_pytest_mod is not None:
+                sys.modules["pytest"] = saved_pytest_mod
+            if saved_pytest_env is not None:
+                os.environ["PYTEST_CURRENT_TEST"] = saved_pytest_env
+
+        self.assertIsNone(video_bytes)
+        self.assertEqual(meta, {})
+        fake_proc.kill.assert_called()
+        fake_stdin.close.assert_called()
+
 
 if __name__ == "__main__":
     unittest.main()

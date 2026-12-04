@@ -419,3 +419,67 @@ def test_contents_bot_auth_fails_closed_when_unconfigured(monkeypatch):
         if saved_pytest is not None:
             sys.modules["pytest"] = saved_pytest
 
+
+def test_reddit_publisher_rejects_http_200_json_errors(tmp_path, monkeypatch):
+    from unittest.mock import MagicMock
+    from core.marketing import reddit_publisher
+
+    class _FakeResp:
+        def __init__(self, status_code, payload):
+            self.status_code = status_code
+            self._payload = payload
+            self.text = str(payload)
+
+        def json(self):
+            return self._payload
+
+    mock_client = MagicMock()
+    mock_client.__enter__.return_value = mock_client
+    mock_client.post.side_effect = [
+        _FakeResp(200, {"access_token": "tok"}),
+        _FakeResp(200, {"json": {"errors": [["RATELIMIT", "try again in 10 minutes", "ratelimit"]], "data": {}}}),
+    ]
+
+    monkeypatch.setattr(reddit_publisher, "_is_reddit_configured", lambda: True)
+    monkeypatch.setattr(reddit_publisher, "is_on_cooldown", lambda *a, **kw: False)
+    monkeypatch.setattr(reddit_publisher, "save_local_draft", lambda *a, **kw: tmp_path / "draft.md")
+    monkeypatch.setattr(reddit_publisher, "_load_post_history", lambda: [])
+    monkeypatch.setattr(reddit_publisher, "_save_post_history", lambda _h: None)
+    monkeypatch.setattr(reddit_publisher.httpx, "Client", lambda *a, **kw: mock_client)
+
+    res = reddit_publisher.publish_reddit_case_study({"title": "T", "body": "B", "subreddit": "r/Forex"})
+    assert res["status"] == "SUBMIT_ERROR"
+    assert "RATELIMIT" in res["error"]
+
+
+def test_generate_weekly_performance_digest_filters_old_trades_and_uses_configured_risk(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime(2026, 6, 10, 12, 0, tzinfo=timezone.utc)
+    recent_ts = (now - timedelta(days=2)).isoformat()
+    stale_ts = (now - timedelta(days=20)).isoformat()
+
+    monkeypatch.setenv("RISK_MODE", "flat")
+    monkeypatch.setenv("RISK_PCT", "1.0")
+
+    records = {
+        "completed_trades": [
+            {"pair": "EURUSD", "outcome": "WIN", "realized_pips": 33.0, "realized_r": 1.50, "closed_at": recent_ts},
+            {"pair": "USDCAD", "outcome": "LOSS", "realized_pips": -22.0, "realized_r": -1.00, "closed_at": stale_ts},
+        ]
+    }
+    digest = generate_weekly_performance_digest(records, reference_now=now)
+    assert "Total Trades Closed:</b> <b>1</b>" in digest
+    assert "+1.50 R" in digest
+    assert "1.00% / trade" in digest
+    assert "0.50% / trade" not in digest
+
+
+def test_discord_publisher_reads_environ_without_dotenv(monkeypatch):
+    from core.marketing import discord_publisher
+
+    monkeypatch.setenv("DISCORD_BOT_TOKEN", "env-token-xyz")
+    monkeypatch.setattr(discord_publisher, "DISCORD_BOT_TOKEN", "")
+    assert discord_publisher._get_discord_bot_token() == "env-token-xyz"
+    assert discord_publisher._is_discord_configured() is True
+

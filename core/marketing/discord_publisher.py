@@ -29,22 +29,16 @@ from core.config import (
 
 logger = logging.getLogger("DiscordPublisher")
 
-DISCORD_BOT_TOKEN = os.environ.get(
-    "DISCORD_BOT_TOKEN",
-    ""
-).strip()
-
-if not DISCORD_BOT_TOKEN and os.path.exists(".env"):
-    try:
-        with open(".env") as f:
-            for line in f:
-                if line.startswith("DISCORD_BOT_TOKEN="):
-                    DISCORD_BOT_TOKEN = line.split("=", 1)[1].strip()
-                    break
-    except Exception:
-        pass
-
+DISCORD_BOT_TOKEN = os.environ.get("DISCORD_BOT_TOKEN", "").strip()
 DISCORD_WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_URL", "").strip()
+
+
+def _get_discord_bot_token() -> str:
+    return (os.environ.get("DISCORD_BOT_TOKEN") or DISCORD_BOT_TOKEN or "").strip()
+
+
+def _get_discord_webhook_url() -> str:
+    return (os.environ.get("DISCORD_WEBHOOK_URL") or DISCORD_WEBHOOK_URL or "").strip()
 
 # Target channel mapping for QuantFlow FX Discord Server
 DISCORD_CHANNELS = {
@@ -71,9 +65,10 @@ TELEGRAM_VIP_LINK = os.environ.get("TELEGRAM_VIP_INVITE_LINK", "https://whop.com
 
 
 def _is_discord_configured() -> bool:
-    if DISCORD_BOT_TOKEN:
+    if _get_discord_bot_token():
         return True
-    return bool(DISCORD_WEBHOOK_URL and DISCORD_WEBHOOK_URL.startswith("https://discord.com/api/webhooks/"))
+    wh = _get_discord_webhook_url()
+    return bool(wh and wh.startswith("https://discord.com/api/webhooks/"))
 
 
 def _dispatch_payload(
@@ -107,10 +102,11 @@ def _dispatch_payload(
         return True
 
     # 2. Bot REST API Mode (Multi-Channel routing)
-    if DISCORD_BOT_TOKEN:
+    bot_token = _get_discord_bot_token()
+    if bot_token:
         channel_id = DISCORD_CHANNELS.get(channel_key, channel_key)
         url = f"https://discord.com/api/v10/channels/{channel_id}/messages"
-        headers = {"Authorization": f"Bot {DISCORD_BOT_TOKEN}"}
+        headers = {"Authorization": f"Bot {bot_token}"}
         try:
             with httpx.Client(timeout=25.0) as client:
                 if files:
@@ -126,14 +122,15 @@ def _dispatch_payload(
             logger.error(f"Error dispatching via Bot API to #{channel_key}: {e}")
 
     # 3. Default Webhook Fallback
-    if DISCORD_WEBHOOK_URL and DISCORD_WEBHOOK_URL.startswith("https://discord.com/api/webhooks/"):
+    fallback_wh = _get_discord_webhook_url()
+    if fallback_wh and fallback_wh.startswith("https://discord.com/api/webhooks/"):
         try:
             with httpx.Client(timeout=15.0) as client:
                 if files:
                     data = {"payload_json": json.dumps(payload)}
-                    resp = client.post(DISCORD_WEBHOOK_URL, data=data, files=files)
+                    resp = client.post(fallback_wh, data=data, files=files)
                 else:
-                    resp = client.post(DISCORD_WEBHOOK_URL, json=payload)
+                    resp = client.post(fallback_wh, json=payload)
                 return resp.status_code in (200, 204)
         except Exception as e:
             logger.error(f"Error dispatching to fallback Discord webhook: {e}")
