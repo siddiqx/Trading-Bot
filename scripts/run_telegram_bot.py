@@ -20,6 +20,7 @@ import json
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from pathlib import Path
+from typing import Optional
 import asyncio
 import logging
 import httpx
@@ -1070,8 +1071,12 @@ def get_clear_payload():
 
 def save_trade_records(records: dict):
     try:
-        with open(TRADE_RECORDS_FILE, "w", encoding="utf-8") as f:
+        tmp_path = TRADE_RECORDS_PATH.with_suffix(".json.tmp")
+        with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(records, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, TRADE_RECORDS_PATH)
     except Exception as e:
         logger.error(f"Error saving trade records: {e}")
 
@@ -1255,7 +1260,24 @@ async def get_cancel_payload(symbol: Optional[str] = None) -> tuple[str, Optiona
 # MAIN DISPATCHER ROUTING
 # ==============================================================================
 
-async def dispatch_request(client: httpx.AsyncClient, chat_id: int | str, command_str: str):
+def is_authorized_operator(chat_id: int | str, sender_id: Optional[int | str] = None) -> bool:
+    raw = (os.getenv("TELEGRAM_CHAT_ID") or TELEGRAM_CHAT_ID or "").strip()
+    if not raw:
+        return False
+    allowed = {x.strip() for x in raw.split(",") if x.strip()}
+    return str(chat_id).strip() in allowed or (sender_id is not None and str(sender_id).strip() in allowed)
+
+
+async def dispatch_request(
+    client: httpx.AsyncClient,
+    chat_id: int | str,
+    command_str: str,
+    sender_id: Optional[int | str] = None,
+):
+    if not is_authorized_operator(chat_id, sender_id):
+        logger.warning(f"Blocked unauthorized Telegram supervisor command from chat_id={chat_id}")
+        return
+
     # Ensure ledger is synchronized with cloud runner
     await sync_ledger_from_cloud()
 
@@ -1332,7 +1354,7 @@ async def answer_callback(client: httpx.AsyncClient, cb_id: str):
 async def run_supervisor():
     logger.info("==================================================")
     logger.info("Forex Trading Bot Autonomous Supervisor (v5.0)")
-    logger.info(f"Target Bot Token: {TELEGRAM_BOT_TOKEN[:10]}...{TELEGRAM_BOT_TOKEN[-5:]}")
+    logger.info("Bot token configured: %s", "YES" if TELEGRAM_BOT_TOKEN else "NO")
     logger.info("==================================================")
 
     async with httpx.AsyncClient(timeout=35.0) as client:
@@ -1361,20 +1383,22 @@ async def run_supervisor():
                                 cb = u["callback_query"]
                                 cb_id = cb.get("id")
                                 chat_id = cb.get("message", {}).get("chat", {}).get("id")
+                                sender_id = cb.get("from", {}).get("id")
                                 action = cb.get("data", "")
                                 if cb_id:
                                     await answer_callback(client, cb_id)
                                 if chat_id and action:
                                     logger.info(f"Callback query: {action} from {chat_id}")
-                                    await dispatch_request(client, chat_id, action)
-    
+                                    await dispatch_request(client, chat_id, action, sender_id=sender_id)
+
                             elif "message" in u and "text" in u["message"]:
                                 msg = u["message"]
                                 chat_id = msg.get("chat", {}).get("id")
+                                sender_id = msg.get("from", {}).get("id")
                                 text = msg.get("text", "").strip()
                                 if chat_id and text:
                                     logger.info(f"User command: {text} from {chat_id}")
-                                    await dispatch_request(client, chat_id, text)
+                                    await dispatch_request(client, chat_id, text, sender_id=sender_id)
     
                     elif res.status_code == 409:
                         logger.warning("Webhook active conflict detected. Clearing webhook to resume polling...")

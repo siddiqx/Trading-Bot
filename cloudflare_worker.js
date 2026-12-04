@@ -84,14 +84,14 @@ function getTelegramApi(env = null) {
 
 function getTelegramChatId(env = null) {
   const activeEnv = env || CURRENT_ENV;
-  return (activeEnv && (activeEnv.TELEGRAM_CHAT_ID || activeEnv.CHAT_ID)) || DEFAULT_CHAT_ID || "8142877259";
+  return (activeEnv && (activeEnv.TELEGRAM_CHAT_ID || activeEnv.CHAT_ID)) || "";
 }
 
 const BOT_TOKEN = ""; // Resolved dynamically via getBotToken(env)
 const TELEGRAM_API = ""; // Dynamic URL resolved via getTelegramApi(env)
 const WORKER_PUBLIC_URL = "https://tradingview-telegram-relay.siddiqsiddiq00012.workers.dev/";
 const DEFAULT_GH_TOKEN = ""; // Resolved via env.GITHUB_TOKEN or env.GH_TOKEN
-const DEFAULT_CHAT_ID = "8142877259"; // Canonical fallback for authorized user chat
+const DEFAULT_CHAT_ID = ""; // Fail-closed unless configured in env.TELEGRAM_CHAT_ID
 
 const ASSETS = [
   { name: "EUR/USD", symbol: "EURUSD", ticker: "EURUSD=X", pip: 0.0001, digits: 5, donchian_len: 20 },
@@ -1157,11 +1157,12 @@ export default {
 };
 
 function isAuthorizedOperator(chatId, userId, env) {
-  const rawAuth = String(getTelegramChatId(env) || "8142877259");
+  const rawAuth = String(getTelegramChatId(env) || "").trim();
+  if (!rawAuth) return false;
   const authList = rawAuth.split(",").map(c => c.trim()).filter(Boolean);
-  const sChat = String(chatId || "");
-  const sUser = String(userId || "");
-  return authList.includes(sChat) || authList.includes(sUser) || sChat === "8142877259" || sUser === "8142877259";
+  const sChat = String(chatId || "").trim();
+  const sUser = String(userId || "").trim();
+  return (sChat !== "" && authList.includes(sChat)) || (sUser !== "" && authList.includes(sUser));
 }
 
 function resolveChannelScope(chat, env) {
@@ -1411,7 +1412,7 @@ async function handleTelegramUpdate(update, env) {
     if (cmd === "/active" || cmd === "/open" || cmd === "/trades" || cmd === "/positions") {
       await sendActiveMessage(chatId, env);
     } else if (cmd === "/check" || cmd === "/scan" || cmd === "/refresh") {
-      await sendTelegramMessage(chatId, "⚡ <i>Executing instant real-time quote check & cloud scan dispatch...</i>");
+      await sendTelegramMessage(chatId, "⚡ <i>Executing instant real-time quote check & cloud scan dispatch...</i>", null, env);
       await runActiveTradeChecks(env);
       await sendActiveMessage(chatId, env);
     } else if (cmd === "/radar" || cmd === "/tracking") {
@@ -1445,14 +1446,11 @@ async function handleTelegramUpdate(update, env) {
     } else if (cmd === "/strategy" || cmd === "/rules") {
       await sendStrategyMessage(chatId);
     } else if (cmd === "/clear" || cmd === "/clean" || cmd === "/reset") {
-      const authorizedChatId = String(getTelegramChatId(env));
-      const senderChatId = String(chatId);
-      const senderUserId = String(update.message?.from?.id || "");
-      if (senderChatId !== authorizedChatId && senderUserId !== authorizedChatId) {
+      if (!isAuthorizedOperator(chatId, senderUserId, env)) {
         await sendTelegramMessage(chatId, "⛔ <b>Access Denied:</b> This administrative command is restricted to the bot owner.", null, env);
         return new Response("OK", { status: 200 });
       }
-      const kv = env && (env.TRADE_LEDGER || env.TRADES_KV || env.KV);
+      const kv = resolveKv(env);
       if (kv) {
         try {
           await kv.put("active_trades", JSON.stringify({}));
@@ -1463,10 +1461,7 @@ async function handleTelegramUpdate(update, env) {
       STORED_COMPLETED_TRADES = [];
       await sendClearInstructions(chatId);
     } else if (cmd === "/close" || cmd === "/resolve" || cmd === "/exit") {
-      const authorizedChatId = String(getTelegramChatId(env));
-      const senderChatId = String(chatId);
-      const senderUserId = String(update.message?.from?.id || "");
-      if (senderChatId !== authorizedChatId && senderUserId !== authorizedChatId) {
+      if (!isAuthorizedOperator(chatId, senderUserId, env)) {
         await sendTelegramMessage(chatId, "⛔ <b>Access Denied:</b> This administrative command is restricted to the bot owner.", null, env);
         return new Response("OK", { status: 200 });
       }
@@ -1481,7 +1476,9 @@ async function handleTelegramUpdate(update, env) {
             `ℹ️ <b>No Active Trades to Close</b>\n` +
             `━━━━━━━━━━━━━━━━━━\n` +
             `There are currently no active trades in the portfolio.\n` +
-            `Use /radar to check market scanner surveillance.`
+            `Use /radar to check market scanner surveillance.`,
+            null,
+            env
           );
           return new Response("OK", { status: 200 });
         }
@@ -1497,7 +1494,9 @@ async function handleTelegramUpdate(update, env) {
           `Close an active trade at live market price with floating PnL:\n\n` +
           lines.join("\n") + `\n\n` +
           `━━━━━━━━━━━━━━━━━━\n` +
-          `💡 <i>Tap a pair command above or type <code>/close PAIR</code> to exit immediately.</i>`
+          `💡 <i>Tap a pair command above or type <code>/close PAIR</code> to exit immediately.</i>`,
+          null,
+          env
         );
         return new Response("OK", { status: 200 });
       }
@@ -1507,7 +1506,7 @@ async function handleTelegramUpdate(update, env) {
         const matchedKey = Object.keys(closeLedger.active || {}).find(k => k === symbol || getBaseSymbol(k, closeLedger.active[k]) === symbol);
         const trade = matchedKey ? closeLedger.active[matchedKey] : null;
         if (!trade) {
-          await sendTelegramMessage(chatId, `⚠️ No active trade found for <code>${symbol}</code>. Use /active to see current positions.`);
+          await sendTelegramMessage(chatId, `⚠️ No active trade found for <code>${symbol}</code>. Use /active to see current positions.`, null, env);
           return new Response("OK", { status: 200 });
         }
         const asset = getAssetConfig(matchedKey, trade);
@@ -1528,7 +1527,9 @@ async function handleTelegramUpdate(update, env) {
           `• <b>Outcome:</b> <b>CANCELLED</b>\n` +
           `• <b>Net Realized:</b> <b>0.0 pips / 0.00 R (PnL Excluded)</b>\n` +
           `━━━━━━━━━━━━━━━━━━\n` +
-          brokerNote
+          brokerNote,
+          null,
+          env
         );
         return new Response("OK", { status: 200 });
       }
@@ -1538,7 +1539,7 @@ async function handleTelegramUpdate(update, env) {
         const matchedKey = Object.keys(closeLedger.active || {}).find(k => k === symbol || getBaseSymbol(k, closeLedger.active[k]) === symbol);
         const trade = matchedKey ? closeLedger.active[matchedKey] : null;
         if (!trade) {
-          await sendTelegramMessage(chatId, `⚠️ No active trade found for <code>${symbol}</code>. Use /active to see current positions.`);
+          await sendTelegramMessage(chatId, `⚠️ No active trade found for <code>${symbol}</code>. Use /active to see current positions.`, null, env);
           return new Response("OK", { status: 200 });
         }
         const exitPrice = outcomeArg === "WIN" ? trade.take_profit : trade.stop_loss;
@@ -1550,7 +1551,9 @@ async function handleTelegramUpdate(update, env) {
           `• <b>Exit Price:</b> <code>${exitPrice}</code>\n` +
           `• <b>Outcome:</b> <b>${outcomeArg}</b>\n` +
           `━━━━━━━━━━━━━━━━━━\n` +
-          `🔓 <i>Pair unlocked. Broker position reconciled.</i>`
+          `🔓 <i>Pair unlocked. Broker position reconciled.</i>`,
+          null,
+          env
         );
         return new Response("OK", { status: 200 });
       }
@@ -1560,7 +1563,7 @@ async function handleTelegramUpdate(update, env) {
       const matchedKey = matchedKeys[0];
       const trade = matchedKey ? closeLedger.active[matchedKey] : null;
       if (!trade) {
-        await sendTelegramMessage(chatId, `⚠️ No active trade found for <code>${symbol}</code>. Use /active to see current positions.`);
+        await sendTelegramMessage(chatId, `⚠️ No active trade found for <code>${symbol}</code>. Use /active to see current positions.`, null, env);
         return new Response("OK", { status: 200 });
       }
 
@@ -1626,15 +1629,14 @@ async function handleTelegramUpdate(update, env) {
         usdText +
         `• <b>Outcome:</b> ${outcomeEmoji} <b>${outcomeTag}</b>\n` +
         `━━━━━━━━━━━━━━━━━━\n` +
-        brokerNote
+        brokerNote,
+        null,
+        env
       );
       return new Response("OK", { status: 200 });
 
     } else if (cmd === "/cancel" || cmd === "/abort" || cmd === "/cancel_trade") {
-      const authorizedChatId = String(getTelegramChatId(env));
-      const senderChatId = String(chatId);
-      const senderUserId = String(update.message?.from?.id || "");
-      if (senderChatId !== authorizedChatId && senderUserId !== authorizedChatId) {
+      if (!isAuthorizedOperator(chatId, senderUserId, env)) {
         await sendTelegramMessage(chatId, "⛔ <b>Access Denied:</b> This administrative command is restricted to the bot owner.", null, env);
         return new Response("OK", { status: 200 });
       }
@@ -1649,7 +1651,9 @@ async function handleTelegramUpdate(update, env) {
             `ℹ️ <b>No Active Trades to Cancel</b>\n` +
             `━━━━━━━━━━━━━━━━━━\n` +
             `There are currently no active or pending trades to cancel.\n` +
-            `Use /active to view portfolio status.`
+            `Use /active to view portfolio status.`,
+            null,
+            env
           );
           return new Response("OK", { status: 200 });
         }
@@ -1665,7 +1669,9 @@ async function handleTelegramUpdate(update, env) {
           `Cancel a trade immediately with zero PnL:\n\n` +
           lines.join("\n") + `\n\n` +
           `━━━━━━━━━━━━━━━━━━\n` +
-          `⚠️ <i>Cancelling closes any broker position immediately and records 0.0 pips / 0.00 R (excluded from win rate & performance stats).</i>`
+          `⚠️ <i>Cancelling closes any broker position immediately and records 0.0 pips / 0.00 R (excluded from win rate & performance stats).</i>`,
+          null,
+          env
         );
         return new Response("OK", { status: 200 });
       }
@@ -1674,7 +1680,7 @@ async function handleTelegramUpdate(update, env) {
       const matchedKey = matchedKeys[0];
       const trade = matchedKey ? cancelLedger.active[matchedKey] : null;
       if (!trade) {
-        await sendTelegramMessage(chatId, `⚠️ No active trade found for <code>${symbol}</code>. Use /active to see current positions.`);
+        await sendTelegramMessage(chatId, `⚠️ No active trade found for <code>${symbol}</code>. Use /active to see current positions.`, null, env);
         return new Response("OK", { status: 200 });
       }
 

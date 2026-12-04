@@ -147,6 +147,32 @@ try {
       globalThis.Date = OrigDate;
       globalThis.fetch = origFetch2;
     }
+
+    // AUD-11: Primary operator in CSV TELEGRAM_CHAT_ID can execute /close and fail-closed when unset
+    const kvClose = makeMockKV({
+      active_trades: JSON.stringify({ EURUSD_15M: { pair: "EURUSD", direction: "LONG", entry: 1.1, stop_loss: 1.0978, take_profit: 1.1033 } }),
+      completed_trades: JSON.stringify([]),
+    });
+    let closeMsg = "";
+    const origFetch3 = globalThis.fetch;
+    globalThis.fetch = async (url, opts = {}) => {
+      if (String(url).includes("sendMessage") && opts.body) closeMsg += String(opts.body);
+      return origFetch3(url, opts);
+    };
+    try {
+      await worker.fetch(
+        new Request("https://worker.example.com/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "tg-sec" },
+          body: JSON.stringify({ update_id: 102, message: { chat: { id: 111222 }, from: { id: 111222 }, text: "/close" } }),
+        }),
+        { TRADE_LEDGER: kvClose, TELEGRAM_BOT_TOKEN: "tok", TELEGRAM_CHAT_ID: "111222,333444", TELEGRAM_WEBHOOK_SECRET: "tg-sec" }
+      );
+      assert.equal(closeMsg.includes("Access Denied"), false);
+      assert.equal(closeMsg.includes("EURUSD"), true);
+    } finally {
+      globalThis.fetch = origFetch3;
+    }
   }
   console.log("WORKER_SECURITY_CHECKS_OK");
 } finally {
