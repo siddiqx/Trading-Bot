@@ -112,7 +112,7 @@ async def receive_telegram_update(
     x_telegram_bot_api_secret_token: str | None = Header(default=None),
 ):
     """Handle incoming Telegram commands (/status, /last, /stats, /help, /strategy)."""
-    expected_secret = (os.environ.get("TELEGRAM_WEBHOOK_SECRET") or settings.WEBHOOK_SECRET or "").strip()
+    expected_secret = (settings.WEBHOOK_SECRET or os.environ.get("TELEGRAM_WEBHOOK_SECRET") or "").strip()
     provided = (x_telegram_bot_api_secret_token or "").strip()
     if not expected_secret or not provided or not hmac.compare_digest(provided, expected_secret):
         raise HTTPException(
@@ -148,7 +148,7 @@ async def receive_contents_bot_update(
     x_telegram_bot_api_secret_token: str | None = Header(default=None),
 ):
     """Sub-200ms webhook ingress for @contents7_bot with async video queue offloading."""
-    expected_secret = (os.environ.get("TELEGRAM_WEBHOOK_SECRET") or settings.WEBHOOK_SECRET or "").strip()
+    expected_secret = (settings.WEBHOOK_SECRET or os.environ.get("TELEGRAM_WEBHOOK_SECRET") or "").strip()
     provided = (x_telegram_bot_api_secret_token or "").strip()
     if not expected_secret or not provided or not hmac.compare_digest(provided, expected_secret):
         raise HTTPException(

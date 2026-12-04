@@ -55,6 +55,7 @@ def test_public_channel_under_quota(monkeypatch):
         return True
 
     monkeypatch.setattr("market_scanner.send_telegram_alert", mock_send)
+    monkeypatch.setattr("market_scanner.TELEGRAM_CHAT_ID", "123456789")
     monkeypatch.setattr("market_scanner.save_state", lambda s: None)
 
     res = broadcast_commercial_signal(sig, state)
@@ -101,6 +102,7 @@ def test_public_channel_quota_exceeded_sends_locked_teaser(monkeypatch):
         return True
 
     monkeypatch.setattr("market_scanner.send_telegram_alert", mock_send)
+    monkeypatch.setattr("market_scanner.TELEGRAM_CHAT_ID", "123456789")
     monkeypatch.setattr("market_scanner.save_state", lambda s: None)
 
     res = broadcast_commercial_signal(sig, state)
@@ -234,6 +236,7 @@ def test_broadcast_trade_exit_tp_win(monkeypatch):
         return True
 
     monkeypatch.setattr("market_scanner.send_telegram_alert", mock_send)
+    monkeypatch.setattr("market_scanner.TELEGRAM_CHAT_ID", "123456789")
 
     res = broadcast_trade_exit(
         trade=trade,
@@ -285,6 +288,7 @@ def test_broadcast_trade_exit_loss_suppresses_public(monkeypatch):
         return True
 
     monkeypatch.setattr("market_scanner.send_telegram_alert", mock_send)
+    monkeypatch.setattr("market_scanner.TELEGRAM_CHAT_ID", "123456789")
 
     res = broadcast_trade_exit(
         trade=trade,
@@ -318,6 +322,7 @@ def test_periodic_vip_broadcast_cooldown_and_rotation(monkeypatch):
         return True
 
     monkeypatch.setattr("market_scanner.send_telegram_alert", mock_send)
+    monkeypatch.setattr("market_scanner.TELEGRAM_CHAT_ID", "123456789")
     monkeypatch.setattr("market_scanner.save_state", lambda s: None)
     monkeypatch.setattr("market_scanner.is_forex_market_open", lambda dt=None: True)
 

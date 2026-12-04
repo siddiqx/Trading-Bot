@@ -3,11 +3,9 @@
 import os
 import pytest
 
-# Isolate unit tests from developer .env values before app.config loads
+# Isolate unit tests from developer .env WEBHOOK_SECRET leakage before app.config loads
 os.environ["ENVIRONMENT"] = "test"
 os.environ["WEBHOOK_SECRET"] = "test-secret-key-12345"
-os.environ.setdefault("TELEGRAM_BOT_TOKEN", "")
-os.environ.setdefault("TELEGRAM_CHAT_ID", "")
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
