@@ -58,6 +58,9 @@ def test_distributed_lock_lifecycle(db_session):
     row.expires_at = datetime.now(timezone.utc) - timedelta(seconds=5)
     db_session.flush()
     assert acquire_distributed_lock(lock_name, owner_id="worker-3", ttl_seconds=60, session=db_session) is True
+    # Competing worker cannot steal freshly reclaimed lease, while worker-3 can renew
+    assert acquire_distributed_lock(lock_name, owner_id="worker-4", ttl_seconds=60, session=db_session) is False
+    assert acquire_distributed_lock(lock_name, owner_id="worker-3", ttl_seconds=60, session=db_session) is True
 
 
 def test_trade_ledger_and_state_roundtrip(db_session):

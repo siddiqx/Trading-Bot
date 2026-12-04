@@ -18,6 +18,7 @@ from pathlib import Path
 import tempfile
 from typing import Any, Dict, Generator, Optional
 
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -137,22 +138,36 @@ def acquire_distributed_lock(
     expires = now + timedelta(seconds=max(1, int(ttl_seconds)))
 
     with _session_scope(session) as db:
-        existing = (
+        # Atomic conditional compare-and-set update for expired leases or same-owner renewal
+        updated = (
             db.query(DistributedLockModel)
+            .filter(
+                DistributedLockModel.lock_name == lock_name,
+                or_(
+                    DistributedLockModel.owner_id == owner_id,
+                    DistributedLockModel.expires_at <= now,
+                ),
+            )
+            .update(
+                {
+                    DistributedLockModel.owner_id: owner_id,
+                    DistributedLockModel.acquired_at: now,
+                    DistributedLockModel.expires_at: expires,
+                },
+                synchronize_session="fetch",
+            )
+        )
+        if updated > 0:
+            db.flush()
+            return True
+
+        existing = (
+            db.query(DistributedLockModel.lock_name)
             .filter(DistributedLockModel.lock_name == lock_name)
             .first()
         )
         if existing is not None:
-            exp_dt = existing.expires_at
-            if exp_dt.tzinfo is None:
-                exp_dt = exp_dt.replace(tzinfo=timezone.utc)
-            if exp_dt > now and existing.owner_id != owner_id:
-                return False
-            existing.owner_id = owner_id
-            existing.acquired_at = now
-            existing.expires_at = expires
-            db.flush()
-            return True
+            return False
 
         try:
             nested = db.begin_nested()
