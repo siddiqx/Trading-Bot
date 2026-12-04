@@ -242,3 +242,47 @@ def test_channel_active_trades_numeric_time_and_purge():
     assert purged is True
     assert "CCRS_USDCHF_2" not in state["vip_active_trades"]
     assert "CCRS_USDCHF_2" not in state["public_active_trades"]
+
+
+def test_channel_only_trades_never_trigger_personal_bot_tp_alerts(monkeypatch):
+    """Verify NONVIP/channel-only trades are purged from active_trades and blocked from Personal Bot TP alerts."""
+    import market_scanner as ms
+
+    channel_trade = {
+        "trade_id": "NONVIP_ICT_GBPUSD_LONG_2026-12-03T10:00:00Z",
+        "engine": "NONVIP_ICT",
+        "is_nonvip_only": True,
+        "pair": "GBPUSD",
+        "symbol": "GBPUSD",
+        "ticker": "GBPUSD=X",
+        "direction": "LONG",
+        "timeframe": "15M",
+        "entry": 1.2650,
+        "stop_loss": 1.2630,
+        "take_profit": 1.2680,
+        "status": "OPEN",
+        "opened_at": "2026-12-03T10:00:00Z",
+    }
+    assert ms.is_channel_only_trade(channel_trade) is True
+    assert ms.is_channel_only_trade({
+        "trade_id": "ICT_SLEEVE_AUDUSD_LONG_2026-12-03T10:00:00Z",
+        "strategy_type": "ICT_QUALITY_SLEEVE",
+        "is_nonvip_only": False,
+    }) is False
+
+    sent_calls = []
+    monkeypatch.setattr(ms, "TELEGRAM_CHAT_ID", "999888777")
+    monkeypatch.setattr(ms, "_safe_send_telegram_alert", lambda *a, **kw: sent_calls.append(a) or True)
+    monkeypatch.setattr(ms, "_safe_send_telegram_photo", lambda *a, **kw: sent_calls.append(a) or True)
+
+    res = ms.broadcast_trade_exit(channel_trade, "WIN", 1.2680, 30.0, 1.50, records={"active_trades": {}, "completed_trades": []})
+    assert res == {"admin_sent": False, "vip_sent": False, "public_sent": False}
+    assert sent_calls == []
+
+    recs = {"active_trades": {"NONVIP_GBPUSD_15M": channel_trade}, "completed_trades": []}
+    monkeypatch.setattr(ms, "is_forex_market_open", lambda *a, **kw: True)
+    monkeypatch.setattr(ms, "save_trade_records", lambda *a, **kw: None)
+    monkeypatch.setattr(ms, "sync_worker", lambda *a, **kw: None)
+    ms.check_active_trades(recs)
+    assert "NONVIP_GBPUSD_15M" not in recs["active_trades"]
+    assert recs["completed_trades"] == []

@@ -344,6 +344,22 @@ def save_state(state):
         logger.error(f"Error saving state: {e}")
 
 
+def is_channel_only_trade(trade: dict | None) -> bool:
+    """Return True if a trade belongs strictly to VIP/Public channels, never Personal Bot."""
+    if not isinstance(trade, dict):
+        return False
+    if trade.get("is_nonvip_only") is True or trade.get("channel_only") is True:
+        return True
+    eng = str(trade.get("engine") or "").strip().upper()
+    strat_type = str(trade.get("strategy_type") or "").strip().upper()
+    if eng in ("NONVIP_ICT", "CHANNEL_SIGNAL") and strat_type != "ICT_QUALITY_SLEEVE":
+        return True
+    tid = str(trade.get("trade_id") or trade.get("id") or "")
+    if tid.startswith("NONVIP_ICT_") and strat_type != "ICT_QUALITY_SLEEVE":
+        return True
+    return False
+
+
 def load_trade_records() -> dict:
     records = {
         "tracking_started": "2026-10-08",
@@ -379,9 +395,14 @@ def load_trade_records() -> dict:
                 cloud_completed = cloud_ledger.get("completed") or []
 
                 # Merge active trades: Never lose an active trade in the cloud
-                merged_active = dict(records.get("active_trades", {}))
+                merged_active = {
+                    k: t for k, t in dict(records.get("active_trades", {})).items()
+                    if not is_channel_only_trade(t)
+                }
                 for k, t in cloud_active.items():
                     if isinstance(t, dict) and t.get("status") in ["OPEN", "PENDING"]:
+                        if is_channel_only_trade(t):
+                            continue  # Channel-only setups are isolated in vip/public state, never Personal Bot
                         pair = t.get("symbol") or t.get("pair") or k.split("_")[0]
                         ticker = t.get("ticker", "")
                         if is_gold_symbol(pair) or is_gold_symbol(ticker):
@@ -734,6 +755,12 @@ def check_active_trades(records: dict):
         return live_open_ids_by_acc[key_acc]
 
     for trade_key, trade in list(active.items()):
+        if is_channel_only_trade(trade):
+            logger.warning(f"Purging channel-only trade {trade_key} from Personal Bot active_trades.")
+            del active[trade_key]
+            records["active_trades"] = active
+            save_trade_records(records)
+            continue
         ticker = trade.get("ticker", "")
         pair = trade.get("symbol") or trade.get("pair") or trade_key.split("_")[0]
         if is_gold_symbol(pair) or is_gold_symbol(ticker):
@@ -1546,7 +1573,7 @@ def reconcile_and_close_orphaned_ctrader_positions(records: dict) -> bool:
 
         # Also guarantee missing Telegram exit alert is dispatched!
         tid = tr.get("trade_id", "")
-        if tid and tid not in alerted_exits and tr.get("outcome") in ("WIN", "LOSS", "TIMEOUT", "BREAK_EVEN"):
+        if tid and not is_channel_only_trade(tr) and tid not in alerted_exits and tr.get("outcome") in ("WIN", "LOSS", "TIMEOUT", "BREAK_EVEN"):
             logger.info(f"[Broker Watchdog] Dispatching missing exit alert for {tid}...")
             try:
                 dispatch_res = broadcast_trade_exit(
@@ -2016,6 +2043,11 @@ def broadcast_commercial_signal(sig: dict, state: dict, extra_footer: str = "", 
 
     results = {"admin_sent": False, "vip_sent": False, "public_sent": False}
 
+    # Strict Personal Bot Isolation: Channel-only signals never go through Personal Bot commercial flow
+    if is_channel_only_trade(sig):
+        logger.warning(f"Suppressed Personal Bot signal dispatch for channel-only trade: {sig.get('id') or sig.get('pair')}")
+        return results
+
     # Generate real market projection chart if candle data is available
     chart_bytes = None
     if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
@@ -2195,6 +2227,11 @@ def broadcast_trade_exit(
          and official Whop VIP subscription link. Suppressed on loss/BE to protect channel focus.
     """
     results = {"admin_sent": False, "vip_sent": False, "public_sent": False}
+
+    # Strict Personal Bot Isolation: Channel-only trades (vip/public/NONVIP_ICT) NEVER trigger Personal Bot exit/TP alerts
+    if is_channel_only_trade(trade):
+        logger.warning(f"Suppressed Personal Bot exit/TP alert for channel-only trade: {trade.get('trade_id') or trade.get('pair')}")
+        return results
 
     base_msg = custom_msg if custom_msg else format_exit_message(
         trade, outcome, exit_price, realized_pips, realized_r, pm_record
@@ -4706,7 +4743,10 @@ def run_high_quality_ict_sleeve_cycle(
             logger.warning(f"[ICT Quality Sleeve] Budget guard skipped {pair_name}: computed lot < 0.01")
             continue
 
+        bar_ts_id = str(sig.get("time") or scan_start.strftime("%Y-%m-%dT%H:%M:%SZ"))
         sig.update({
+            "id": f"ICT_SLEEVE_{pair_name}_{sig['direction']}_{bar_ts_id}",
+            "engine": "ICT_QUALITY_SLEEVE",
             "symbol": pair_name,
             "ticker": cfg["ticker"],
             "pip": pip,

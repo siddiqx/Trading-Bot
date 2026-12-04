@@ -234,6 +234,52 @@ try {
     } finally {
       globalThis.fetch = origFetch5;
     }
+
+    // Channel Isolation: channel-only / NONVIP_ICT trades never leak into Personal Bot active ledger or cron TP alerts
+    const kvIso = makeMockKV({
+      active_trades: JSON.stringify({
+        CHAN_1: {
+          trade_id: "NONVIP_ICT_GBPUSD_LONG_2026-12-03T10:00:00Z",
+          engine: "NONVIP_ICT",
+          is_nonvip_only: true,
+          pair: "GBPUSD",
+          direction: "LONG",
+          entry: 1.265,
+          stop_loss: 1.263,
+          take_profit: 1.268,
+          status: "OPEN",
+        },
+        PERS_1: {
+          trade_id: "EURUSD_15M_CCRS",
+          pair: "EURUSD",
+          direction: "LONG",
+          entry: 1.085,
+          stop_loss: 1.0828,
+          take_profit: 1.0883,
+          status: "OPEN",
+        },
+      }),
+      completed_trades: JSON.stringify([]),
+    });
+    const rSyncIso = await worker.fetch(
+      new Request("https://worker.example.com/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer exp-sec" },
+        body: JSON.stringify({
+          event: "sync_trades",
+          active_trades: {
+            CHAN_2: { trade_id: "NONVIP_ICT_AUDUSD_SHORT_1", engine: "NONVIP_ICT", is_nonvip_only: true, pair: "AUDUSD", status: "OPEN" },
+          },
+          completed_trades: [],
+        }),
+      }),
+      { TRADE_LEDGER: kvIso, WORKER_ADMIN_SECRET: "exp-sec" }
+    );
+    assert.equal(rSyncIso.status, 200);
+    const activeAfterIso = JSON.parse(await kvIso.get("active_trades"));
+    assert.equal(activeAfterIso.CHAN_1, undefined);
+    assert.equal(activeAfterIso.CHAN_2, undefined);
+    assert.ok(activeAfterIso.PERS_1);
   }
   console.log("WORKER_SECURITY_CHECKS_OK");
 } finally {

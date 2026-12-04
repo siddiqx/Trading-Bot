@@ -345,9 +345,20 @@ function normalizeTrade(rawT) {
   return t;
 }
 
+function isChannelOnlyTrade(t) {
+  if (!t || typeof t !== "object") return false;
+  if (t.is_nonvip_only === true || t.channel_only === true) return true;
+  const eng = String(t.engine || "").trim().toUpperCase();
+  const strat = String(t.strategy_type || "").trim().toUpperCase();
+  if ((eng === "NONVIP_ICT" || eng === "CHANNEL_SIGNAL") && strat !== "ICT_QUALITY_SLEEVE") return true;
+  const tid = String(t.trade_id || t.id || "");
+  if (tid.startsWith("NONVIP_ICT_") && strat !== "ICT_QUALITY_SLEEVE") return true;
+  return false;
+}
+
 /**
  * Universal Ledger Sanitizer:
- * Deduplicates, normalizes, and filters closed trades from active memory.
+ * Deduplicates, normalizes, and filters closed or channel-only trades from active memory.
  */
 function sanitizeLedger(ledger) {
   if (!ledger) return { active: {}, completed: [] };
@@ -360,8 +371,8 @@ function sanitizeLedger(ledger) {
   for (const [k, rawT] of Object.entries(ledger.active || {})) {
     const t = normalizeTrade(rawT);
     const tradeId = t?.trade_id || t?.id;
-    if ((tradeId && completedIds.has(tradeId)) || t?.status === "CLOSED" || t?.status === "COMPLETED") {
-      continue; // Closed / completed trades must NEVER appear as active!
+    if (isChannelOnlyTrade(t) || (tradeId && completedIds.has(tradeId)) || t?.status === "CLOSED" || t?.status === "COMPLETED") {
+      continue; // Closed, completed, or channel-only trades must NEVER appear in Personal Bot active ledger!
     }
     cleanActive[k] = t;
   }
@@ -654,6 +665,7 @@ async function runActiveTradeChecks(env) {
   const resolved = [];
 
   for (const [symbol, t] of activeEntries) {
+    if (isChannelOnlyTrade(t)) continue;
     const asset = getAssetConfig(symbol, t);
     try {
       const fastPrice = await getLivePriceFast(asset, 2500);
@@ -959,9 +971,9 @@ export default {
           }
         }
 
-        // Purge any active trade whose trade_id is already marked completed or closed, or Gold assets (managed by sync_gold_trades)
+        // Purge any active trade that is channel-only, already completed/closed, or Gold (managed by sync_gold_trades)
         for (const [k, at] of Object.entries(mergedActive)) {
-          if (!at || (at.trade_id && seenIds.has(at.trade_id)) || at.status === "COMPLETED" || at.status === "CLOSED" || getBaseSymbol(k, at) === "XAUUSD") {
+          if (!at || isChannelOnlyTrade(at) || (at.trade_id && seenIds.has(at.trade_id)) || at.status === "COMPLETED" || at.status === "CLOSED" || getBaseSymbol(k, at) === "XAUUSD") {
             delete mergedActive[k];
           }
         }
