@@ -64,7 +64,7 @@ PA_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "A decisive momentum expansion breaks cleanly through the structure. We wait patiently for the pullback. "
             "Price returns to retest the broken level as new support, printing a clean rejection candle for our entry with a protected stop beyond the swing. "
             "For our projection, we target the next major key level for a mathematical one to one point five risk-to-reward ratio. "
-            "Price expands directly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            "Price expands directly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
         ),
         "ig_caption": (
             "🟡 Pure Price Action Analysis on Gold (XAU/USD)\n\n"
@@ -94,7 +94,7 @@ PA_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "A decisive momentum expansion breaks cleanly through the structure. We wait patiently for the pullback. "
             "Price returns to retest the broken level as new support, printing a clean rejection candle for our entry with a protected stop beyond the swing. "
             "For our projection, we target the next major key level for a mathematical one to one point five risk-to-reward ratio. "
-            "Price expands directly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            "Price expands directly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
         ),
         "ig_caption": (
             "⚡ Pure Price Action Analysis on EUR/USD\n\n"
@@ -124,7 +124,7 @@ PA_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "A decisive momentum expansion breaks cleanly downward through structure. We wait patiently for the pullback. "
             "Price returns to retest the broken level as new resistance, printing a clean rejection candle for our short entry with a protected stop beyond the swing high. "
             "For our projection, we target the next major support level for a mathematical one to one point five risk-to-reward ratio. "
-            "Price expands directly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            "Price expands directly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
         ),
         "ig_caption": (
             "🔴 Pure Price Action Analysis on USD/CAD\n\n"
@@ -154,7 +154,7 @@ PA_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "A decisive momentum expansion breaks cleanly downward through structure. We wait patiently for the pullback. "
             "Price returns to retest the broken level as new resistance, printing a clean rejection candle for our short entry with a protected stop beyond the swing high. "
             "For our projection, we target the next major support level for a mathematical one to one point five risk-to-reward ratio. "
-            "Price expands directly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            "Price expands directly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
         ),
         "ig_caption": (
             "📉 Pure Price Action Analysis on USD/CHF\n\n"
@@ -183,7 +183,7 @@ PA_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "A decisive momentum expansion breaks cleanly through the structure. We wait patiently for the pullback. "
             "Price returns to retest the broken level as new support, printing a clean rejection candle for our entry with a protected stop beyond the swing. "
             "For our projection, we target the next major key level for a mathematical one to one point five risk-to-reward ratio. "
-            "Price expands directly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            "Price expands directly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
         ),
         "ig_caption": (
             "🇦🇺 Pure Price Action Analysis on AUD/USD\n\n"
@@ -219,7 +219,7 @@ SMC_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Institutions sweep through the pool to hunt that liquidity, followed by strong absorption that breaks structure for a confirmed Change of Character, leaving a clean Order Block. "
             "We wait for price to retrace into the Order Block for mitigation, triggering our confirmed entry with a protected stop beyond the sweep wick. "
             "For our projection, we target opposing buy-side liquidity for a strict one to one point five risk-to-reward ratio. "
-            "Price expands directly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            "Price expands directly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
         ),
         "ig_caption": (
             "🟡 Real Smart Money Concepts Analysis on Gold (XAU/USD)\n\n"
@@ -249,7 +249,7 @@ SMC_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Institutions sweep through the pool to hunt that liquidity, followed by strong absorption that breaks structure for a confirmed Change of Character, leaving a clean Order Block. "
             "We wait for price to retrace into the Order Block for mitigation, triggering our confirmed entry with a protected stop beyond the sweep wick. "
             "For our projection, we target opposing buy-side liquidity for a strict one to one point five risk-to-reward ratio. "
-            "Price expands directly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            "Price expands directly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
         ),
         "ig_caption": (
             "⚡ Real Smart Money Concepts Analysis on EUR/USD\n\n"
@@ -279,7 +279,7 @@ SMC_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Institutions sweep through the pool to hunt that liquidity, followed by strong downward absorption that breaks structure for a confirmed Change of Character, leaving a Bearish Order Block. "
             "We wait for price to retrace into the Order Block for mitigation, triggering our confirmed short entry with a protected stop beyond the sweep wick. "
             "For our projection, we target opposing sell-side liquidity for a strict one to one point five risk-to-reward ratio. "
-            "Price expands directly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            "Price expands directly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
         ),
         "ig_caption": (
             "🔴 Real Smart Money Concepts Analysis on USD/CAD\n\n"
@@ -309,7 +309,7 @@ SMC_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Institutions sweep through the pool to hunt that liquidity, followed by strong downward absorption that breaks structure for a confirmed Change of Character, leaving a Bearish Order Block. "
             "We wait for price to retrace into the Order Block for mitigation, triggering our confirmed short entry with a protected stop beyond the sweep wick. "
             "For our projection, we target opposing sell-side liquidity for a strict one to one point five risk-to-reward ratio. "
-            "Price expands directly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            "Price expands directly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
         ),
         "ig_caption": (
             "📉 Real Smart Money Concepts Analysis on USD/CHF\n\n"
@@ -338,7 +338,7 @@ SMC_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Institutions sweep through the pool to hunt that liquidity, followed by strong absorption that breaks structure for a confirmed Change of Character, leaving a clean Order Block. "
             "We wait for price to retrace into the Order Block for mitigation, triggering our confirmed entry with a protected stop beyond the sweep wick. "
             "For our projection, we target opposing buy-side liquidity for a strict one to one point five risk-to-reward ratio. "
-            "Price expands directly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            "Price expands directly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
         ),
         "ig_caption": (
             "🇦🇺 Real Smart Money Concepts Analysis on AUD/USD\n\n"
@@ -376,7 +376,7 @@ ICT_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Violent displacement immediately follows, shifting market structure for a confirmed Market Structure Shift and leaving a high-probability Fair Value Gap. "
             "We wait for price to rebalance into the Fair Value Gap at the Optimal Trade Entry zone, entering with a protected stop behind the displacement origin. "
             "For our projection, we target opposing buy-side liquidity for a mathematical one to one point five risk-to-reward ratio. "
-            "Price expands cleanly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            "Price expands cleanly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
         ),
         "ig_caption": (
             "🟡 ICT Time & Price Analysis on Gold (XAU/USD)\n\n"
@@ -406,7 +406,7 @@ ICT_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Violent displacement immediately follows, shifting market structure for a confirmed Market Structure Shift and leaving a high-probability Fair Value Gap. "
             "We wait for price to rebalance into the Fair Value Gap at the Optimal Trade Entry zone, entering with a protected stop behind the displacement origin. "
             "For our projection, we target opposing buy-side liquidity for a mathematical one to one point five risk-to-reward ratio. "
-            "Price expands cleanly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            "Price expands cleanly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
         ),
         "ig_caption": (
             "⚡ ICT Time & Price Analysis on EUR/USD\n\n"
@@ -436,7 +436,7 @@ ICT_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Violent downward displacement immediately follows, shifting market structure for a confirmed Market Structure Shift and leaving a high-probability Fair Value Gap. "
             "We wait for price to rebalance into the Fair Value Gap at the Optimal Trade Entry zone, entering short with a protected stop above the displacement origin. "
             "For our projection, we target opposing sell-side liquidity for a mathematical one to one point five risk-to-reward ratio. "
-            "Price expands cleanly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            "Price expands cleanly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
         ),
         "ig_caption": (
             "🔴 ICT Time & Price Analysis on USD/CAD\n\n"
@@ -466,7 +466,7 @@ ICT_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Violent downward displacement immediately follows, shifting market structure for a confirmed Market Structure Shift and leaving a high-probability Fair Value Gap. "
             "We wait for price to rebalance into the Fair Value Gap at the Optimal Trade Entry zone, entering short with a protected stop above the displacement origin. "
             "For our projection, we target opposing sell-side liquidity for a mathematical one to one point five risk-to-reward ratio. "
-            "Price expands cleanly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            "Price expands cleanly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
         ),
         "ig_caption": (
             "📉 ICT Time & Price Analysis on USD/CHF\n\n"
@@ -495,7 +495,7 @@ ICT_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Violent displacement immediately follows, shifting market structure for a confirmed Market Structure Shift and leaving a high-probability Fair Value Gap. "
             "We wait for price to rebalance into the Fair Value Gap at the Optimal Trade Entry zone, entering with a protected stop behind the displacement origin. "
             "For our projection, we target opposing buy-side liquidity for a mathematical one to one point five risk-to-reward ratio. "
-            "Price expands cleanly into our target for a full take profit hit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            "Price expands cleanly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
         ),
         "ig_caption": (
             "🇦🇺 ICT Time & Price Analysis on AUD/USD\n\n"
@@ -585,7 +585,7 @@ def get_script_for_pair_and_style(
             f"Price tests a major horizontal {'support floor' if is_long else 'resistance ceiling'} before printing a decisive momentum {'breakout' if is_long else 'breakdown'}. "
             f"We wait patiently for the retest of that broken level as new {'support' if is_long else 'resistance'}, entering with a protected stop beyond the swing. "
             f"Targeting a clean one to one point five risk-to-reward ratio, price expands cleanly into take profit. "
-            f"Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            f"Double-tap if this breakdown helped, and subscribe for daily clean setups."
         )
     elif st in ("ict", "innercircle", "inner_circle"):
         title = (
@@ -629,7 +629,7 @@ def get_script_for_pair_and_style(
             f"Notice the algorithmic delivery on {spoken_pair}. "
             f"Price purges {'sell-side' if is_long else 'buy-side'} liquidity first, then immediately delivers a {'bullish' if is_long else 'bearish'} Market Structure Shift leaving a clean Fair Value Gap. "
             f"We enter on the rebalance into that Fair Value Gap with a protected stop behind the displacement origin, targeting opposing {'buy-side' if is_long else 'sell-side'} liquidity for a one to one point five risk-to-reward ratio. "
-            f"Price delivers cleanly into our target. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            f"Price delivers cleanly into our target. Double-tap if this breakdown helped, and subscribe for daily clean setups."
         )
     else:  # smc
         title = (
@@ -673,7 +673,7 @@ def get_script_for_pair_and_style(
             f"Look at this Smart Money setup on {spoken_pair}. "
             f"Institutions sweep resting {'sell-side' if is_long else 'buy-side'} liquidity before triggering a clean {'bullish Break of Structure' if is_long else 'bearish Change of Character'}. "
             f"We enter on the mitigation of the institutional {'demand' if is_long else 'supply'} Order Block with our stop protected beyond the sweep wick, targeting opposing {'buy-side' if is_long else 'sell-side'} liquidity at one to one point five R. "
-            f"Price expands cleanly into our take profit. Subscribe for daily clean analysis, and join our free Telegram for live setups."
+            f"Price expands cleanly into our take profit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
         )
 
     base["direction"] = target_dir
@@ -1857,8 +1857,9 @@ def _draw_hook_banner(
     canvas_w: int,
     y_center: int,
     font: ImageFont.FreeTypeFont,
+    color: Tuple[int, int, int] = (255, 215, 0),
 ) -> None:
-    """Renders a clean, minimal 0-2.2s hook pill near top of chart without clutter."""
+    """Renders a clean, minimal pill near top or safe lower-third without clutter."""
     if not text:
         return
     clean = _fit_text_to_width(draw, text.upper().strip(), font, canvas_w - 140)
@@ -1868,10 +1869,10 @@ def _draw_hook_banner(
         [(canvas_w - tw) / 2 - pad_x, y_center - 22 - pad_y, (canvas_w + tw) / 2 + pad_x, y_center + 20 + pad_y],
         radius=14,
         fill=(18, 22, 30),
-        outline=(255, 215, 0),
+        outline=color,
         width=2,
     )
-    draw.text((canvas_w // 2, y_center), clean, font=font, fill=(255, 215, 0), anchor="mm")
+    draw.text((canvas_w // 2, y_center), clean, font=font, fill=color, anchor="mm")
 
 
 async def _generate_natural_audio_with_timings(
@@ -2150,6 +2151,10 @@ def generate_trading_short_video(
                 # Phase 1: Clean 0-2.2s Hook Pill (fades cleanly after opening seconds)
                 if t_sec <= 2.2:
                     _draw_hook_banner(draw, hook_banner, w, 175, font_bold_hook)
+
+                # Final 4s Micro Like Trigger inside mobile safe zone (well above bottom UI overlay)
+                if t_sec >= max(0.0, duration - 4.0):
+                    _draw_hook_banner(draw, "DOUBLE-TAP IF THIS HELPED · FOLLOW DAILY", w, 1465, font_bold_sm, color=(0, 230, 118))
 
                 # Phase 1: Clean 2-3 Word Kinetic Captions (lower-safe-zone above divider)
                 while chunk_idx < len(caption_chunks) - 1 and t_sec > caption_chunks[chunk_idx][1]:
