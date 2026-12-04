@@ -539,6 +539,21 @@ This document tracks verified defects, architectural discrepancies, and security
   - Added workflow dispatch error trap in `cloudflare_worker.js`: if GitHub API returns HTTP 422 (workflow disabled) or non-204, an immediate alert is sent to Telegram with diagnostic remediation commands.
   - Re-enabled workflow `368693909` via GitHub API, resuming autonomous 15-minute scans.
 
+---
+
+### ISSUE-AUDIT-05: Production Readiness Security, Ledger Privacy & Risk Remediations (`AUD-01..AUD-20`, `Gap-3`)
+
+* **Severity:** **Critical / High / Medium / Low** (Full-Stack Security, Trade Ledger Privacy, Broker Execution Safety, Persistence Atomicity & Marketing Hygiene)
+* **Status:** **REMEDIATED IN CODE & VERIFIED** — All 381 unit tests in `tests/`, 22 Phase 3 audit reproduction tests (`audit/test_audit_phase3.py`), and 6 Cloudflare Worker edge tests (`audit/test_worker_phase3.mjs`) pass with zero failures.
+* **Affected Modules:** `cloudflare_worker.js`, `market_scanner.py`, `satellite/market_scanner_gold.py`, `core/{config,persistence,news_filter,ctrader_executor,vip_entitlements,post_mortem,chart_generator}.py`, `core/engine/{risk_manager,nonvip_ict_sweeper}.py`, `core/marketing/{contents_bot,reddit_publisher,shorts_generator,telegram_growth,discord_publisher}.py`, `app/{main,config,api/webhook,utils/security}.py`, `scripts/{run_telegram_bot,connect_account,sync_ctrader_fleet,test_local_webhook.ps1,trace_pinescript_exact}.py`, `pinescript/`, `requirements.txt`, `.github/workflows/scanner.yml`, `.gitignore`.
+* **Key Remediations Delivered:**
+  1. **Edge & Webhook Zero-Trust Lockdown (`AUD-01`, `AUD-02`, `AUD-04`, `AUD-07`, `AUD-11`, `AUD-12`, `AUD-20`):** Enforced constant-time Bearer auth (`WORKER_ADMIN_SECRET || ADMIN_SECRET`) across all Cloudflare Worker GET/POST endpoints, fail-closed `TELEGRAM_WEBHOOK_SECRET` verification (with KV config-drift re-registration), operator authorization prior to `forward_from_chat`/`channel_post` KV updates, removed hardcoded Telegram IDs (`8142877259`) and comma-split bugs, locked down `app/` webhooks + Whop HMAC + Discord snowflake format (`^\d{15,22}$`), fail-closed `contents_bot` auth, and gated legacy `TelegramService` polling behind `ENABLE_APP_TELEGRAM_POLLING=false`.
+  2. **Ledger Confidentiality (`AUD-06`):** Removed `trade_records.json` from Git tracking, added to `.gitignore`, stopped CI auto-commits, removed `raw.githubusercontent.com`/`api.github.com` fallback reads from Worker `getLedger`, and added authenticated `GET /export_trades` sync.
+  3. **Canonical Flat Risk on 22p Stop Default (`AUD-03`):** Set `RISK_MODE_DEFAULT = "flat"` and `CCRS_USE_FIXED_CANONICAL_SL=true` (`22.0p`) in `core/config.py` / `market_scanner.py` / `.github/workflows/scanner.yml` so fixed percentage risk on canonical 22.0-pip SL and live equity determines lot sizes unless dynamic mode is explicitly enabled.
+  4. **Broker & Proxy Safety (`AUD-05`, `AUD-09`, `AUD-15`):** Redacted proxy credentials from error logs, disabled direct unproxied fallback, enforced fail-closed `CTRADER_ENV`, set CI `ENABLE_CTRADER_EXECUTION` default to `'false'`, bounded TLS frames (`16 MiB`), ordered `is_trading_allowed` before idempotency claim, checked Protobuf close fill/reject execution events, and retained unconfirmed exits via `pending_close` Orphan Guard.
+  5. **Atomic Persistence, Risk Accounting & Marketing Reliability (`AUD-10`, `AUD-13`, `AUD-14`, `AUD-16..AUD-19`, `Gap-3`):** Enforced atomic temp-write + `fsync` + `os.replace`, single-snapshot ledger reads, conditional SQL lock leases, fail-closed Forex Factory news guard (`NEWS_FILTER_FAIL_CLOSED=true`), chronological cooldown sorting, strict `public_signals_count` dispatch gating, Reddit HTTP-200 JSON error rejection, FFmpeg timeouts & zombie reaping, rolling 7-day weekly digests with dynamic risk display, dependency pinning (`six`, `Pillow`, `PySocks`, `mplfinance`, `cryptography`), VIP expiry sweeper wiring, dead-code removal, and template/script secret hygiene.
+* **Operator Post-Deployment Action Required:** Ensure `WORKER_ADMIN_SECRET`, `TELEGRAM_WEBHOOK_SECRET`, and `WEBHOOK_SECRET` are provisioned in Cloudflare Worker secrets & GitHub Actions Secrets, and rotate any historical credentials previously present in Git history or local `.env`.
+
 
 
 

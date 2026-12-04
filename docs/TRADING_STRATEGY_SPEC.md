@@ -101,10 +101,10 @@ Surveillance evaluates completed 1H candle bars during institutional active hour
 
 ## 4. Exit Rules & Target Geometry
 
-### Dynamic Volatility-Anchored Stop Loss (SL)
-Stop loss distance is dynamically anchored to 14-period Average True Range ($2.0\times \text{ATR}$):
+### Canonical & Volatility-Anchored Stop Loss (SL)
+Canonical default stop loss distance on Forex setups is anchored at **22.0 pips** (`CCRS_USE_FIXED_CANONICAL_SL=true`). When dynamic ATR mode is explicitly enabled, stop loss uses 14-period Average True Range ($2.0\times \text{ATR}$):
 $$\text{SL} = \text{clamp}\Big(\text{SL}_{\text{Floor}}, \, \text{SL}_{\text{Cap}}, \, 2.0 \times \text{ATR}_{14}\Big)$$
-- **Forex SL:** Bounded strictly between $20.0$ and $25.0$ pips (canonical default: $22.0$ pips).
+- **Forex SL:** Canonical baseline $22.0$ pips (ATR mode bounded strictly between $20.0$ and $25.0$ pips).
 - **Gold SL:** Bounded strictly between $\$20.00$ and $\$35.00$/oz ($2.0\times$ 1H ATR).
 
 ### Calibrated Take Profit & Dynamic Target Expansion
@@ -121,10 +121,9 @@ $$\text{SL} = \text{clamp}\Big(\text{SL}_{\text{Floor}}, \, \text{SL}_{\text{Cap
 ## 5. Portfolio Risk Controls & Prop Firm Safeguards
 
 1. **Reference Equity Account:** $\$5,000.00\text{ USD}$ reference equity (scalable to $\$25k, \$50k, \$100k$).
-2. **Nominal Risk Allocation:** Governed by Rank 3 Phase-Asymmetric Dynamic Drawdown Sizing (`RISK_MODE=dynamic_rank3`):
+2. **Nominal Risk Allocation:** Defaults to fixed percentage sizing (`RISK_MODE=flat`, using `RISK_PCT` env pin or `PROP_FIRM_RISK_PCT = 0.75%`) calculated against canonical **22.0-pip** stop risk and live broker equity. Phase-Asymmetric Dynamic Drawdown Sizing is available via opt-in (`RISK_MODE=dynamic_rank3`):
    - **Evaluation Stage:** `1.25%` above `-1.5%` DD (accelerates challenge target), `0.75%` between `-1.5%` and `-4.0%` DD, and `0.40%` below `-4.0%` DD (capital crash guard).
    - **Funded Stage:** `0.75%` above `-3.0%` DD and `0.50%` below `-3.0%` DD (preserves funded capital and payouts).
-   - Fixed fallback: `RISK_MODE=flat` with `RISK_PCT=0.75` (or custom).
 3. **Position Sizing Formula:**
    $$\text{Lots} = \text{floor}\left(\frac{\text{Live Broker Equity} \times \text{EffectiveRiskPct}}{\text{SL\_Distance} \times \text{UnitCostPerLot}}, \, \text{Step}=0.01\right)$$
    - Evaluated dynamically over TLS against live broker equity prior to order submission.
