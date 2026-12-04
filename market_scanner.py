@@ -263,6 +263,14 @@ def ensure_telegram_webhook_active() -> bool:
     if os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules:
         return False
 
+    tg_secret = (os.environ.get("TELEGRAM_WEBHOOK_SECRET") or "").strip()
+    if not tg_secret:
+        logger.warning(
+            "TELEGRAM_WEBHOOK_SECRET is not set in scanner environment; skipping setWebhook overwrite "
+            "to avoid clearing Worker webhook secret protection."
+        )
+        return False
+
     get_url = f"https://api.telegram.org/bot{token}/getWebhookInfo"
     target_url = WORKER_SYNC_URL.strip("/") + "/"
     try:
@@ -278,7 +286,11 @@ def ensure_telegram_webhook_active() -> bool:
                 set_url = f"https://api.telegram.org/bot{token}/setWebhook"
                 set_resp = httpx.post(
                     set_url,
-                    json={"url": target_url, "drop_pending_updates": False},
+                    json={
+                        "url": target_url,
+                        "drop_pending_updates": False,
+                        "secret_token": tg_secret,
+                    },
                     timeout=10.0
                 )
                 if set_resp.status_code == 200 and set_resp.json().get("ok"):

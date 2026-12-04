@@ -173,6 +173,38 @@ try {
     } finally {
       globalThis.fetch = origFetch3;
     }
+
+    // AUD-07: ensureWebhookRegistered restores secret_token when webhook_config_hash is missing/stale even if URL matches
+    const kvWh = makeMockKV();
+    let setWebhookBody = null;
+    const origFetch4 = globalThis.fetch;
+    globalThis.fetch = async (url, opts = {}) => {
+      const u = String(url);
+      if (u.includes("getWebhookInfo")) {
+        return new Response(
+          JSON.stringify({ ok: true, result: { url: "https://tradingview-telegram-relay.siddiqsiddiq00012.workers.dev/" } }),
+          { status: 200 }
+        );
+      }
+      if (u.includes("setWebhook")) {
+        setWebhookBody = JSON.parse(opts.body);
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return origFetch4(url, opts);
+    };
+    try {
+      const waits = [];
+      await worker.scheduled(
+        {},
+        { TRADE_LEDGER: kvWh, TELEGRAM_BOT_TOKEN: "tok", TELEGRAM_WEBHOOK_SECRET: "new-sec" },
+        { waitUntil: (p) => waits.push(Promise.resolve(p)) }
+      );
+      await Promise.all(waits);
+      assert.equal(setWebhookBody?.secret_token, "new-sec");
+      assert.ok(await kvWh.get("webhook_config_hash"));
+    } finally {
+      globalThis.fetch = origFetch4;
+    }
   }
   console.log("WORKER_SECURITY_CHECKS_OK");
 } finally {

@@ -51,12 +51,16 @@ TRADE_RECORDS_PATH = BASE_DIR / "trade_records.json"
 
 
 async def restore_cloudflare_webhook() -> bool:
-    """Restores the 24/7 Cloudflare Worker webhook."""
+    """Restores the 24/7 Cloudflare Worker webhook with secret_token preservation."""
+    tg_secret = (os.getenv("TELEGRAM_WEBHOOK_SECRET") or "").strip()
+    if not tg_secret:
+        logger.warning("⚠️ TELEGRAM_WEBHOOK_SECRET is missing; refusing unprotected setWebhook overwrite.")
+        return False
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             res = await client.post(
                 f"{API_BASE}/setWebhook",
-                json={"url": WORKER_WEBHOOK_URL, "drop_pending_updates": False}
+                json={"url": WORKER_WEBHOOK_URL, "drop_pending_updates": False, "secret_token": tg_secret}
             )
             if res.status_code == 200 and res.json().get("ok"):
                 logger.info(f"✅ 24/7 Cloudflare Worker Webhook successfully restored to: {WORKER_WEBHOOK_URL}")
@@ -1418,18 +1422,7 @@ async def run_supervisor():
                     await asyncio.sleep(min(error_count * 2, 10))
         finally:
             logger.info("Local supervisor stopping. Auto-restoring permanent 24/7 Cloudflare Worker webhook...")
-            try:
-                set_res = await client.post(
-                    f"{API_BASE}/setWebhook",
-                    json={"url": WORKER_WEBHOOK_URL, "drop_pending_updates": False},
-                    timeout=10.0
-                )
-                if set_res.status_code == 200 and set_res.json().get("ok"):
-                    logger.info("✅ Permanent 24/7 Cloudflare Worker Webhook successfully restored.")
-                else:
-                    logger.error(f"❌ Failed to restore webhook: {set_res.text}")
-            except Exception as e:
-                logger.error(f"Failed to restore webhook on shutdown: {e}")
+            await restore_cloudflare_webhook()
 
 
 if __name__ == "__main__":

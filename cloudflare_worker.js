@@ -889,24 +889,44 @@ async function runActiveTradeChecks(env) {
  * 24/7 Webhook Watchdog: Automatically verifies and re-registers the Telegram Webhook
  * to ensure the bot NEVER goes unresponsive even if a local process or network event drops it.
  */
+async function sha256Hex(input) {
+  const bytes = new TextEncoder().encode(String(input || ""));
+  const hashBuf = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
 async function ensureWebhookRegistered(env = null) {
   try {
+    const tgSecret = String((env && env.TELEGRAM_WEBHOOK_SECRET) || "").trim();
+    if (!tgSecret) {
+      console.warn("TELEGRAM_WEBHOOK_SECRET missing; skipping setWebhook to avoid registering an unprotected webhook.");
+      return;
+    }
     const apiUrl = getTelegramApi(env);
+    const kv = resolveKv(env);
+    const desiredHash = await sha256Hex(`${WORKER_PUBLIC_URL.replace(/\/+$/, "")}|${tgSecret}`);
+    const storedHash = kv ? await kv.get("webhook_config_hash") : null;
     const res = await fetch(`${apiUrl}/getWebhookInfo`);
     if (res.ok) {
       const data = await res.json();
       const currentUrl = data?.result?.url || "";
-      if (currentUrl.replace(/\/+$/, "") !== WORKER_PUBLIC_URL.replace(/\/+$/, "")) {
-        console.warn(`Telegram webhook dropped or mismatched ('${currentUrl}'). Auto-restoring to ${WORKER_PUBLIC_URL}`);
-        const webhookBody = { url: WORKER_PUBLIC_URL, drop_pending_updates: false };
-        if (env && env.TELEGRAM_WEBHOOK_SECRET) {
-          webhookBody.secret_token = env.TELEGRAM_WEBHOOK_SECRET;
-        }
-        await fetch(`${apiUrl}/setWebhook`, {
+      const urlMismatch = currentUrl.replace(/\/+$/, "") !== WORKER_PUBLIC_URL.replace(/\/+$/, "");
+      const secretStale = !!kv && storedHash !== desiredHash;
+      if (urlMismatch || secretStale) {
+        console.warn(`Telegram webhook mismatched or secret hash rotated ('${currentUrl}'). Auto-restoring to ${WORKER_PUBLIC_URL}`);
+        const webhookBody = {
+          url: WORKER_PUBLIC_URL,
+          drop_pending_updates: false,
+          secret_token: tgSecret
+        };
+        const setRes = await fetch(`${apiUrl}/setWebhook`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(webhookBody)
         });
+        if (setRes.ok && kv) {
+          await kv.put("webhook_config_hash", desiredHash);
+        }
       }
     }
   } catch (e) {

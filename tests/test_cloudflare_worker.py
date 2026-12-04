@@ -35,3 +35,34 @@ def test_run_telegram_bot_supervisor_requires_operator_auth(monkeypatch):
         asyncio.run(run_telegram_bot.dispatch_request(fake_client, "999999", "/clear", sender_id="999999"))
         mock_sync.assert_not_called()
         mock_send.assert_not_called()
+
+
+def test_scanner_webhook_watchdog_preserves_secret_token(monkeypatch):
+    import sys
+    from unittest.mock import MagicMock, patch
+    import market_scanner
+
+    monkeypatch.setattr(market_scanner, "TELEGRAM_BOT_TOKEN", "bot-tok")
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.delenv("TELEGRAM_WEBHOOK_SECRET", raising=False)
+
+    saved_pytest = sys.modules.pop("pytest", None)
+    try:
+        with patch("httpx.get") as mock_get, patch("httpx.post") as mock_post:
+            assert market_scanner.ensure_telegram_webhook_active() is False
+            mock_get.assert_not_called()
+            mock_post.assert_not_called()
+
+        monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "my-tg-secret")
+        get_resp = MagicMock(status_code=200)
+        get_resp.json.return_value = {"ok": True, "result": {"url": ""}}
+        post_resp = MagicMock(status_code=200)
+        post_resp.json.return_value = {"ok": True}
+
+        with patch("httpx.get", return_value=get_resp), patch("httpx.post", return_value=post_resp) as mock_post:
+            assert market_scanner.ensure_telegram_webhook_active() is True
+            sent_json = mock_post.call_args.kwargs["json"]
+            assert sent_json["secret_token"] == "my-tg-secret"
+    finally:
+        if saved_pytest is not None:
+            sys.modules["pytest"] = saved_pytest
