@@ -562,6 +562,38 @@ class TestShortsGenerator(unittest.TestCase):
         for img in prog_charts.values():
             self.assertEqual(img.size, (1080, 1620))
 
+    def test_all_archetype_voiceovers_complete_endings_and_fast_sweep_hook(self):
+        """All archetypes must have complete voiceover CTAs (no '...' or Telegram plugs) and fast 0-2s sweep pacing."""
+        import inspect
+        from core.marketing.content_curriculum import ALL_PLAYLISTS, get_next_unposted_topic_for_playlist
+        from core.marketing.shorts_generator import (
+            apply_viral_format_to_script,
+            generate_trading_short_video,
+            get_script_for_pair_and_style,
+        )
+
+        src = inspect.getsource(generate_trading_short_video)
+        self.assertIn("(0.00, 0.08, start_bar, sweep_idx)", src)
+
+        for playlist in ALL_PLAYLISTS:
+            topic = get_next_unposted_topic_for_playlist(playlist, [])
+            base = get_script_for_pair_and_style(topic["pair"], style=topic["methodology"], direction="LONG")
+            adapted = apply_viral_format_to_script(base, topic["pair"], style=topic["methodology"], strategy_topic=topic)
+            vo = adapted["voiceover"].strip()
+            self.assertFalse(vo.endswith("..."), f"Truncated voiceover in {playlist}: {vo}")
+            self.assertNotIn("telegram", vo.lower(), f"Telegram plug in audio for {playlist}: {vo}")
+            self.assertTrue(
+                any(k in vo.lower() for k in ("double-tap", "comment", "subscribe")),
+                f"Missing engagement CTA in {playlist}: {vo}",
+            )
+
+        for fmt in ("instagram_5k_journal", "quant_insight", "chart_quiz", "challenge_diary"):
+            base = get_script_for_pair_and_style("EURUSD", style="ict", direction="SHORT")
+            adapted = apply_viral_format_to_script(base, "EURUSD", style="ict", format_mode=fmt)
+            vo = adapted["voiceover"].strip()
+            self.assertFalse(vo.endswith("..."), f"Truncated voiceover for {fmt}: {vo}")
+            self.assertNotIn("telegram", vo.lower(), f"Telegram plug in audio for {fmt}: {vo}")
+
 
 if __name__ == "__main__":
     unittest.main()

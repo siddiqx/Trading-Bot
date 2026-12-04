@@ -760,7 +760,7 @@ def apply_viral_format_to_script(
             f"ICT Complete Course, {ep_label}, on {spoken_pair}. "
             f"{t_core} "
             f"Notice how clean structure gives a {action_word} entry with a protected stop and a one to one point five R target. "
-            f"Subscribe and follow the playlist for the next episode on..."
+            f"Double-tap if this clicked, and subscribe for the next episode."
         )
     elif "How-To" in playlist:
         out["hook_banner"] = t_hook
@@ -769,7 +769,7 @@ def apply_viral_format_to_script(
             f"{t_name}, explained cleanly on {spoken_pair}. "
             f"{t_core} "
             f"Applying this rule keeps your {action_word} invalidation protected and targets a clean one point five R. "
-            f"Save this guide for your next session and check the playlist for..."
+            f"Save this rule for your next session, and double-tap if it helped."
         )
     elif "Why 90% Lose" in playlist:
         out["hook_banner"] = t_hook
@@ -778,7 +778,7 @@ def apply_viral_format_to_script(
             f"{t_name} on {spoken_pair}. "
             f"{t_core} "
             f"Once weak hands get swept, the real {action_word} sets up cleanly with a protected stop and one point five R target. "
-            f"Stop being the liquidity, and see how smart money executed on..."
+            f"Double-tap if you have seen this trap, and comment your bias below."
         )
     elif "Guess Buy or Sell" in playlist or fmt == "chart_quiz":
         chart_mode = "quiz"
@@ -788,7 +788,7 @@ def apply_viral_format_to_script(
             f"Buy or sell here on {spoken_pair} using {t_name}? Comment your call before the candle expands. "
             f"{t_core} "
             f"The confirmed move is a {action_word} with a protected stop and a one point five R target. "
-            f"Save this {t_name} quiz and test your chart reading on..."
+            f"Comment BUY or SELL with your call, and double-tap if you nailed it."
         )
     elif fmt == "instagram_5k_journal":
         out["badge"] = f"$5K ACCOUNT JOURNAL · {norm_pair}"
@@ -805,7 +805,7 @@ def apply_viral_format_to_script(
             f"Alright, logging another trade on our five thousand dollar prop account... right here on {spoken_pair}. "
             f"Before doing anything, we waited patiently for price to sweep the obvious stops and show real intent. "
             f"No chasing candles, no over-risking... just zero point five percent risk, twenty-five dollars max, with a protected stop. "
-            f"Clean execution all the way to one point five R. Drop a comment on how you played {spoken_pair} today, and check the full journal in..."
+            f"Clean execution all the way to one point five R. Drop a comment on how you played {spoken_pair} today, and double-tap to track the journal."
         )
     elif "Bot & Live Journal" in playlist or fmt == "challenge_diary":
         out["hook_banner"] = t_hook if "$5K" in t_hook else f"$5K BOT · {t_name.upper()[:24]}"
@@ -814,7 +814,7 @@ def apply_viral_format_to_script(
             f"Inside our five thousand dollar prop bot journal on {spoken_pair} using {t_name}. "
             f"{t_core} "
             f"Our Python engine sized this {action_word} at fixed zero point five percent risk targeting one point five R. "
-            f"Live setups are posted free in Telegram, and watch how {t_name} played out on..."
+            f"Subscribe for tomorrow's log, and comment your bias on {spoken_pair}."
         )
     elif fmt == "quant_insight":
         out["hook_banner"] = f"QUANT RULE: {t_hook[:26]}"
@@ -823,7 +823,7 @@ def apply_viral_format_to_script(
             f"Here is how we turn {t_name} into a repeatable rule on {spoken_pair}. "
             f"{t_core} "
             f"Keeping stops beyond fifteen pips or two ATR and targeting one point five R avoids spread noise. "
-            f"Save this setup for your next session, because..."
+            f"Double-tap to save this rule, and subscribe for the next breakdown."
         )
     else:
         # High-Probability Strategy / Clean Strategy Blueprint
@@ -833,7 +833,7 @@ def apply_viral_format_to_script(
             f"Here is the exact {t_name} setup on {spoken_pair}. "
             f"{t_core} "
             f"Enter on confirmation with your stop beyond the swing and target a clean one to one point five R. "
-            f"Free live setups are shared in our Telegram, and watch how this plays out on..."
+            f"Double-tap if you trade {spoken_pair}, and comment your bias before the next session."
         )
 
     out["format_mode"] = fmt
@@ -2161,13 +2161,13 @@ def generate_trading_short_video(
                     points[2][3]
                 )
 
-            # Timeline mapping for continuous bar replay
+            # Timeline mapping for continuous bar replay (sweep hits inside first ~2s hook)
             phase_ranges = [
-                (0.00, 0.20, start_bar, max(start_bar, sweep_idx - 1)),
-                (0.20, 0.40, sweep_idx, min(end_bar, sweep_idx + 4)),
-                (0.40, 0.60, min(end_bar, sweep_idx + 4), min(end_bar, entry_idx + 1)),
-                (0.60, 0.80, min(end_bar, entry_idx + 1), min(end_bar, entry_idx + 3)),
-                (0.80, 1.00, min(end_bar, entry_idx + 3), end_bar)
+                (0.00, 0.08, start_bar, sweep_idx),
+                (0.08, 0.28, sweep_idx, min(end_bar, sweep_idx + 4)),
+                (0.28, 0.52, min(end_bar, sweep_idx + 4), min(end_bar, entry_idx + 1)),
+                (0.52, 0.76, min(end_bar, entry_idx + 1), min(end_bar, entry_idx + 3)),
+                (0.76, 1.00, min(end_bar, entry_idx + 3), end_bar)
             ]
 
             if st in ("pa", "priceaction", "price_action"):

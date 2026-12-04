@@ -14,6 +14,7 @@ Safety Gating:
 import json
 import logging
 import os
+import re
 import sys
 import time
 from typing import Any, Dict, List, Optional
@@ -311,9 +312,11 @@ def publish_to_youtube_shorts(
         if not access_token:
             return {"ok": False, "error": "Failed to obtain YouTube access token"}
 
+        clean_title = re.sub(r"\s*#shorts?\b", "", str(title or ""), flags=re.IGNORECASE).strip()
+        final_title = f"{clean_title[:90]} #Shorts" if clean_title else "QuantFlow FX #Shorts"
         meta = {
             "snippet": {
-                "title": f"{title[:90]} #Shorts",
+                "title": final_title,
                 "description": description[:4900],
                 "tags": (tags or ["Forex", "Trading", "Shorts"])[:5],
                 "categoryId": "27",  # Education

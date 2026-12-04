@@ -411,3 +411,54 @@ def test_instagram_exclusively_5k_journal_with_human_voice(db_session, monkeypat
     res = run_automated_content_schedule(now_utc=tue_am, session=db_session, slot="auto")
     assert len(res["daily_published"]) == 1
     assert "instagram_5k_journal" in captured_formats
+
+
+def test_youtube_title_deduplicates_shorts_hashtag(monkeypatch):
+    import json
+
+    monkeypatch.setenv("ENABLE_YOUTUBE_AUTOPOST", "true")
+    monkeypatch.setenv("ALLOW_TEST_AUTOPOST_MOCK", "1")
+    monkeypatch.setenv("YOUTUBE_CLIENT_ID", "dummy_cid")
+    monkeypatch.setenv("YOUTUBE_CLIENT_SECRET", "dummy_csec")
+    monkeypatch.setenv("YOUTUBE_REFRESH_TOKEN", "dummy_rtok")
+    monkeypatch.setattr("core.marketing.social_autopublisher._refresh_youtube_access_token", lambda *_a: "fake_tok")
+
+    captured_meta = {}
+
+    class _FakeResp:
+        def __init__(self, headers=None, payload=b"{}"):
+            self.headers = headers or {}
+            self._payload = payload
+
+        def read(self):
+            return self._payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def _fake_urlopen(req, timeout=20):
+        if "uploadType=resumable" in req.full_url:
+            captured_meta.update(json.loads(req.data.decode("utf-8")))
+            return _FakeResp(headers={"Location": "https://upload.example.com/session1"})
+        return _FakeResp(payload=json.dumps({"id": "yt_123"}).encode("utf-8"))
+
+    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen)
+    res = publish_to_youtube_shorts(b"fake_mp4", "How Institutions Trap Buyers #Shorts", "Clean desc")
+    assert res["ok"] is True
+    assert captured_meta["snippet"]["title"] == "How Institutions Trap Buyers #Shorts"
+    assert captured_meta["snippet"]["title"].lower().count("#shorts") == 1
+
+
+def test_curriculum_concept_playlists_use_high_engagement_pairs_only():
+    from core.marketing.content_curriculum import CURRICULUM_TOPICS, PLAYLIST_BOT_JOURNAL
+
+    concept_topics = [t for t in CURRICULUM_TOPICS if t["playlist"] != PLAYLIST_BOT_JOURNAL]
+    bot_topics = [t for t in CURRICULUM_TOPICS if t["playlist"] == PLAYLIST_BOT_JOURNAL]
+
+    assert concept_topics and bot_topics
+    assert {t["pair"] for t in concept_topics}.issubset({"XAUUSD", "USDJPY", "EURUSD"})
+    assert {t["pair"] for t in bot_topics}.issubset({"EURUSD", "USDCAD", "USDCHF", "AUDUSD"})
+
