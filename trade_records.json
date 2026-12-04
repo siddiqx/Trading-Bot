@@ -883,10 +883,10 @@
     "EURUSD_15M_2026-12-01T16:15:00Z_SHORT_CCRS"
   ],
   "daily_equity_baseline": {
-    "date": "2026-12-03",
+    "date": "2026-12-04",
     "account_id": "49464417",
-    "starting_equity": 5017.39,
+    "starting_equity": 5089.64,
     "starting_balance": 5017.39,
-    "recorded_at": "2026-12-03T00:03:17.961146+00:00"
+    "recorded_at": "2026-12-04T00:03:25.256850+00:00"
   }
 }
