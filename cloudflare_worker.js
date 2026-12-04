@@ -1292,11 +1292,22 @@ async function handleTelegramUpdate(update, env) {
     return new Response("OK", { status: 200 });
   }
 
-  // Intercept Channel Posts (when bot is an admin in a private channel)
+  // Intercept Channel Posts strictly for configured VIP/Public channels
   if (update.channel_post) {
     const postChat = update.channel_post.chat;
+    const vipCfg = String((env && env.TELEGRAM_VIP_CHAT_ID) || "").trim();
+    const pubCfg = String((env && env.TELEGRAM_PUBLIC_CHAT_ID) || "@ccrs_forex_signals").trim().toLowerCase();
+    const postIdStr = String((postChat && postChat.id) || "").trim();
+    const postUserLower = String((postChat && postChat.username) || "").trim().toLowerCase();
+    const isKnownChannel = !!(
+      (vipCfg && postIdStr === vipCfg) ||
+      (pubCfg && (postIdStr.toLowerCase() === pubCfg || (postUserLower && `@${postUserLower}` === pubCfg)))
+    );
+    if (!isKnownChannel) {
+      return new Response("OK", { status: 200 });
+    }
     const kv = env && (env.TRADE_LEDGER || env.TRADES_KV || env.KV);
-    if (kv && postChat && postChat.id) {
+    if (kv && postChat && postChat.id && vipCfg && postIdStr === vipCfg) {
       try {
         await kv.put("LAST_VIP_CHANNEL_ID", String(postChat.id));
         await kv.put("LAST_VIP_CHANNEL_INFO", JSON.stringify(postChat));
@@ -1304,7 +1315,7 @@ async function handleTelegramUpdate(update, env) {
     }
     const postText = (update.channel_post.text || "").trim().toLowerCase().split("@")[0];
     if (postText === "/id" || postText === "/start" || postText.startsWith("/test")) {
-      await sendTelegramMessage(postChat.id, `🆔 <b>VIP Channel Registered:</b> <code>${postChat.id}</code>\n<b>Title:</b> ${postChat.title}`, null, env);
+      await sendTelegramMessage(postChat.id, `🆔 <b>VIP Channel Verified:</b> <code>${postChat.id}</code>\n<b>Title:</b> ${postChat.title}`, null, env);
     } else if (postText === "/active" || postText === "/pnl" || postText === "/trades") {
       const channelScope = resolveChannelScope(postChat, env);
       const summary = await buildChannelActivePopupText(env, channelScope);
@@ -1319,31 +1330,7 @@ async function handleTelegramUpdate(update, env) {
     const chatId = update.message.chat.id;
     let text = update.message.text.trim();
 
-    // Check if user forwarded a message from their private channel
-    const fwdChat = update.message.forward_from_chat || (update.message.forward_origin && update.message.forward_origin.chat);
-    if (fwdChat && fwdChat.id) {
-      const kv = env && (env.TRADE_LEDGER || env.TRADES_KV || env.KV);
-      if (kv) {
-        try {
-          await kv.put("LAST_VIP_CHANNEL_ID", String(fwdChat.id));
-        } catch (e) {}
-      }
-      await sendTelegramMessage(chatId, `🆔 <b>Forwarded Channel ID Detected:</b> <code>${fwdChat.id}</code>\n• <b>Title:</b> ${fwdChat.title || 'Private VIP'}\n\n<i>This ID has been logged for VIP signal streaming.</i>`, null, env);
-      return new Response("OK", { status: 200 });
-    }
-    
-    // Support both / and \ command prefixes
-    if (text.startsWith("\\")) {
-      text = "/" + text.substring(1);
-    }
-
-    const parts = text.split(/\s+/);
-    // Strip bot username if invoked as /command@BotName
-    let cmd = parts[0].toLowerCase().split("@")[0];
-    let symbol = parts[1] ? parts[1].toUpperCase().replace("/", "") : null;
-    let outcomeArg = parts[2] ? parts[2].toUpperCase() : null;
-
-    // Ironclad Owner Authorization Check: Prevents unauthorized strangers from executing bot commands or viewing ledgers
+    // Ironclad Owner Authorization Check FIRST: Prevents unauthorized strangers from mutating KV or executing commands
     const senderUserId = String(update.message?.from?.id || "");
     const isOwner = isAuthorizedOperator(chatId, senderUserId, env);
 
@@ -1366,6 +1353,30 @@ async function handleTelegramUpdate(update, env) {
       }
       return new Response("OK", { status: 200 });
     }
+
+    // Check if authorized owner forwarded a message from their private channel
+    const fwdChat = update.message.forward_from_chat || (update.message.forward_origin && update.message.forward_origin.chat);
+    if (fwdChat && fwdChat.id) {
+      const kv = env && (env.TRADE_LEDGER || env.TRADES_KV || env.KV);
+      if (kv) {
+        try {
+          await kv.put("LAST_VIP_CHANNEL_ID", String(fwdChat.id));
+        } catch (e) {}
+      }
+      await sendTelegramMessage(chatId, `🆔 <b>Forwarded Channel ID Detected:</b> <code>${fwdChat.id}</code>\n• <b>Title:</b> ${fwdChat.title || 'Private VIP'}\n\n<i>This ID has been logged for VIP signal streaming.</i>`, null, env);
+      return new Response("OK", { status: 200 });
+    }
+
+    // Support both / and \ command prefixes
+    if (text.startsWith("\\")) {
+      text = "/" + text.substring(1);
+    }
+
+    const parts = text.split(/\s+/);
+    // Strip bot username if invoked as /command@BotName
+    let cmd = parts[0].toLowerCase().split("@")[0];
+    let symbol = parts[1] ? parts[1].toUpperCase().replace("/", "") : null;
+    let outcomeArg = parts[2] ? parts[2].toUpperCase() : null;
 
     if (cmd === "/id") {
       await sendTelegramMessage(chatId, `🆔 <b>Your Chat ID:</b> <code>${chatId}</code>`, null, env);

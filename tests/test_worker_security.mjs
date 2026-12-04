@@ -79,6 +79,44 @@ try {
       env
     );
     assert.equal(rTgUnset.status, 401);
+
+    // AUD-02: Non-owner forward_from_chat & unknown channel_post cannot poison LAST_VIP_CHANNEL_ID
+    const kvPoison = makeMockKV({ LAST_VIP_CHANNEL_ID: "-1009999" });
+    const envTg = {
+      TRADE_LEDGER: kvPoison,
+      TELEGRAM_BOT_TOKEN: "tok",
+      TELEGRAM_CHAT_ID: "111222",
+      TELEGRAM_VIP_CHAT_ID: "-1009999",
+      TELEGRAM_WEBHOOK_SECRET: "tg-sec",
+    };
+    await worker.fetch(
+      new Request("https://worker.example.com/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "tg-sec" },
+        body: JSON.stringify({
+          update_id: 100,
+          message: {
+            chat: { id: 8888, type: "private" },
+            from: { id: 8888 },
+            text: "hi",
+            forward_from_chat: { id: -1006666, type: "channel" },
+          },
+        }),
+      }),
+      envTg
+    );
+    await worker.fetch(
+      new Request("https://worker.example.com/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "tg-sec" },
+        body: JSON.stringify({
+          update_id: 101,
+          channel_post: { chat: { id: -1007777, title: "Rogue" }, text: "/id" },
+        }),
+      }),
+      envTg
+    );
+    assert.equal(await kvPoison.get("LAST_VIP_CHANNEL_ID"), "-1009999");
   }
   console.log("WORKER_SECURITY_CHECKS_OK");
 } finally {
