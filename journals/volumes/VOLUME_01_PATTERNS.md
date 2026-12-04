@@ -557,3 +557,28 @@
 
 ---
 
+### #23 · USDCHF (15M) — 🎯 WIN (+1.75R)
+
+- **Global Sequence**: Trade `#23`
+- **Direction**: `LONG` | **Outcome**: `WIN` (`+37.2 pips` / `1.5R`)
+- **Execution Range**: Entry ` 0.84953 ` ➔ Exit ` 0.85325 `
+- **Targets**: Stop Loss ` 0.84705 ` | Take Profit ` 0.85325 `
+- **Holding Time**: `11.06 hours` (44 bars)
+- **Window**: `2026-12-03 13:45:00+00:00` ➔ `2026-12-04 00:48:39 UTC`
+
+#### 📊 Excursion & Market Regime
+| Metric | Value | Detail |
+| :--- | :--- | :--- |
+| **Max Favorable Excursion (MFE)** | `+36.6 pips` | Reached `+1.48R` (98.4% of TP) |
+| **Max Adverse Excursion (MAE)** | `-6.8 pips` | Deepest drawdown `-0.27R` |
+| **Session** | `London/New York Overlap` | Institutional Market Timing |
+| **Entry RSI (14)** | `50.0` | Momentum Baseline |
+| **EMA Alignment** | `BULLISH_EXPANDING` | Structural Trend Bias |
+
+#### 🔬 Post-Mortem Diagnosis: `HIGH_VELOCITY_BREAKOUT`
+> **Analysis**: Take-profit hit within 1 bar(s). High momentum impulse confirmed structural breakout conviction.
+>
+> **Actionable Takeaway**: Validates the 20-period Donchian channel breakout trigger.
+
+---
+
