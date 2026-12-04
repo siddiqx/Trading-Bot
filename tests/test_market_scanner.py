@@ -2711,6 +2711,11 @@ def test_cooldown_handles_out_of_order_completed_trades():
     assert in_cd is True
     assert 44.0 <= remaining <= 46.0
 
+    import typing
+    import core.engine.risk_manager as rm
+    hints = typing.get_type_hints(rm._parse_closed_timestamp)
+    assert "raw" in hints and "return" in hints
+
 
 def test_vip_expiry_sweeper_hook_runs_only_when_postgres_configured(monkeypatch):
     """Gap-3: Verify VIP expiry sweeper runs when Postgres is active and skips gracefully otherwise."""
