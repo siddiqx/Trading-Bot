@@ -1691,6 +1691,29 @@ def test_create_connected_tls_socket_direct_and_proxy(monkeypatch):
     assert sock_proxy["host"] == "live.ctraderapi.com"
 
 
+def test_create_connected_tls_socket_fails_closed_on_proxy_error_and_masks_creds(monkeypatch, caplog):
+    """Verify proxy failures never leak credentials into logs and never fall back to direct IP."""
+    import core.ctrader_executor as ce
+
+    monkeypatch.setenv("CTRADER_PROXY", "http://alice:SecretProxyPass99@127.0.0.1:59999")
+    connect_addrs = []
+
+    class FailSocket:
+        def settimeout(self, _t): pass
+        def connect(self, addr):
+            connect_addrs.append(addr)
+            raise OSError("Proxy unreachable")
+        def close(self): pass
+
+    monkeypatch.setattr(ce.socket, "socket", lambda *args, **kwargs: FailSocket())
+    with pytest.raises(ConnectionError, match="direct IP fallback disabled"):
+        ce.create_connected_tls_socket("demo.ctraderapi.com", 5035, timeout=1.0)
+
+    assert ("demo.ctraderapi.com", 5035) not in connect_addrs
+    assert "SecretProxyPass99" not in caplog.text
+    assert "alice" not in caplog.text
+
+
 
 
 

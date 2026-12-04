@@ -182,7 +182,10 @@ def create_connected_tls_socket(host: str, port: int, timeout: float = 10.0) -> 
                 s.connect((host, port))
                 return ctx.wrap_socket(s, server_hostname=host)
         except Exception as e:
-            logger.warning(f"[PROXY] Failed to connect via proxy {proxy_url}: {e}. Falling back to direct TLS socket.")
+            parsed_safe = urlparse(proxy_url)
+            safe_target = f"{parsed_safe.scheme or 'proxy'}://{parsed_safe.hostname or 'unknown'}:{parsed_safe.port or 'default'}"
+            logger.error(f"[PROXY] Failed to connect via configured static proxy ({safe_target}): {e}. Refusing direct fallback (fail-closed).")
+            raise ConnectionError(f"Static proxy connection failed ({safe_target}); direct IP fallback disabled.") from e
 
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.settimeout(timeout)
@@ -259,7 +262,11 @@ def query_authorized_accounts(timeout: float = 8.0) -> List[Dict[str, Any]]:
     client_id = (os.environ.get("CTRADER_CLIENT_ID") or CTRADER_CLIENT_ID).strip()
     client_secret = (os.environ.get("CTRADER_CLIENT_SECRET") or CTRADER_CLIENT_SECRET).strip()
     access_token = (os.environ.get("CTRADER_ACCESS_TOKEN") or CTRADER_ACCESS_TOKEN).strip()
-    env_name = (os.environ.get("CTRADER_ENV") or CTRADER_ENV).lower()
+    env_name = (os.environ.get("CTRADER_ENV") or CTRADER_ENV).strip().lower()
+
+    if env_name not in ("demo", "live"):
+        logger.error(f"[cTrader Discovery] Invalid CTRADER_ENV={env_name!r}; expected 'demo' or 'live' (fail-closed).")
+        return []
 
     if not client_id or not client_secret or not access_token:
         return []
