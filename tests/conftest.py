@@ -1,12 +1,23 @@
 """Pytest fixtures for shared test client and in-memory test database."""
 
+import os
 import pytest
+
+# Isolate unit tests from developer .env values before app.config loads
+os.environ["ENVIRONMENT"] = "test"
+os.environ["WEBHOOK_SECRET"] = "test-secret-key-12345"
+os.environ.setdefault("TELEGRAM_BOT_TOKEN", "")
+os.environ.setdefault("TELEGRAM_CHAT_ID", "")
+
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+from app.config import get_settings
 from app.main import app
 from app.database.database import Base, get_db
+
+get_settings.cache_clear()
 
 TEST_DATABASE_URL = "sqlite:///:memory:"
 

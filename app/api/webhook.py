@@ -15,6 +15,38 @@ from app.database.repository import SignalRepository
 router = APIRouter(prefix="/webhook", tags=["Webhooks"])
 
 
+def _extract_request_secret(
+    authorization: str | None = Header(default=None),
+    x_webhook_secret: str | None = Header(default=None),
+    x_admin_secret: str | None = Header(default=None),
+) -> str:
+    raw = (authorization or "").strip()
+    if raw.lower().startswith("bearer "):
+        return raw[7:].strip()
+    if raw:
+        return raw
+    return (x_webhook_secret or x_admin_secret or "").strip()
+
+
+def require_webhook_auth(
+    settings: Settings = Depends(get_settings),
+    authorization: str | None = Header(default=None),
+    x_webhook_secret: str | None = Header(default=None),
+    x_admin_secret: str | None = Header(default=None),
+) -> None:
+    """Fail-closed Bearer/Header secret authentication for sensitive webhook read routes."""
+    candidates = [
+        (settings.WEBHOOK_SECRET or "").strip(),
+        (os.environ.get("WORKER_ADMIN_SECRET") or "").strip(),
+    ]
+    candidates = [c for c in candidates if c]
+    if not candidates:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication secret not configured")
+    provided = _extract_request_secret(authorization, x_webhook_secret, x_admin_secret)
+    if not provided or not any(hmac.compare_digest(provided, c) for c in candidates):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unauthorized")
+
+
 def get_signal_processor(settings: Settings = Depends(get_settings)) -> SignalProcessor:
     telegram_service = TelegramService(
         bot_token=settings.TELEGRAM_BOT_TOKEN,
@@ -49,6 +81,7 @@ async def receive_tradingview_signal(
 @router.get(
     "/stats",
     summary="Get current forward-testing signal statistics",
+    dependencies=[Depends(require_webhook_auth)],
 )
 def get_signal_statistics(db: Session = Depends(get_db)):
     """Retrieve forward-testing database statistics."""
@@ -58,6 +91,7 @@ def get_signal_statistics(db: Session = Depends(get_db)):
 @router.get(
     "/last",
     summary="Get the most recent signal",
+    dependencies=[Depends(require_webhook_auth)],
 )
 def get_last_signal(db: Session = Depends(get_db)):
     """Retrieve the most recent signal."""
@@ -78,14 +112,13 @@ async def receive_telegram_update(
     x_telegram_bot_api_secret_token: str | None = Header(default=None),
 ):
     """Handle incoming Telegram commands (/status, /last, /stats, /help, /strategy)."""
-    expected_secret = (settings.WEBHOOK_SECRET or "").strip()
-    if expected_secret:
-        provided = (x_telegram_bot_api_secret_token or "").strip()
-        if not provided or not hmac.compare_digest(provided, expected_secret):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid Telegram webhook secret token",
-            )
+    expected_secret = (os.environ.get("TELEGRAM_WEBHOOK_SECRET") or settings.WEBHOOK_SECRET or "").strip()
+    provided = (x_telegram_bot_api_secret_token or "").strip()
+    if not expected_secret or not provided or not hmac.compare_digest(provided, expected_secret):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing Telegram webhook secret token",
+        )
 
     message = update.get("message", {})
     text = message.get("text", "").strip()
@@ -115,14 +148,13 @@ async def receive_contents_bot_update(
     x_telegram_bot_api_secret_token: str | None = Header(default=None),
 ):
     """Sub-200ms webhook ingress for @contents7_bot with async video queue offloading."""
-    expected_secret = (settings.WEBHOOK_SECRET or "").strip()
-    if expected_secret:
-        provided = (x_telegram_bot_api_secret_token or "").strip()
-        if not provided or not hmac.compare_digest(provided, expected_secret):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid Telegram webhook secret token",
-            )
+    expected_secret = (os.environ.get("TELEGRAM_WEBHOOK_SECRET") or settings.WEBHOOK_SECRET or "").strip()
+    provided = (x_telegram_bot_api_secret_token or "").strip()
+    if not expected_secret or not provided or not hmac.compare_digest(provided, expected_secret):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing Telegram webhook secret token",
+        )
 
     from core.marketing.contents_bot import handle_contents_bot_update
     handled = handle_contents_bot_update(update)
@@ -145,10 +177,10 @@ async def receive_whop_webhook(
     raw_body = await request.body()
     whop_secret = (os.environ.get("WHOP_WEBHOOK_SECRET") or "").strip()
     sig_header = x_whop_signature or whop_signature
-    if whop_secret and not verify_whop_signature(raw_body, sig_header, whop_secret):
+    if not whop_secret or not verify_whop_signature(raw_body, sig_header, whop_secret):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid Whop webhook signature",
+            detail="Invalid or unconfigured Whop webhook signature",
         )
 
     try:
@@ -162,6 +194,7 @@ async def receive_whop_webhook(
 @router.get(
     "/vip/stats",
     summary="Get active and expired VIP membership counts",
+    dependencies=[Depends(require_webhook_auth)],
 )
 def get_vip_membership_stats(db: Session = Depends(get_db)):
     from app.database.models import VipMembershipModel

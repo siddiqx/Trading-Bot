@@ -23,7 +23,7 @@ class Settings(BaseSettings):
 
     # Security
     WEBHOOK_SECRET: str = Field(
-        default="test-secret-key-12345",
+        default="",
         description="Shared secret for TradingView webhook authentication",
     )
 

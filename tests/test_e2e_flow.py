@@ -45,8 +45,9 @@ def test_full_pipeline_flow(client):
     assert res_dup.status_code == 200
     assert res_dup.json()["status"] == "DUPLICATE_IGNORED"
 
-    # 4. Check /webhook/stats
-    res_stats = client.get("/webhook/stats")
+    # 4. Check /webhook/stats requires authentication and returns expected counts
+    assert client.get("/webhook/stats").status_code == 401
+    res_stats = client.get("/webhook/stats", headers={"Authorization": "Bearer test-secret-key-12345"})
     assert res_stats.status_code == 200
     stats = res_stats.json()
     assert stats["total_signals"] == 1
@@ -54,8 +55,9 @@ def test_full_pipeline_flow(client):
     assert stats["test_signals"] == 1
     assert stats["signals_by_pair"]["EURUSD"] == 1
 
-    # 5. Check /webhook/last
-    res_last = client.get("/webhook/last")
+    # 5. Check /webhook/last requires authentication and returns latest signal
+    assert client.get("/webhook/last").status_code == 401
+    res_last = client.get("/webhook/last", headers={"Authorization": "Bearer test-secret-key-12345"})
     assert res_last.status_code == 200
     last_sig = res_last.json()
     assert last_sig["symbol"] == "EURUSD"

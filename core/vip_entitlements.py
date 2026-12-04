@@ -15,6 +15,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import sys
 from typing import Any, Dict, Optional
 import urllib.request
@@ -25,9 +26,9 @@ logger = logging.getLogger("VipEntitlements")
 
 
 def verify_whop_signature(raw_body: bytes, signature_header: Optional[str], secret: str) -> bool:
-    """Verifies Whop webhook HMAC-SHA256 signature."""
-    if not secret:
-        return True
+    """Verifies Whop webhook HMAC-SHA256 signature (strictly fail-closed)."""
+    if not secret or not secret.strip():
+        return False
     if not signature_header:
         return False
 
@@ -115,12 +116,20 @@ def sync_discord_vip_role(discord_user_id: str, grant: bool = True) -> bool:
     bot_token = (os.environ.get("DISCORD_BOT_TOKEN") or "").strip()
     guild_id = (os.environ.get("DISCORD_GUILD_ID") or "").strip()
     role_id = (os.environ.get("DISCORD_VIP_ROLE_ID") or "").strip()
-    if not bot_token or not guild_id or not role_id or not discord_user_id:
+    user_clean = str(discord_user_id or "").strip()
+    if not bot_token or not guild_id or not role_id or not user_clean:
+        return False
+    if not (
+        re.fullmatch(r"\d{15,22}", user_clean)
+        and re.fullmatch(r"\d{15,22}", guild_id)
+        and re.fullmatch(r"\d{15,22}", role_id)
+    ):
+        logger.warning(f"Rejected invalid Discord snowflake ID during VIP role sync: user={user_clean!r}")
         return False
     if os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules:
         return True
 
-    url = f"https://discord.com/api/v10/guilds/{guild_id}/members/{discord_user_id}/roles/{role_id}"
+    url = f"https://discord.com/api/v10/guilds/{guild_id}/members/{user_clean}/roles/{role_id}"
     method = "PUT" if grant else "DELETE"
     try:
         req = urllib.request.Request(

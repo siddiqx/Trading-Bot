@@ -117,6 +117,25 @@ def test_whop_webhook_endpoint_and_vip_stats(client, monkeypatch):
     assert ok.status_code == 200
     assert ok.json()["status"] == "ACTIVE"
 
-    stats = client.get("/webhook/vip/stats")
+    assert client.get("/webhook/vip/stats").status_code == 401
+    stats = client.get("/webhook/vip/stats", headers={"Authorization": "Bearer test-secret-key-12345"})
     assert stats.status_code == 200
     assert stats.json()["active_vip_members"] >= 1
+
+
+def test_whop_and_discord_fail_closed_security(client, monkeypatch):
+    from core.vip_entitlements import sync_discord_vip_role, verify_whop_signature
+
+    assert verify_whop_signature(b"{}", None, "") is False
+
+    monkeypatch.delenv("WHOP_WEBHOOK_SECRET", raising=False)
+    unconfigured = client.post(
+        "/webhook/whop",
+        json={"action": "membership.went_valid", "data": {"id": "mem_x"}},
+    )
+    assert unconfigured.status_code == 401
+
+    monkeypatch.setenv("DISCORD_BOT_TOKEN", "bot-tok")
+    monkeypatch.setenv("DISCORD_GUILD_ID", "111222333444555666")
+    monkeypatch.setenv("DISCORD_VIP_ROLE_ID", "222333444555666777")
+    assert sync_discord_vip_role("../../channels/999/messages?", grant=True) is False
