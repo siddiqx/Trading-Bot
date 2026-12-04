@@ -1731,6 +1731,45 @@ def test_default_risk_mode_is_flat_fixed_22p(monkeypatch):
     assert calculate_position_size(5000.0, risk_pct, CANONICAL_STOP_LOSS_PIPS, "EURUSD") == 0.17
 
 
+def test_dispatch_close_over_socket_checks_execution_type(monkeypatch):
+    """Verify _dispatch_close_over_socket checks executionType rather than blindly returning CLOSED."""
+    from unittest.mock import MagicMock
+    from ctrader_open_api.messages.OpenApiMessages_pb2 import ProtoOAExecutionEvent
+    from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOAExecutionType, ProtoOAPayloadType
+    import core.ctrader_executor as ce
+
+    rej = ProtoOAExecutionEvent()
+    rej.ctidTraderAccountId = 1
+    rej.executionType = ProtoOAExecutionType.ORDER_REJECTED
+    rej.errorCode = "MARKET_CLOSED"
+
+    def send_rej(_s, pt, _req):
+        if pt == ProtoOAPayloadType.PROTO_OA_CLOSE_POSITION_REQ:
+            return ProtoOAPayloadType.PROTO_OA_EXECUTION_EVENT, rej.SerializeToString()
+        return ProtoOAPayloadType.PROTO_OA_APPLICATION_AUTH_RES, b""
+
+    monkeypatch.setattr(ce, "_send_tls_frame", send_rej)
+    res_rej = ce._dispatch_close_over_socket(MagicMock(), "c", "s", "t", 1, MagicMock(positionId=555))
+    assert res_rej["status"] == "CLOSE_REJECTED"
+
+    acc = ProtoOAExecutionEvent()
+    acc.ctidTraderAccountId = 1
+    acc.executionType = ProtoOAExecutionType.ORDER_ACCEPTED
+    filled = ProtoOAExecutionEvent()
+    filled.ctidTraderAccountId = 1
+    filled.executionType = ProtoOAExecutionType.ORDER_FILLED
+
+    def send_acc(_s, pt, _req):
+        if pt == ProtoOAPayloadType.PROTO_OA_CLOSE_POSITION_REQ:
+            return ProtoOAPayloadType.PROTO_OA_EXECUTION_EVENT, acc.SerializeToString()
+        return ProtoOAPayloadType.PROTO_OA_APPLICATION_AUTH_RES, b""
+
+    monkeypatch.setattr(ce, "_send_tls_frame", send_acc)
+    monkeypatch.setattr(ce, "_read_tls_frame", lambda _s: (ProtoOAPayloadType.PROTO_OA_EXECUTION_EVENT, filled.SerializeToString()))
+    res_ok = ce._dispatch_close_over_socket(MagicMock(), "c", "s", "t", 1, MagicMock(positionId=555))
+    assert res_ok["status"] == "CLOSED"
+
+
 
 
 

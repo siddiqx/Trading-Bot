@@ -947,6 +947,12 @@ def run_gold_scan_cycle() -> None:
         if successful_receipts:
             c_receipt = successful_receipts[0]
             sig_payload["ctrader_receipt"] = c_receipt
+            sig_payload["ctrader_receipts"] = successful_receipts
+            sig_payload["ctrader_positions"] = [
+                {"account_id": str(r.get("account_id")), "position_id": r.get("position_id")}
+                for r in successful_receipts
+                if r.get("position_id")
+            ]
             pos_id = c_receipt.get("position_id")
             if pos_id and pos_id != 9990001:
                 sig_payload["ctrader_position_id"] = pos_id

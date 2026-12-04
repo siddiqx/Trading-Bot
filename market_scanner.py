@@ -611,6 +611,50 @@ def _safe_close_ctrader_position(
         return close_ctrader_position(**close_kwargs)
 
 
+def _is_broker_close_unverified(trade: dict, close_res: Optional[dict]) -> bool:
+    """Return True when a live broker position was not confirmed closed/already-closed."""
+    pos_id = trade.get("ctrader_position_id") or (trade.get("ctrader_receipt") or {}).get("position_id")
+    if not pos_id or str(pos_id) == "9990001":
+        return False
+    status = (close_res or {}).get("status")
+    return status not in ("CLOSED", "ALREADY_CLOSED", "SIMULATED_CLOSE")
+
+
+def _commit_or_defer_close(
+    records: dict,
+    trade_key: str,
+    pair: str,
+    trade: dict,
+    completed_record: dict,
+    ctrader_close_res: Optional[dict],
+    resolved_pairs: list,
+    modified_pairs: list,
+) -> bool:
+    """Finalize trade resolution in ledger only if broker close succeeded or no live position exists.
+
+    If a real cTrader position failed to close (CLOSE_REJECTED/ERROR/AUTH_FAILED), retain it in
+    `active_trades` with `pending_close` so the next cycle retries closing instead of orphaning it.
+    Returns True if finalized cleanly, False if deferred.
+    """
+    if _is_broker_close_unverified(trade, ctrader_close_res):
+        pos_id = trade.get("ctrader_position_id") or (trade.get("ctrader_receipt") or {}).get("position_id")
+        logger.error(
+            f"[Orphan Guard] Broker close unverified for {pair} pos #{pos_id} "
+            f"(status={(ctrader_close_res or {}).get('status')}). Retaining in active_trades for retry."
+        )
+        trade["pending_close"] = completed_record.get("outcome", "MANUAL_CLOSE")
+        trade["pending_exit_price"] = completed_record.get("exit_price")
+        trade["ctrader_close_receipt"] = ctrader_close_res
+        modified_pairs.append(pair)
+        return False
+
+    records.setdefault("completed_trades", []).append(completed_record)
+    records.get("active_trades", {}).pop(trade_key, None)
+    records.get("active_trades", {}).pop(pair, None)
+    resolved_pairs.append(pair)
+    return True
+
+
 def _dispatch_trade_close(trade: dict, pair: str, context_label: str, broker_already_closed: bool = False) -> Optional[dict]:
     """Safely close a trade's live cTrader position if present and not already closed on broker."""
     pos_id = trade.get("ctrader_position_id") or (trade.get("ctrader_receipt") or {}).get("position_id")
@@ -790,22 +834,18 @@ def check_active_trades(records: dict):
                     "ctrader_close_receipt": ctrader_close_res,
                 }
 
-                msg = (
-                    f"🏖️ <b>WEEKEND FLAT AUTO-CLOSE · {pair} {trade.get('direction')}</b>\n"
-                    f"━━━━━━━━━━━━━━━━━━\n"
-                    f"• <b>Exit Price:</b> <code>{cur_price}</code>\n"
-                    f"• <b>Realized:</b> <b>{realized_pips:+.1f} pips ({realized_r:+.2f}R)</b>\n"
-                    f"• <b>Outcome:</b> <code>{outcome}</code>\n"
-                    f"• <b>Reason:</b> Prop firm weekend holding defense (liquidated Friday before market close)\n"
-                    f"━━━━━━━━━━━━━━━━━━\n"
-                    f"🔒 <i>All risk neutralized. Zero weekend exposure.</i>"
-                )
-                broadcast_trade_exit(trade, outcome, cur_price, realized_pips, realized_r, records=records, custom_msg=msg)
-
-                records.setdefault("completed_trades", []).append(completed_record)
-                records.get("active_trades", {}).pop(trade_key, None)
-                records.get("active_trades", {}).pop(pair, None)
-                resolved_pairs.append(pair)
+                if _commit_or_defer_close(records, trade_key, pair, trade, completed_record, ctrader_close_res, resolved_pairs, modified_pairs):
+                    msg = (
+                        f"🏖️ <b>WEEKEND FLAT AUTO-CLOSE · {pair} {trade.get('direction')}</b>\n"
+                        f"━━━━━━━━━━━━━━━━━━\n"
+                        f"• <b>Exit Price:</b> <code>{cur_price}</code>\n"
+                        f"• <b>Realized:</b> <b>{realized_pips:+.1f} pips ({realized_r:+.2f}R)</b>\n"
+                        f"• <b>Outcome:</b> <code>{outcome}</code>\n"
+                        f"• <b>Reason:</b> Prop firm weekend holding defense (liquidated Friday before market close)\n"
+                        f"━━━━━━━━━━━━━━━━━━\n"
+                        f"🔒 <i>All risk neutralized. Zero weekend exposure.</i>"
+                    )
+                    broadcast_trade_exit(trade, outcome, cur_price, realized_pips, realized_r, records=records, custom_msg=msg)
                 continue
 
         # Use high-resolution 5M candles for precise intra-bar chronological exit evaluation, falling back to 15M
@@ -1243,27 +1283,23 @@ def check_active_trades(records: dict):
                 "ctrader_close_receipt": ctrader_close_res
             }
 
-            trade_id = trade.get("trade_id", "")
-            alerted_exits = records.setdefault("alerted_exits", [])
-            if trade_id not in alerted_exits:
-                msg = (
-                    f"🚫 <b>TRADE CANCELLED · {pair} {trade.get('direction')}</b>\n"
-                    f"━━━━━━━━━━━━━━━━━━\n"
-                    f"• <b>Entry:</b> <code>{entry}</code> | <b>Exit Price:</b> <code>{exit_price}</code>\n"
-                    f"• <b>Status:</b> Cancelled by user command (Zero PnL)\n"
-                    f"• <b>Net Realized:</b> <b>0.0 pips / 0.00 R (PnL Excluded)</b>\n"
-                    f"━━━━━━━━━━━━━━━━━━\n"
-                    f"🔓 <i>Position liquidated on broker. Surveillance resumed.</i>"
-                )
-                broadcast_trade_exit(trade, "CANCELLED", exit_price, 0.0, 0.0, pm_record=None, records=records, custom_msg=msg)
-                alerted_exits.append(trade_id)
-            else:
-                logger.info(f"Exit alert already dispatched for {trade_id}. Suppressing duplicate.")
-
-            records.setdefault("completed_trades", []).append(completed_record)
-            records.get("active_trades", {}).pop(trade_key, None)
-            records.get("active_trades", {}).pop(pair, None)
-            resolved_pairs.append(pair)
+            if _commit_or_defer_close(records, trade_key, pair, trade, completed_record, ctrader_close_res, resolved_pairs, modified_pairs):
+                trade_id = trade.get("trade_id", "")
+                alerted_exits = records.setdefault("alerted_exits", [])
+                if trade_id not in alerted_exits:
+                    msg = (
+                        f"🚫 <b>TRADE CANCELLED · {pair} {trade.get('direction')}</b>\n"
+                        f"━━━━━━━━━━━━━━━━━━\n"
+                        f"• <b>Entry:</b> <code>{entry}</code> | <b>Exit Price:</b> <code>{exit_price}</code>\n"
+                        f"• <b>Status:</b> Cancelled by user command (Zero PnL)\n"
+                        f"• <b>Net Realized:</b> <b>0.0 pips / 0.00 R (PnL Excluded)</b>\n"
+                        f"━━━━━━━━━━━━━━━━━━\n"
+                        f"🔓 <i>Position liquidated on broker. Surveillance resumed.</i>"
+                    )
+                    broadcast_trade_exit(trade, "CANCELLED", exit_price, 0.0, 0.0, pm_record=None, records=records, custom_msg=msg)
+                    alerted_exits.append(trade_id)
+                else:
+                    logger.info(f"Exit alert already dispatched for {trade_id}. Suppressing duplicate.")
 
         elif is_pending_manual:
             fallback_px = float(df.iloc[-1]["close"]) if not df.empty else entry
@@ -1300,24 +1336,20 @@ def check_active_trades(records: dict):
                 "ctrader_close_receipt": ctrader_close_res
             }
 
-            pm_record = None
-            try:
-                pm_record = record_trade_post_mortem(completed_record, df_trade)
-            except Exception as e:
-                logger.error(f"Error recording post-mortem for {pair}: {e}")
+            if _commit_or_defer_close(records, trade_key, pair, trade, completed_record, ctrader_close_res, resolved_pairs, modified_pairs):
+                pm_record = None
+                try:
+                    pm_record = record_trade_post_mortem(completed_record, df_trade)
+                except Exception as e:
+                    logger.error(f"Error recording post-mortem for {pair}: {e}")
 
-            trade_id = trade.get("trade_id", "")
-            alerted_exits = records.setdefault("alerted_exits", [])
-            if trade_id not in alerted_exits:
-                broadcast_trade_exit(trade, outcome, exit_price, realized_pips, realized_r, pm_record=pm_record, records=records, df=df)
-                alerted_exits.append(trade_id)
-            else:
-                logger.info(f"Exit alert already dispatched for {trade_id}. Suppressing duplicate.")
-
-            records.setdefault("completed_trades", []).append(completed_record)
-            records.get("active_trades", {}).pop(trade_key, None)
-            records.get("active_trades", {}).pop(pair, None)
-            resolved_pairs.append(pair)
+                trade_id = trade.get("trade_id", "")
+                alerted_exits = records.setdefault("alerted_exits", [])
+                if trade_id not in alerted_exits:
+                    broadcast_trade_exit(trade, outcome, exit_price, realized_pips, realized_r, pm_record=pm_record, records=records, df=df)
+                    alerted_exits.append(trade_id)
+                else:
+                    logger.info(f"Exit alert already dispatched for {trade_id}. Suppressing duplicate.")
 
         elif hit_tp:
             exit_price = tp
@@ -1344,24 +1376,20 @@ def check_active_trades(records: dict):
             }
 
             # Run Institutional Post-Mortem Diagnostics and Volume Logging
-            pm_record = None
-            try:
-                pm_record = record_trade_post_mortem(completed_record, df_trade)
-            except Exception as e:
-                logger.error(f"Error recording post-mortem for {pair}: {e}")
+            if _commit_or_defer_close(records, trade_key, pair, trade, completed_record, ctrader_close_res, resolved_pairs, modified_pairs):
+                pm_record = None
+                try:
+                    pm_record = record_trade_post_mortem(completed_record, df_trade)
+                except Exception as e:
+                    logger.error(f"Error recording post-mortem for {pair}: {e}")
 
-            trade_id = trade.get("trade_id", "")
-            alerted_exits = records.setdefault("alerted_exits", [])
-            if trade_id not in alerted_exits:
-                broadcast_trade_exit(trade, outcome, exit_price, realized_pips, realized_r, pm_record=pm_record, records=records, df=df)
-                alerted_exits.append(trade_id)
-            else:
-                logger.info(f"Exit alert already dispatched for {trade_id}. Suppressing duplicate.")
-
-            records.setdefault("completed_trades", []).append(completed_record)
-            records.get("active_trades", {}).pop(trade_key, None)
-            records.get("active_trades", {}).pop(pair, None)
-            resolved_pairs.append(pair)
+                trade_id = trade.get("trade_id", "")
+                alerted_exits = records.setdefault("alerted_exits", [])
+                if trade_id not in alerted_exits:
+                    broadcast_trade_exit(trade, outcome, exit_price, realized_pips, realized_r, pm_record=pm_record, records=records, df=df)
+                    alerted_exits.append(trade_id)
+                else:
+                    logger.info(f"Exit alert already dispatched for {trade_id}. Suppressing duplicate.")
 
         elif hit_sl:
             exit_price = sl
@@ -1387,24 +1415,20 @@ def check_active_trades(records: dict):
             }
 
             # Run Institutional Post-Mortem Diagnostics and Volume Logging
-            pm_record = None
-            try:
-                pm_record = record_trade_post_mortem(completed_record, df_trade)
-            except Exception as e:
-                logger.error(f"Error recording post-mortem for {pair}: {e}")
+            if _commit_or_defer_close(records, trade_key, pair, trade, completed_record, ctrader_close_res, resolved_pairs, modified_pairs):
+                pm_record = None
+                try:
+                    pm_record = record_trade_post_mortem(completed_record, df_trade)
+                except Exception as e:
+                    logger.error(f"Error recording post-mortem for {pair}: {e}")
 
-            trade_id = trade.get("trade_id", "")
-            alerted_exits = records.setdefault("alerted_exits", [])
-            if trade_id not in alerted_exits:
-                broadcast_trade_exit(trade, outcome, exit_price, realized_pips, realized_r, pm_record=pm_record, records=records, df=df)
-                alerted_exits.append(trade_id)
-            else:
-                logger.info(f"Exit alert already dispatched for {trade_id}. Suppressing duplicate.")
-
-            records.setdefault("completed_trades", []).append(completed_record)
-            records.get("active_trades", {}).pop(trade_key, None)
-            records.get("active_trades", {}).pop(pair, None)
-            resolved_pairs.append(pair)
+                trade_id = trade.get("trade_id", "")
+                alerted_exits = records.setdefault("alerted_exits", [])
+                if trade_id not in alerted_exits:
+                    broadcast_trade_exit(trade, outcome, exit_price, realized_pips, realized_r, pm_record=pm_record, records=records, df=df)
+                    alerted_exits.append(trade_id)
+                else:
+                    logger.info(f"Exit alert already dispatched for {trade_id}. Suppressing duplicate.")
 
         elif hit_ema_exit:
             exit_price = float(ema_exit_price)
@@ -1442,39 +1466,35 @@ def check_active_trades(records: dict):
                 "ctrader_close_receipt": ctrader_close_res
             }
 
-            pm_record = None
-            try:
-                pm_record = record_trade_post_mortem(completed_record, df_trade)
-            except Exception as e:
-                logger.error(f"Error recording post-mortem for {pair}: {e}")
+            if _commit_or_defer_close(records, trade_key, pair, trade, completed_record, ctrader_close_res, resolved_pairs, modified_pairs):
+                pm_record = None
+                try:
+                    pm_record = record_trade_post_mortem(completed_record, df_trade)
+                except Exception as e:
+                    logger.error(f"Error recording post-mortem for {pair}: {e}")
 
-            icon = "🎯" if realized_r > 0 else "🛑"
-            sign = "+" if realized_pips >= 0 else ""
-            r_sign = "+" if realized_r >= 0 else ""
-            thresh_h = 12 if trade.get("timeframe") == "15M" else 24
-            inval_msg = (
-                f"{icon} <b>TREND INVALIDATION EXIT · {pair} {trade.get('direction')}</b>\n"
-                f"━━━━━━━━━━━━━━━━━━\n"
-                f"• <b>Entry Price:</b> <code>{entry}</code>\n"
-                f"• <b>Exit Price:</b> <code>{exit_price}</code>\n"
-                f"• <b>Net Realized:</b> <b>{sign}{realized_pips:.1f} pips ({r_sign}{realized_r:.2f} R)</b>\n"
-                f"• <b>Reason:</b> Position held > {thresh_h}h with 20-EMA counter-trend close.\n"
-                f"• <b>Action:</b> Position closed early to protect capital and prevent multi-day chop.\n"
-                f"━━━━━━━━━━━━━━━━━━\n"
-                f"🔓 <i>Pair unlocked. Capital freed for fresh high-probability setups.</i>"
-            )
-            trade_id = trade.get("trade_id", "")
-            alerted_exits = records.setdefault("alerted_exits", [])
-            if trade_id not in alerted_exits:
-                broadcast_trade_exit(trade, outcome, exit_price, realized_pips, realized_r, pm_record=pm_record, records=records, custom_msg=inval_msg, df=df)
-                alerted_exits.append(trade_id)
-            else:
-                logger.info(f"Exit alert already dispatched for {trade_id}. Suppressing duplicate.")
-
-            records.setdefault("completed_trades", []).append(completed_record)
-            records.get("active_trades", {}).pop(trade_key, None)
-            records.get("active_trades", {}).pop(pair, None)
-            resolved_pairs.append(pair)
+                icon = "🎯" if realized_r > 0 else "🛑"
+                sign = "+" if realized_pips >= 0 else ""
+                r_sign = "+" if realized_r >= 0 else ""
+                thresh_h = 12 if trade.get("timeframe") == "15M" else 24
+                inval_msg = (
+                    f"{icon} <b>TREND INVALIDATION EXIT · {pair} {trade.get('direction')}</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━\n"
+                    f"• <b>Entry Price:</b> <code>{entry}</code>\n"
+                    f"• <b>Exit Price:</b> <code>{exit_price}</code>\n"
+                    f"• <b>Net Realized:</b> <b>{sign}{realized_pips:.1f} pips ({r_sign}{realized_r:.2f} R)</b>\n"
+                    f"• <b>Reason:</b> Position held > {thresh_h}h with 20-EMA counter-trend close.\n"
+                    f"• <b>Action:</b> Position closed early to protect capital and prevent multi-day chop.\n"
+                    f"━━━━━━━━━━━━━━━━━━\n"
+                    f"🔓 <i>Pair unlocked. Capital freed for fresh high-probability setups.</i>"
+                )
+                trade_id = trade.get("trade_id", "")
+                alerted_exits = records.setdefault("alerted_exits", [])
+                if trade_id not in alerted_exits:
+                    broadcast_trade_exit(trade, outcome, exit_price, realized_pips, realized_r, pm_record=pm_record, records=records, custom_msg=inval_msg, df=df)
+                    alerted_exits.append(trade_id)
+                else:
+                    logger.info(f"Exit alert already dispatched for {trade_id}. Suppressing duplicate.")
 
     if resolved_pairs or modified_pairs:
         save_trade_records(records)

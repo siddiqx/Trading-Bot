@@ -271,7 +271,7 @@ def query_authorized_accounts(timeout: float = 8.0) -> List[Dict[str, Any]]:
     if not client_id or not client_secret or not access_token:
         return []
 
-    from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOAPayloadType, ProtoOAAccessRights
+    from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOAExecutionType, ProtoOAPayloadType, ProtoOAAccessRights
     from ctrader_open_api.messages.OpenApiMessages_pb2 import (
         ProtoOAApplicationAuthReq, ProtoOAGetAccountListByAccessTokenReq,
         ProtoOAGetAccountListByAccessTokenRes, ProtoOAAccountAuthReq,
@@ -453,7 +453,7 @@ def _ensure_position_sltp_on_socket(
     reconciled_after_timeout: bool = False,
 ) -> Dict[str, Any]:
     """Verify server-side SL/TP on a filled or recovered position; amend or emergency-close if unprotected."""
-    from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOAPayloadType, ProtoOATradeSide
+    from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOAExecutionType, ProtoOAPayloadType, ProtoOATradeSide
     from ctrader_open_api.messages.OpenApiMessages_pb2 import (
         ProtoOAErrorRes, ProtoOAAmendPositionSLTPReq, ProtoOAClosePositionReq
     )
@@ -911,7 +911,7 @@ def dispatch_ctrader_tls_reconcile_and_recover(
         return {"status": "TIMEOUT_UNFILLED", "error": "Mock timeout unfilled"}
 
     try:
-        from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOAPayloadType
+        from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOAExecutionType, ProtoOAPayloadType
         from ctrader_open_api.messages.OpenApiMessages_pb2 import (
             ProtoOAApplicationAuthReq, ProtoOAAccountAuthReq,
             ProtoOAReconcileReq, ProtoOAReconcileRes
@@ -1526,7 +1526,7 @@ def dispatch_ctrader_tls_amend(
     """Execute live position amendment (trailing stop) directly over TLS socket."""
     if (is_test_environment() or os.environ.get("PYTEST_CURRENT_TEST")) and not os.environ.get("TEST_REAL_SOCKET"):
         return {"status": "AMENDED"}
-    from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOAPayloadType
+    from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOAExecutionType, ProtoOAPayloadType
     from ctrader_open_api.messages.OpenApiMessages_pb2 import (
         ProtoOAApplicationAuthReq, ProtoOAAccountAuthReq,
         ProtoOAExecutionEvent, ProtoOAErrorRes
@@ -1680,7 +1680,7 @@ def _dispatch_close_over_socket(
     close_req: Any,
 ) -> Dict[str, Any]:
     """Execute position close request over an established TLS socket."""
-    from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOAPayloadType
+    from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOAExecutionType, ProtoOAPayloadType
     from ctrader_open_api.messages.OpenApiMessages_pb2 import (
         ProtoOAApplicationAuthReq, ProtoOAAccountAuthReq,
         ProtoOAExecutionEvent, ProtoOAErrorRes
@@ -1712,7 +1712,38 @@ def _dispatch_close_over_socket(
         event = ProtoOAExecutionEvent()
         event.ParseFromString(close_res[1])
         pos_id = getattr(event.position, "positionId", req_pos_id) if event.HasField("position") else req_pos_id
-        return {"status": "CLOSED", "position_id": pos_id}
+        exec_type = getattr(event, "executionType", None)
+        if exec_type == ProtoOAExecutionType.ORDER_ACCEPTED:
+            for _ in range(2):
+                follow = _read_tls_frame(s)
+                if not follow:
+                    break
+                if follow[0] == ProtoOAPayloadType.PROTO_OA_EXECUTION_EVENT:
+                    event = ProtoOAExecutionEvent()
+                    event.ParseFromString(follow[1])
+                    pos_id = getattr(event.position, "positionId", req_pos_id) if event.HasField("position") else pos_id
+                    exec_type = getattr(event, "executionType", None)
+                    if exec_type != ProtoOAExecutionType.ORDER_ACCEPTED:
+                        break
+                elif follow[0] == ProtoOAPayloadType.PROTO_OA_ERROR_RES:
+                    err = ProtoOAErrorRes()
+                    err.ParseFromString(follow[1])
+                    return {"status": "CLOSE_REJECTED", "position_id": req_pos_id, "error": err.description}
+        if exec_type in (
+            ProtoOAExecutionType.ORDER_REJECTED,
+            ProtoOAExecutionType.ORDER_CANCELLED,
+            ProtoOAExecutionType.ORDER_EXPIRED,
+        ):
+            try:
+                exec_name = ProtoOAExecutionType.Name(exec_type)
+            except Exception:
+                exec_name = str(exec_type)
+            err_code = str(getattr(event, "errorCode", "") or "")
+            logger.warning(f"[cTrader Open API] Close Position {exec_name}: {err_code}")
+            return {"status": "CLOSE_REJECTED", "position_id": pos_id, "error": f"{exec_name}: {err_code}".strip(": ")}
+        if exec_type == ProtoOAExecutionType.ORDER_FILLED:
+            return {"status": "CLOSED", "position_id": pos_id}
+        return {"status": "CLOSE_PENDING", "position_id": pos_id, "error": f"Non-terminal executionType={exec_type}"}
     elif close_res[0] == ProtoOAPayloadType.PROTO_OA_ERROR_RES:
         err = ProtoOAErrorRes()
         err.ParseFromString(close_res[1])
@@ -1742,7 +1773,7 @@ def _dispatch_close_over_socket(
 
         return {"status": "CLOSE_REJECTED", "error": err.description}
 
-    return {"status": "CLOSED", "position_id": req_pos_id}
+    return {"status": "ERROR", "position_id": req_pos_id, "error": f"Unexpected close response payloadType={close_res[0]}"}
 
 
 def dispatch_ctrader_tls_close(
@@ -1910,7 +1941,7 @@ def _query_equity_over_socket(
     """Internal implementation of querying account balance, floating unrealized P&L,
     and live equity from cTrader Open API over an open socket.
     """
-    from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOAPayloadType
+    from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOAExecutionType, ProtoOAPayloadType
     from ctrader_open_api.messages.OpenApiMessages_pb2 import (
         ProtoOAApplicationAuthReq, ProtoOAAccountAuthReq,
         ProtoOATraderReq, ProtoOATraderRes,
@@ -2075,7 +2106,7 @@ def get_open_ctrader_positions(
     env_name = (os.environ.get("CTRADER_ENV") or CTRADER_ENV).lower()
     host = CTRADER_HOSTS.get(env_name, "demo.ctraderapi.com")
     try:
-        from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOAPayloadType
+        from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOAExecutionType, ProtoOAPayloadType
         from ctrader_open_api.messages.OpenApiMessages_pb2 import (
             ProtoOAApplicationAuthReq, ProtoOAAccountAuthReq,
             ProtoOAReconcileReq, ProtoOAReconcileRes

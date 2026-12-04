@@ -2620,4 +2620,58 @@ def test_broker_truth_guard_prevents_false_yahoo_close_and_syncs_closed_position
     assert rec_short["completed_trades"][0]["exit_price"] == 0.83280
 
 
+def test_check_active_trades_retains_position_on_rejected_broker_close(monkeypatch):
+    """Verify Orphan Guard retains trade with pending_close when broker close rejects."""
+    from datetime import datetime, timedelta, timezone
+    import pandas as pd
+    from market_scanner import check_active_trades
+
+    t_entry = datetime(2026, 6, 3, 12, 0, tzinfo=timezone.utc)
+    df_tp = pd.DataFrame({
+        "time": [t_entry, t_entry + timedelta(minutes=5)],
+        "open": [1.0850, 1.0860],
+        "high": [1.0860, 1.0890],
+        "low": [1.0848, 1.0858],
+        "close": [1.0858, 1.0885],
+        "volume": [100, 100],
+    })
+    monkeypatch.setattr("market_scanner.is_forex_market_open", lambda *a, **kw: True)
+    monkeypatch.setattr("market_scanner.is_forex_weekend_flat_cutoff", lambda *a, **kw: False)
+    monkeypatch.setattr("market_scanner.fetch_candles", lambda *a, **kw: df_tp)
+    monkeypatch.setattr("market_scanner.is_ctrader_test_env", lambda: False)
+    monkeypatch.setattr("market_scanner.get_open_ctrader_positions", lambda **kw: None)
+    monkeypatch.setattr("market_scanner.close_ctrader_position", lambda **kw: {"status": "CLOSE_REJECTED", "error": "TIMEOUT"})
+    monkeypatch.setattr("market_scanner.save_trade_records", lambda *a, **kw: None)
+    monkeypatch.setattr("market_scanner.sync_worker", lambda *a, **kw: None)
+    monkeypatch.setattr("market_scanner.broadcast_trade_exit", lambda *a, **kw: None)
+
+    recs = {
+        "active_trades": {
+            "EURUSD_15M": {
+                "trade_id": "EURUSD_REJ_CLOSE",
+                "pair": "EURUSD",
+                "symbol": "EURUSD",
+                "ticker": "EURUSD=X",
+                "direction": "LONG",
+                "timeframe": "15M",
+                "entry": 1.0850,
+                "stop_loss": 1.0828,
+                "take_profit": 1.0883,
+                "sl_pips": 22.0,
+                "tp_pips": 33.0,
+                "rr": 1.50,
+                "pip": 0.0001,
+                "ctrader_position_id": 555111,
+                "status": "OPEN",
+                "opened_at": t_entry.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            }
+        },
+        "completed_trades": [],
+    }
+    check_active_trades(recs)
+    assert "EURUSD_15M" in recs["active_trades"]
+    assert recs["active_trades"]["EURUSD_15M"]["pending_close"] == "WIN"
+    assert len(recs["completed_trades"]) == 0
+
+
 
