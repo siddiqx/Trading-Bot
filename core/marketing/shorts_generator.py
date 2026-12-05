@@ -214,7 +214,7 @@ SMC_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Watch this Smart Money sweep on Gold. "
             "Institutions purge sell-side liquidity before breaking structure and leaving an Order Block. "
             "We enter on the Order Block mitigation with a protected stop, targeting buy-side liquidity at one point five R. "
-            "Double-tap if this helped, and comment your bias below."
+            "Double-tap to support, and subscribe for more daily setups."
         ),
         "ig_caption": (
             "🟡 Real Smart Money Concepts Analysis on Gold (XAU/USD)\n\n"
@@ -243,7 +243,7 @@ SMC_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Watch this Smart Money sweep on EUR USD. "
             "Institutions purge sell-side liquidity before breaking structure and leaving an Order Block. "
             "We enter on the Order Block mitigation with a protected stop, targeting buy-side liquidity at one point five R. "
-            "Double-tap if this helped, and comment your bias below."
+            "Double-tap to support, and subscribe for more daily setups."
         ),
         "ig_caption": (
             "⚡ Real Smart Money Concepts Analysis on EUR/USD\n\n"
@@ -272,7 +272,7 @@ SMC_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Watch this Smart Money sweep on USD CAD. "
             "Institutions purge buy-side liquidity before breaking structure and leaving an Order Block. "
             "We enter short on the Order Block mitigation with a protected stop, targeting sell-side liquidity at one point five R. "
-            "Double-tap if this helped, and comment your bias below."
+            "Double-tap to support, and subscribe for more daily setups."
         ),
         "ig_caption": (
             "🔴 Real Smart Money Concepts Analysis on USD/CAD\n\n"
@@ -301,7 +301,7 @@ SMC_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Watch this Smart Money sweep on USD CHF. "
             "Institutions purge buy-side liquidity before breaking structure and leaving an Order Block. "
             "We enter short on the Order Block mitigation with a protected stop, targeting sell-side liquidity at one point five R. "
-            "Double-tap if this helped, and comment your bias below."
+            "Double-tap to support, and subscribe for more daily setups."
         ),
         "ig_caption": (
             "📉 Real Smart Money Concepts Analysis on USD/CHF\n\n"
@@ -329,7 +329,7 @@ SMC_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Watch this Smart Money sweep on AUD USD. "
             "Institutions purge sell-side liquidity before breaking structure and leaving an Order Block. "
             "We enter on the Order Block mitigation with a protected stop, targeting buy-side liquidity at one point five R. "
-            "Double-tap if this helped, and comment your bias below."
+            "Double-tap to support, and subscribe for more daily setups."
         ),
         "ig_caption": (
             "🇦🇺 Real Smart Money Concepts Analysis on AUD/USD\n\n"
@@ -658,7 +658,7 @@ def get_script_for_pair_and_style(
             f"Watch this Smart Money sweep on {spoken_pair}. "
             f"Institutions purge {'sell-side' if is_long else 'buy-side'} liquidity before breaking structure and leaving an Order Block. "
             f"We enter on the Order Block mitigation with a protected stop, targeting opposing {'buy-side' if is_long else 'sell-side'} liquidity at one point five R. "
-            f"Double-tap if this helped, and comment your bias below."
+            f"Double-tap to support, and subscribe for more daily setups."
         )
 
     base["direction"] = target_dir
@@ -838,49 +838,50 @@ def apply_viral_format_to_script(
     if topic.get("steps") and len(topic["steps"]) == 5:
         out["points"] = list(topic["steps"])
 
-    # Structured Playlist-Aligned Scripts (0-2s anti-swipe hook -> chart walkthrough -> payoff -> contextual like trigger)
+    # Structured Playlist-Aligned Scripts (0-2s anti-swipe hook -> walkthrough -> payoff -> warm support/series CTA)
     if "ICT Complete Course" in playlist:
         ep = topic.get("episode_num")
         ep_label = f"Episode {ep}" if ep else "this lesson"
+        next_ep = (int(ep) + 1) if ep else 2
         out["hook_banner"] = t_hook
         out["title"] = t_name
-        out["cta_banner"] = f"CLEAN RULE? TAP LIKE · {ep_label.upper()}"
+        out["cta_banner"] = f"LIKE TO SAVE · SUBSCRIBE FOR EPISODE {next_ep}"
         out["voiceover"] = (
             f"Stop guessing entries on {spoken_pair}. {ep_label}, {spoken_name}. "
             f"{t_core} "
             f"Wait for this exact shift before clicking {action_word} with a protected stop and a one point five R target. "
-            f"Tap like if that clicked, and subscribe for the next episode."
+            f"Tap like to save this lesson, and subscribe so Episode {next_ep} hits your feed tomorrow."
         )
     elif "How-To" in playlist:
         out["hook_banner"] = t_hook
         out["title"] = t_name
-        out["cta_banner"] = "SAVE THIS RULE · TAP LIKE IF IT CLICKED"
+        out["cta_banner"] = "SAVE THIS SETUP · LIKE & SUBSCRIBE FOR MORE"
         out["voiceover"] = (
             f"Stop getting stopped out early on {spoken_pair}. Here is {spoken_name}. "
             f"{t_core} "
             f"Wait for confirmation, keep risk protected, and target a clean one point five R. "
-            f"Save this setup for your next session, and tap like if it helped."
+            f"Save this setup before your next session, and tap like to support more clean breakdowns."
         )
     elif "Why 90% Lose" in playlist:
         out["hook_banner"] = t_hook
         out["title"] = t_name
-        out["cta_banner"] = "WORTH SAVING? TAP LIKE IF YOU SPOTTED IT"
+        out["cta_banner"] = "LIKE TO SUPPORT · SUBSCRIBE TO AVOID THIS TRAP"
         out["voiceover"] = (
             f"{spoken_name} on {spoken_pair}. "
             f"{t_core} "
             f"Let impatient traders get swept out first, then take the confirmed {action_word} to one point five R. "
-            f"Tap like if you have seen this trap, and comment your bias below."
+            f"Tap like if you have ever been caught in a move like this, and subscribe to stay one step ahead."
         )
     elif "Guess Buy or Sell" in playlist or fmt == "chart_quiz":
         chart_mode = "quiz"
         out["hook_banner"] = t_hook if "BUY OR SELL" in t_hook else f"BUY OR SELL? ({t_name.upper()[:24]})"
         out["title"] = t_name if "Buy or Sell" in t_name else f"Buy or Sell? {t_name} on {display_pair}"
-        out["cta_banner"] = "DID YOU CALL IT RIGHT? COMMENT BUY OR SELL"
+        out["cta_banner"] = "ENJOYED THIS BREAKDOWN? LIKE & SUBSCRIBE FOR MORE"
         out["voiceover"] = (
-            f"Quick chart test, buy or sell right here on {spoken_pair}? Lock in your call before the sweep finishes. "
+            f"Quick chart look, see whether {spoken_pair} sets up a buy or a sell here. "
             f"This setup is {spoken_name}. {t_core} "
             f"The confirmed move is a {action_word} targeting one point five R. "
-            f"Comment BUY or SELL honestly, and tap like if you called it."
+            f"Tap like if you enjoyed this breakdown, and subscribe for tomorrow's new setup."
         )
     elif fmt == "instagram_5k_journal" or "Journal" in playlist or fmt == "challenge_diary":
         stats = get_live_journal_snapshot(norm_pair, trade=trade)
@@ -904,7 +905,7 @@ def apply_viral_format_to_script(
         out["badge"] = f"$5K ACCOUNT JOURNAL · EP {ep}"
         out["hook_banner"] = f"EP {ep}: {display_pair} -> {bal_str}"
         out["title"] = f"$5,000 Trading Journal Ep. {ep}: {display_pair} {action_word}"
-        out["cta_banner"] = f"WOULD YOU WAIT FOR THIS? TAP HEART · EP {ep}"
+        out["cta_banner"] = f"TAP HEART TO SUPPORT · FOLLOW FOR EPISODE {ep + 1}"
         out["journal_stats"] = stats
         out["points"] = [
             (f"EPISODE {ep} · {display_pair}", "Setup & Trading Plan", "Marked liquidity cleanly and waited on hands", (0, 229, 255)),
@@ -919,35 +920,35 @@ def apply_viral_format_to_script(
                 f"I waited patiently for price to clear retail stops before entering on confirmation with twenty-five dollars risk. "
                 f"The trade closed cleanly at plus {pnl_usd:.0f} dollars for one point five R. "
                 f"Account balance now sits at {bal_words}, {perf_spoken}. "
-                f"Would you have waited for that sweep or jumped in early? Comment below and tap heart to follow."
+                f"Tap heart to support the journey, and follow so Episode {ep + 1} drops in your feed tomorrow."
             )
         else:
             out["voiceover"] = (
                 f"Episode {ep} of trading our five thousand dollar prop account cleanly on {spoken_pair}. "
                 f"Using {spoken_name}, I risked just twenty-five dollars and locked in plus {pnl_usd:.0f} dollars at one point five R. "
                 f"Live balance is now {bal_words}, {perf_spoken}. "
-                f"Comment your take on {spoken_pair}, and tap heart to follow the journey."
+                f"Tap heart to support this journey, and follow for tomorrow's episode."
             )
     elif fmt == "quant_insight":
         out["hook_banner"] = f"TRADING RULE: {t_hook[:24]}"
         out["title"] = f"{t_name} Rule on {display_pair}"
-        out["cta_banner"] = "SAVE THIS RULE · TAP LIKE IF HELPFUL"
+        out["cta_banner"] = "SAVE THIS RULE · LIKE & SUBSCRIBE FOR MORE"
         out["voiceover"] = (
             f"Stop giving back profits on {spoken_pair} without {spoken_name}. "
             f"{t_core} "
             f"Give your stop room beyond swing noise and let winners run cleanly to one point five R. "
-            f"Tap like to save this rule, and subscribe for the next setup."
+            f"Save this rule for your next session, and subscribe for more daily setups."
         )
     else:
         # High-Probability Strategy / Clean Strategy Blueprint
         out["hook_banner"] = t_hook
         out["title"] = t_name if display_pair in t_name or norm_pair in t_name else f"{t_name} on {display_pair} ({action_word})"
-        out["cta_banner"] = "AGREE WITH THIS ENTRY? TAP LIKE & COMMENT"
+        out["cta_banner"] = "LIKE FOR DAILY SETUPS · SUBSCRIBE TO SUPPORT"
         out["voiceover"] = (
             f"Watch how {spoken_name} catches the exact turn on {spoken_pair}. "
             f"{t_core} "
             f"Enter on confirmation with a protected stop for a clean one point five R target. "
-            f"Tap like if you trade {spoken_pair}, and comment your bias before the next session."
+            f"Tap like for more daily setups on {spoken_pair}, and subscribe to support the channel."
         )
 
     out["format_mode"] = fmt
@@ -2399,9 +2400,9 @@ def generate_trading_short_video(
                 if t_sec <= 2.2:
                     _draw_hook_banner(draw, hook_banner, w, 175, font_bold_hook)
 
-                # Final 4s Micro Like Trigger inside mobile safe zone (matched to video context)
-                if t_sec >= max(0.0, duration - 4.0):
-                    cta_pill = config.get("cta_banner") or "WORTH SAVING? TAP LIKE · COMMENT BIAS"
+                # Final 3.2s Value & Support Trigger inside mobile safe zone (synced to payoff, never interrogative)
+                if t_sec >= max(0.0, duration - 3.2):
+                    cta_pill = config.get("cta_banner") or "LIKE FOR DAILY SETUPS · SUBSCRIBE TO SUPPORT"
                     _draw_hook_banner(draw, cta_pill, w, 1465, font_bold_sm, color=(0, 230, 118))
 
                 # Phase 1: Clean 2-3 Word Kinetic Captions (lower-safe-zone above divider)

@@ -110,10 +110,11 @@ def format_instagram_journal_caption(
             perf_parts.append(f"Win Rate: {wr:.0f}% ({journal_stats['wins']}W/{journal_stats['losses']}L)")
         stats_block = "\n📊 " + " | ".join(perf_parts) + "\n"
 
+    next_ep = (int(journal_stats.get("episode") or 1) + 1) if journal_stats else 2
     engagement_prompts = [
-        f"Would you stay patient for that {display_pair} sweep or enter early? Drop your take below 👇",
-        f"Patience on the $5,000 challenge is everything. How did {display_pair} treat you today? 👇",
-        f"Fixed $25 risk every trade — no over-leveraging. Would you hold for full +1.50R here? 👇",
+        f"Save this breakdown for your next {display_pair} session and follow for Episode {next_ep} tomorrow 👇",
+        f"Following the $5,000 challenge day by day — tap heart to support disciplined trading 👇",
+        f"Fixed $25 risk every single trade so losses stay small. Tap save to keep this rule 👇",
     ]
     seed = sum(ord(c) for c in f"{clean_pair}:{headline}")
     prompt = engagement_prompts[seed % len(engagement_prompts)]

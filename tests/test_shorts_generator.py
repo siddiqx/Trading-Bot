@@ -591,8 +591,12 @@ class TestShortsGenerator(unittest.TestCase):
             base = get_script_for_pair_and_style("EURUSD", style="ict", direction="SHORT")
             adapted = apply_viral_format_to_script(base, "EURUSD", style="ict", format_mode=fmt)
             vo = adapted["voiceover"].strip()
+            cta = (adapted.get("cta_banner") or "").lower()
             self.assertFalse(vo.endswith("..."), f"Truncated voiceover for {fmt}: {vo}")
             self.assertNotIn("telegram", vo.lower(), f"Telegram plug in audio for {fmt}: {vo}")
+            for bad_cta in ("did you call it", "if you spotted it", "agree with this entry", "would you wait for this"):
+                self.assertNotIn(bad_cta, vo.lower())
+                self.assertNotIn(bad_cta, cta)
 
     def test_5k_journal_voiceover_clean_no_repetition_and_natural_tts_expansion(self):
         """$5K Journal narration must be clean, concise, free of duplicated $5K/pair phrases, and normalize TTS terms."""
