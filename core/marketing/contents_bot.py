@@ -1334,6 +1334,12 @@ def dispatch_automated_market_content(
                     bot_token=bot_token
                 )
             try:
+                from core.marketing.content_scheduler import (
+                    INSTAGRAM_MIN_SPACING_HOURS,
+                    YOUTUBE_MIN_SPACING_HOURS,
+                    can_publish_to_platform,
+                    record_content_publication,
+                )
                 from core.marketing.social_autopublisher import (
                     build_unique_youtube_first_comment,
                     format_instagram_journal_caption,
@@ -1352,28 +1358,62 @@ def dispatch_automated_market_content(
                     ],
                     is_educational=False,
                 )
-                publish_to_youtube_shorts(
-                    v_bytes,
-                    title=f"{display_pair} {direction} {v_title} | QuantFlow FX",
-                    description=yt_caption,
-                    playlist_title="SMC Order Block Setups",
-                    first_comment=build_unique_youtube_first_comment(pair, "smc", is_educational=False),
-                )
-                ig_journal_caption = format_instagram_journal_caption(
-                    pair=pair,
-                    headline=f"$5K Account Trade: {display_pair} {direction}",
-                    bullets=[
-                        f"Status: {status} on 15M liquidity + structure confirmation",
-                        "Fixed 0.50% risk ($25) with 2.0x ATR protected stop",
-                        "Full $5,000 challenge journal tracked live in Telegram",
-                    ],
-                    direction=direction,
-                )
-                publish_reel_to_instagram_bytes(
-                    v_bytes,
-                    caption=ig_journal_caption,
-                    filename_hint=f"signal_{pair}_{status.lower()}",
-                )
+                yt_res: Dict[str, Any] = {"ok": False, "skipped": True}
+                if can_publish_to_platform("youtube_shorts", min_hours=YOUTUBE_MIN_SPACING_HOURS):
+                    yt_res = publish_to_youtube_shorts(
+                        v_bytes,
+                        title=f"{display_pair} {direction} {v_title} | QuantFlow FX",
+                        description=yt_caption,
+                        playlist_title="SMC Order Block Setups",
+                        first_comment=build_unique_youtube_first_comment(pair, "smc", is_educational=False),
+                    )
+                    if yt_res.get("ok"):
+                        record_content_publication(
+                            post_kind="LIVE_SIGNAL",
+                            pair=pair,
+                            methodology="smc",
+                            topic_key=f"signal_{pair.lower()}_{status.lower()}",
+                            platform="youtube_shorts",
+                            caption_preview=yt_caption,
+                            external_post_id=yt_res.get("video_id"),
+                        )
+
+                ig_enabled = os.environ.get("ENABLE_INSTAGRAM_AUTOPOST", "false").lower() in ("true", "1", "yes")
+                if ig_enabled and can_publish_to_platform("instagram_reels", min_hours=INSTAGRAM_MIN_SPACING_HOURS):
+                    ig_bytes, ig_meta = generate_trading_short_video(
+                        pair=pair,
+                        timeframe=tf,
+                        candle_df=df,
+                        style="smc",
+                        trade=trade_norm,
+                        format_mode="instagram_5k_journal",
+                    )
+                    if ig_bytes:
+                        ig_journal_caption = format_instagram_journal_caption(
+                            pair=pair,
+                            headline=f"$5K Account Trade: {display_pair} {direction}",
+                            bullets=[
+                                f"Status: {status} on 15M liquidity + structure confirmation",
+                                "Fixed 0.50% risk ($25) with 2.0x ATR protected stop",
+                                "Full $5,000 challenge journal tracked live in Telegram",
+                            ],
+                            direction=direction,
+                        )
+                        ig_res = publish_reel_to_instagram_bytes(
+                            ig_bytes,
+                            caption=ig_journal_caption,
+                            filename_hint=f"signal_{pair}_{status.lower()}",
+                        )
+                        if ig_res.get("ok"):
+                            record_content_publication(
+                                post_kind="LIVE_SIGNAL_IG",
+                                pair=pair,
+                                methodology="smc",
+                                topic_key=f"ig_signal_{pair.lower()}_{status.lower()}",
+                                platform="instagram_reels",
+                                caption_preview=ig_journal_caption,
+                                external_post_id=ig_res.get("media_id"),
+                            )
             except Exception as yt_err:
                 logger.warning(f"Social Shorts/Reels auto-publish skipped/failed: {yt_err}")
     except Exception as e:

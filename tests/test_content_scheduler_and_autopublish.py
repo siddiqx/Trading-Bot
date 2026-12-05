@@ -462,3 +462,45 @@ def test_curriculum_concept_playlists_use_high_engagement_pairs_only():
     assert {t["pair"] for t in concept_topics}.issubset({"XAUUSD", "USDJPY", "EURUSD"})
     assert {t["pair"] for t in bot_topics}.issubset({"EURUSD", "USDCAD", "USDCHF", "AUDUSD"})
 
+
+def test_platform_cooldown_prevents_sequential_burst_uploads(db_session, monkeypatch):
+    from datetime import timedelta
+    from core.marketing.content_scheduler import (
+        INSTAGRAM_MIN_SPACING_HOURS,
+        YOUTUBE_MIN_SPACING_HOURS,
+        can_publish_to_platform,
+        run_automated_content_schedule,
+    )
+
+    t0 = datetime(2026, 12, 7, 12, 15, tzinfo=timezone.utc)
+    assert can_publish_to_platform("youtube_shorts", YOUTUBE_MIN_SPACING_HOURS, now_utc=t0, session=db_session) is True
+    assert can_publish_to_platform("instagram_reels", INSTAGRAM_MIN_SPACING_HOURS, now_utc=t0, session=db_session) is True
+
+    record_content_publication(
+        "DAILY_ANALYSIS", "EURUSD", "ict", "topic_1", "youtube_shorts,instagram_reels", "cap", external_post_id="yt1|ig1", now_utc=t0, session=db_session
+    )
+
+    # 3 hours later: both YouTube (<8h) and Instagram (<20h) must be blocked
+    t_3h = t0 + timedelta(hours=3)
+    assert can_publish_to_platform("youtube_shorts", YOUTUBE_MIN_SPACING_HOURS, now_utc=t_3h, session=db_session) is False
+    assert can_publish_to_platform("instagram_reels", INSTAGRAM_MIN_SPACING_HOURS, now_utc=t_3h, session=db_session) is False
+
+    # Evening slot at +10h: YouTube (>8h) is allowed again, Instagram (<20h) is still blocked
+    t_10h = t0 + timedelta(hours=10)
+    assert can_publish_to_platform("youtube_shorts", YOUTUBE_MIN_SPACING_HOURS, now_utc=t_10h, session=db_session) is True
+    assert can_publish_to_platform("instagram_reels", INSTAGRAM_MIN_SPACING_HOURS, now_utc=t_10h, session=db_session) is False
+
+    # Next day (+24h): both YouTube and Instagram are allowed again
+    t_24h = t0 + timedelta(hours=24)
+    assert can_publish_to_platform("youtube_shorts", YOUTUBE_MIN_SPACING_HOURS, now_utc=t_24h, session=db_session) is True
+    assert can_publish_to_platform("instagram_reels", INSTAGRAM_MIN_SPACING_HOURS, now_utc=t_24h, session=db_session) is True
+
+    # Ensure spaced auto-evening skips cleanly if YouTube cooldown (<8h) is still active
+    monkeypatch.setattr(
+        "core.marketing.shorts_generator.generate_trading_short_video",
+        lambda **kwargs: (b"fake_mp4_bytes", {"ig_caption": "cap", "title": "Setup"}),
+    )
+    res_blocked = run_automated_content_schedule(now_utc=t0 + timedelta(hours=6), session=db_session, slot="evening")
+    assert res_blocked["education_published"] is None
+
+

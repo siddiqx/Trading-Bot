@@ -12,7 +12,7 @@ Enforces strict, non-random content cadence backed by Supabase (`content_publica
      - Never repeats a topic already posted until the entire curriculum completes
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import logging
 from typing import Any, Dict, List, Optional, Tuple
@@ -23,6 +23,8 @@ logger = logging.getLogger("ContentScheduler")
 
 DAILY_MAX_ANALYSIS_REELS = 3
 WEEKLY_MAX_EDUCATION_REELS = 3
+YOUTUBE_MIN_SPACING_HOURS = 8.0
+INSTAGRAM_MIN_SPACING_HOURS = 20.0
 
 EDUCATIONAL_CURRICULUM: List[Dict[str, Any]] = [
     {
@@ -105,6 +107,48 @@ def get_daily_methodology_pair(now_utc: Optional[datetime] = None) -> Tuple[str,
 def _make_content_hash(post_kind: str, pair: str, methodology: str, topic_key: str, day_or_week: str) -> str:
     raw = f"{post_kind}:{pair}:{methodology}:{topic_key}:{day_or_week}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:48]
+
+
+def can_publish_to_platform(
+    platform: str,
+    min_hours: float = YOUTUBE_MIN_SPACING_HOURS,
+    now_utc: Optional[datetime] = None,
+    session: Optional[Session] = None,
+) -> bool:
+    """
+    Enforces minimum cooldown hours between uploads per social platform so
+    sequential bursts never cause YouTube/Instagram algorithms to suppress earlier posts.
+    """
+    from app.database.models import ContentPublicationLogModel
+    from core.persistence import _session_scope
+
+    ref = now_utc or datetime.now(timezone.utc)
+    if ref.tzinfo is None:
+        ref = ref.replace(tzinfo=timezone.utc)
+    key = "youtube" if "youtube" in (platform or "").lower() else (
+        "instagram" if "instagram" in (platform or "").lower() else (platform or "").lower()
+    )
+    if not key:
+        return True
+
+    with _session_scope(session) as db:
+        rows = (
+            db.query(ContentPublicationLogModel)
+            .filter(ContentPublicationLogModel.platform.contains(key))
+            .order_by(ContentPublicationLogModel.published_at.desc())
+            .limit(5)
+            .all()
+        )
+        for row in rows:
+            pub_at = getattr(row, "published_at", None)
+            if not pub_at:
+                continue
+            if pub_at.tzinfo is None:
+                pub_at = pub_at.replace(tzinfo=timezone.utc)
+            elapsed_h = (ref - pub_at).total_seconds() / 3600.0
+            if 0.0 <= elapsed_h < float(min_hours):
+                return False
+    return True
 
 
 def can_publish_daily_analysis(
@@ -365,19 +409,35 @@ def run_automated_content_schedule(
                 bullets=bullets,
                 is_educational=False,
             )
-            yt_res = (
-                {"ok": False, "skipped": True, "reason": "dry_run"}
-                if dry_run
-                else publish_to_youtube_shorts(
+            enforce_spacing = slot_norm in ("morning", "evening", "weekend")
+            yt_allowed = can_publish_to_platform(
+                "youtube_shorts", min_hours=YOUTUBE_MIN_SPACING_HOURS, now_utc=ref, session=session
+            )
+            ig_allowed = can_publish_to_platform(
+                "instagram_reels", min_hours=INSTAGRAM_MIN_SPACING_HOURS, now_utc=ref, session=session
+            )
+            if enforce_spacing and not yt_allowed and not ig_allowed:
+                logger.info("Skipping %s slot for %s: both YouTube (8h) and Instagram (20h) cooldowns active.", slot_norm, topic_pair)
+                continue
+            if dry_run:
+                yt_res = {"ok": False, "skipped": True, "reason": "dry_run"}
+            elif not yt_allowed:
+                yt_res = {"ok": False, "skipped": True, "reason": "cooldown_8h_spacing"}
+            else:
+                yt_res = publish_to_youtube_shorts(
                     v_bytes,
                     title=f"{hook_title} #Shorts",
                     description=caption,
                     playlist_title=target_playlist,
                     first_comment=build_unique_youtube_first_comment(topic_pair, topic_meth, is_educational=False),
                 )
+            ig_allowed = can_publish_to_platform(
+                "instagram_reels", min_hours=INSTAGRAM_MIN_SPACING_HOURS, now_utc=ref, session=session
             )
             if dry_run:
                 ig_res = {"ok": False, "skipped": True, "reason": "dry_run"}
+            elif not ig_allowed:
+                ig_res = {"ok": False, "skipped": True, "reason": "cooldown_20h_spacing"}
             elif slot_idx == 0:
                 # Instagram is strictly dedicated to $5,000 Account & Trade Journal (1x/day, human-tuned voice)
                 ig_topic = pick_structured_slot_topic(PLAYLIST_BOT_JOURNAL, now_utc=ref, session=session)
@@ -411,7 +471,9 @@ def run_automated_content_schedule(
                     ig_res = {"ok": False, "skipped": True, "reason": "no_clean_5k_setup"}
             else:
                 ig_res = {"ok": False, "skipped": True, "reason": "instagram_1_per_day_cap"}
-            platforms = ["youtube_shorts"]
+            platforms = []
+            if yt_res.get("ok"):
+                platforms.append("youtube_shorts")
             if ig_res.get("ok"):
                 platforms.append("instagram_reels")
             ext_ids = [x for x in (yt_res.get("video_id"), ig_res.get("media_id")) if x]
@@ -423,7 +485,7 @@ def run_automated_content_schedule(
                     pair=pair,
                     methodology=methodology,
                     topic_key=(topic or {}).get("topic_key"),
-                    platform=",".join(platforms),
+                    platform=",".join(platforms) if platforms else "local_render",
                     caption_preview=caption,
                     external_post_id="|".join(ext_ids) if ext_ids else None,
                     now_utc=ref,
@@ -457,6 +519,12 @@ def run_automated_content_schedule(
             if slot_norm in ("evening", "weekend")
             else pick_next_education_topic(now_utc=ref, session=session)
         )
+        yt_allowed = can_publish_to_platform(
+            "youtube_shorts", min_hours=YOUTUBE_MIN_SPACING_HOURS, now_utc=ref, session=session
+        )
+        if slot_norm in ("evening", "weekend") and not yt_allowed:
+            logger.info("Skipping %s educational slot: YouTube 8h spacing cooldown active.", slot_norm)
+            topic = None
         if topic is not None:
             pair = topic.get("pair", "EURUSD")
             methodology = topic.get("methodology", "ict")
@@ -482,24 +550,30 @@ def run_automated_content_schedule(
                     bullets=bullets,
                     is_educational=True,
                 )
-                yt_res = (
-                    {"ok": False, "skipped": True, "reason": "dry_run"}
-                    if dry_run
-                    else publish_to_youtube_shorts(
+                yt_allowed = can_publish_to_platform(
+                    "youtube_shorts", min_hours=YOUTUBE_MIN_SPACING_HOURS, now_utc=ref, session=session
+                )
+                if dry_run:
+                    yt_res = {"ok": False, "skipped": True, "reason": "dry_run"}
+                elif not yt_allowed:
+                    yt_res = {"ok": False, "skipped": True, "reason": "cooldown_8h_spacing"}
+                else:
+                    yt_res = publish_to_youtube_shorts(
                         v_bytes,
                         title=f"{headline} #Shorts",
                         description=caption,
                         playlist_title=target_edu_playlist,
                         first_comment=build_unique_youtube_first_comment(pair, methodology, is_educational=True),
                     )
-                )
                 # Never post generic educational/course videos to Instagram (IG stays pure $5K Account Journal)
                 ig_res = (
                     {"ok": False, "skipped": True, "reason": "dry_run"}
                     if dry_run
                     else {"ok": False, "skipped": True, "reason": "instagram_5k_journal_only"}
                 )
-                platforms = ["youtube_shorts"]
+                platforms = []
+                if yt_res.get("ok"):
+                    platforms.append("youtube_shorts")
                 if ig_res.get("ok"):
                     platforms.append("instagram_reels")
                 ext_ids = [x for x in (yt_res.get("video_id"), ig_res.get("media_id")) if x]
@@ -511,7 +585,7 @@ def run_automated_content_schedule(
                         pair=pair,
                         methodology=methodology,
                         topic_key=topic["topic_key"],
-                        platform=",".join(platforms),
+                        platform=",".join(platforms) if platforms else "local_render",
                         caption_preview=caption,
                         external_post_id="|".join(ext_ids) if ext_ids else None,
                         now_utc=ref,

@@ -594,6 +594,37 @@ class TestShortsGenerator(unittest.TestCase):
             self.assertFalse(vo.endswith("..."), f"Truncated voiceover for {fmt}: {vo}")
             self.assertNotIn("telegram", vo.lower(), f"Telegram plug in audio for {fmt}: {vo}")
 
+    def test_5k_journal_voiceover_clean_no_repetition_and_natural_tts_expansion(self):
+        """$5K Journal narration must be clean, concise, free of duplicated $5K/pair phrases, and normalize TTS terms."""
+        from core.marketing.content_curriculum import CURRICULUM_TOPICS, PLAYLIST_BOT_JOURNAL
+        from core.marketing.shorts_generator import (
+            _humanize_voiceover_text,
+            apply_viral_format_to_script,
+            get_script_for_pair_and_style,
+        )
+
+        bot_topics = [t for t in CURRICULUM_TOPICS if t["playlist"] == PLAYLIST_BOT_JOURNAL]
+        for topic in bot_topics[:3]:
+            base = get_script_for_pair_and_style(topic["pair"], style=topic["methodology"], direction="LONG")
+            for fmt in ("challenge_diary", "instagram_5k_journal"):
+                res = apply_viral_format_to_script(
+                    base, topic["pair"], style=topic["methodology"], format_mode=fmt, strategy_topic=topic
+                )
+                spoken = _humanize_voiceover_text(res["voiceover"])
+                self.assertEqual(spoken.lower().count("five thousand dollar"), 1, f"Repeated $5K phrase: {spoken}")
+                self.assertNotIn("...", spoken)
+                self.assertNotIn("(", spoken)
+                self.assertNotIn(")", spoken)
+                self.assertNotIn(":", spoken)
+                self.assertLessEqual(len(spoken.split()), 85)
+
+        sample = _humanize_voiceover_text("1H CCRS + 15M entry, 2.0x ATR stop, 0.50% risk on USDJPY.")
+        self.assertIn("one hour", sample)
+        self.assertIn("fifteen minute", sample)
+        self.assertIn("two A T R", sample)
+        self.assertIn("half a percent", sample)
+        self.assertIn("Dollar Yen", sample)
+
 
 if __name__ == "__main__":
     unittest.main()

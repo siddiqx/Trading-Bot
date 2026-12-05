@@ -22,6 +22,7 @@ import io
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -60,11 +61,10 @@ PA_SCRIPTS: Dict[str, Dict[str, Any]] = {
             ("💎 5. PRICE ACTION RESULT: +1.50R", "Subscribe & Join Telegram: @ccrs_forex_signals", "Pure Support & Resistance · Clean Candlestick Action", (255, 215, 0))
         ],
         "voiceover": (
-            "Notice the classical price action structure here on Gold. Price established a clear key support level tested multiple times across market sessions. "
-            "A decisive momentum expansion breaks cleanly through the structure. We wait patiently for the pullback. "
-            "Price returns to retest the broken level as new support, printing a clean rejection candle for our entry with a protected stop beyond the swing. "
-            "For our projection, we target the next major key level for a mathematical one to one point five risk-to-reward ratio. "
-            "Price expands directly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
+            "Watch this pure price action setup on Gold. "
+            "Price breaks the key support floor, then pulls back for a clean support retest. "
+            "We enter on rejection with a protected stop, targeting one point five R. "
+            "Double-tap if this helped, and subscribe for daily setups."
         ),
         "ig_caption": (
             "🟡 Pure Price Action Analysis on Gold (XAU/USD)\n\n"
@@ -90,11 +90,10 @@ PA_SCRIPTS: Dict[str, Dict[str, Any]] = {
             ("💎 5. PRICE ACTION RESULT: +1.50R", "Subscribe & Join Telegram: @ccrs_forex_signals", "Pure Support & Resistance · Clean Candlestick Action", (255, 215, 0))
         ],
         "voiceover": (
-            "Notice the classical price action structure on EUR USD. Price established a clear key support level tested multiple times across market sessions. "
-            "A decisive momentum expansion breaks cleanly through the structure. We wait patiently for the pullback. "
-            "Price returns to retest the broken level as new support, printing a clean rejection candle for our entry with a protected stop beyond the swing. "
-            "For our projection, we target the next major key level for a mathematical one to one point five risk-to-reward ratio. "
-            "Price expands directly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
+            "Watch this pure price action setup on EUR USD. "
+            "Price breaks the key support floor, then pulls back for a clean support retest. "
+            "We enter on rejection with a protected stop, targeting one point five R. "
+            "Double-tap if this helped, and subscribe for daily setups."
         ),
         "ig_caption": (
             "⚡ Pure Price Action Analysis on EUR/USD\n\n"
@@ -120,11 +119,10 @@ PA_SCRIPTS: Dict[str, Dict[str, Any]] = {
             ("💎 5. PRICE ACTION RESULT: +1.50R", "Subscribe & Join Telegram: @ccrs_forex_signals", "Pure Support & Resistance · Clean Candlestick Action", (255, 215, 0))
         ],
         "voiceover": (
-            "Notice the classical price action structure on USD CAD. Price established a clear key resistance ceiling tested multiple times across market sessions. "
-            "A decisive momentum expansion breaks cleanly downward through structure. We wait patiently for the pullback. "
-            "Price returns to retest the broken level as new resistance, printing a clean rejection candle for our short entry with a protected stop beyond the swing high. "
-            "For our projection, we target the next major support level for a mathematical one to one point five risk-to-reward ratio. "
-            "Price expands directly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
+            "Watch this pure price action setup on USD CAD. "
+            "Price breaks the key resistance ceiling, then pulls back for a clean resistance retest. "
+            "We enter short on rejection with a protected stop, targeting one point five R. "
+            "Double-tap if this helped, and subscribe for daily setups."
         ),
         "ig_caption": (
             "🔴 Pure Price Action Analysis on USD/CAD\n\n"
@@ -150,11 +148,10 @@ PA_SCRIPTS: Dict[str, Dict[str, Any]] = {
             ("💎 5. PRICE ACTION RESULT: +1.50R", "Subscribe & Join Telegram: @ccrs_forex_signals", "Pure Support & Resistance · Clean Candlestick Action", (255, 215, 0))
         ],
         "voiceover": (
-            "Notice the classical price action structure on USD CHF. Price established a clear key resistance ceiling tested multiple times across market sessions. "
-            "A decisive momentum expansion breaks cleanly downward through structure. We wait patiently for the pullback. "
-            "Price returns to retest the broken level as new resistance, printing a clean rejection candle for our short entry with a protected stop beyond the swing high. "
-            "For our projection, we target the next major support level for a mathematical one to one point five risk-to-reward ratio. "
-            "Price expands directly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
+            "Watch this pure price action setup on USD CHF. "
+            "Price breaks the key resistance ceiling, then pulls back for a clean resistance retest. "
+            "We enter short on rejection with a protected stop, targeting one point five R. "
+            "Double-tap if this helped, and subscribe for daily setups."
         ),
         "ig_caption": (
             "📉 Pure Price Action Analysis on USD/CHF\n\n"
@@ -179,11 +176,10 @@ PA_SCRIPTS: Dict[str, Dict[str, Any]] = {
             ("💎 5. PRICE ACTION RESULT: +1.50R", "Subscribe & Join Telegram: @ccrs_forex_signals", "Pure Support & Resistance · Clean Candlestick Action", (255, 215, 0))
         ],
         "voiceover": (
-            "Notice the classical price action structure on AUD USD. Price established a clear key support level tested multiple times across market sessions. "
-            "A decisive momentum expansion breaks cleanly through the structure. We wait patiently for the pullback. "
-            "Price returns to retest the broken level as new support, printing a clean rejection candle for our entry with a protected stop beyond the swing. "
-            "For our projection, we target the next major key level for a mathematical one to one point five risk-to-reward ratio. "
-            "Price expands directly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
+            "Watch this pure price action setup on AUD USD. "
+            "Price breaks the key support floor, then pulls back for a clean support retest. "
+            "We enter on rejection with a protected stop, targeting one point five R. "
+            "Double-tap if this helped, and subscribe for daily setups."
         ),
         "ig_caption": (
             "🇦🇺 Pure Price Action Analysis on AUD/USD\n\n"
@@ -215,11 +211,10 @@ SMC_SCRIPTS: Dict[str, Dict[str, Any]] = {
             ("💎 5. TRADE RESULT: +1.50R SECURED", "Subscribe & Join Telegram: @ccrs_forex_signals", "Real Institutional Order Flow · Zero Emotional Guesswork", (255, 215, 0))
         ],
         "voiceover": (
-            "Notice the institutional market structure here on Gold. Smart money engineered an obvious liquidity pool at equal lows, attracting heavy retail stop clusters. "
-            "Institutions sweep through the pool to hunt that liquidity, followed by strong absorption that breaks structure for a confirmed Change of Character, leaving a clean Order Block. "
-            "We wait for price to retrace into the Order Block for mitigation, triggering our confirmed entry with a protected stop beyond the sweep wick. "
-            "For our projection, we target opposing buy-side liquidity for a strict one to one point five risk-to-reward ratio. "
-            "Price expands directly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
+            "Watch this Smart Money sweep on Gold. "
+            "Institutions purge sell-side liquidity before breaking structure and leaving an Order Block. "
+            "We enter on the Order Block mitigation with a protected stop, targeting buy-side liquidity at one point five R. "
+            "Double-tap if this helped, and comment your bias below."
         ),
         "ig_caption": (
             "🟡 Real Smart Money Concepts Analysis on Gold (XAU/USD)\n\n"
@@ -245,11 +240,10 @@ SMC_SCRIPTS: Dict[str, Dict[str, Any]] = {
             ("💎 5. TRADE RESULT: +1.50R SECURED", "Subscribe & Join Telegram: @ccrs_forex_signals", "Real Institutional Order Flow · Zero Emotional Guesswork", (255, 215, 0))
         ],
         "voiceover": (
-            "Notice the institutional market structure on EUR USD. Smart money engineered an obvious liquidity pool at equal lows, attracting heavy retail stop clusters. "
-            "Institutions sweep through the pool to hunt that liquidity, followed by strong absorption that breaks structure for a confirmed Change of Character, leaving a clean Order Block. "
-            "We wait for price to retrace into the Order Block for mitigation, triggering our confirmed entry with a protected stop beyond the sweep wick. "
-            "For our projection, we target opposing buy-side liquidity for a strict one to one point five risk-to-reward ratio. "
-            "Price expands directly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
+            "Watch this Smart Money sweep on EUR USD. "
+            "Institutions purge sell-side liquidity before breaking structure and leaving an Order Block. "
+            "We enter on the Order Block mitigation with a protected stop, targeting buy-side liquidity at one point five R. "
+            "Double-tap if this helped, and comment your bias below."
         ),
         "ig_caption": (
             "⚡ Real Smart Money Concepts Analysis on EUR/USD\n\n"
@@ -275,11 +269,10 @@ SMC_SCRIPTS: Dict[str, Dict[str, Any]] = {
             ("💎 5. TRADE RESULT: +1.50R SECURED", "Subscribe & Join Telegram: @ccrs_forex_signals", "Real Institutional Order Flow · Zero Emotional Guesswork", (255, 215, 0))
         ],
         "voiceover": (
-            "Notice the institutional market structure on USD CAD. Smart money engineered an obvious liquidity pool at equal highs, attracting heavy retail stop clusters. "
-            "Institutions sweep through the pool to hunt that liquidity, followed by strong downward absorption that breaks structure for a confirmed Change of Character, leaving a Bearish Order Block. "
-            "We wait for price to retrace into the Order Block for mitigation, triggering our confirmed short entry with a protected stop beyond the sweep wick. "
-            "For our projection, we target opposing sell-side liquidity for a strict one to one point five risk-to-reward ratio. "
-            "Price expands directly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
+            "Watch this Smart Money sweep on USD CAD. "
+            "Institutions purge buy-side liquidity before breaking structure and leaving an Order Block. "
+            "We enter short on the Order Block mitigation with a protected stop, targeting sell-side liquidity at one point five R. "
+            "Double-tap if this helped, and comment your bias below."
         ),
         "ig_caption": (
             "🔴 Real Smart Money Concepts Analysis on USD/CAD\n\n"
@@ -305,11 +298,10 @@ SMC_SCRIPTS: Dict[str, Dict[str, Any]] = {
             ("💎 5. TRADE RESULT: +1.50R SECURED", "Subscribe & Join Telegram: @ccrs_forex_signals", "Real Institutional Order Flow · Zero Emotional Guesswork", (255, 215, 0))
         ],
         "voiceover": (
-            "Notice the institutional market structure on USD CHF. Smart money engineered an obvious liquidity pool at equal highs, attracting heavy retail stop clusters. "
-            "Institutions sweep through the pool to hunt that liquidity, followed by strong downward absorption that breaks structure for a confirmed Change of Character, leaving a Bearish Order Block. "
-            "We wait for price to retrace into the Order Block for mitigation, triggering our confirmed short entry with a protected stop beyond the sweep wick. "
-            "For our projection, we target opposing sell-side liquidity for a strict one to one point five risk-to-reward ratio. "
-            "Price expands directly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
+            "Watch this Smart Money sweep on USD CHF. "
+            "Institutions purge buy-side liquidity before breaking structure and leaving an Order Block. "
+            "We enter short on the Order Block mitigation with a protected stop, targeting sell-side liquidity at one point five R. "
+            "Double-tap if this helped, and comment your bias below."
         ),
         "ig_caption": (
             "📉 Real Smart Money Concepts Analysis on USD/CHF\n\n"
@@ -334,11 +326,10 @@ SMC_SCRIPTS: Dict[str, Dict[str, Any]] = {
             ("💎 5. TRADE RESULT: +1.50R SECURED", "Subscribe & Join Telegram: @ccrs_forex_signals", "Real Institutional Order Flow · Zero Emotional Guesswork", (255, 215, 0))
         ],
         "voiceover": (
-            "Notice the institutional market structure on AUD USD. Smart money engineered an obvious liquidity pool at equal lows, attracting heavy retail stop clusters. "
-            "Institutions sweep through the pool to hunt that liquidity, followed by strong absorption that breaks structure for a confirmed Change of Character, leaving a clean Order Block. "
-            "We wait for price to retrace into the Order Block for mitigation, triggering our confirmed entry with a protected stop beyond the sweep wick. "
-            "For our projection, we target opposing buy-side liquidity for a strict one to one point five risk-to-reward ratio. "
-            "Price expands directly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
+            "Watch this Smart Money sweep on AUD USD. "
+            "Institutions purge sell-side liquidity before breaking structure and leaving an Order Block. "
+            "We enter on the Order Block mitigation with a protected stop, targeting buy-side liquidity at one point five R. "
+            "Double-tap if this helped, and comment your bias below."
         ),
         "ig_caption": (
             "🇦🇺 Real Smart Money Concepts Analysis on AUD/USD\n\n"
@@ -372,11 +363,10 @@ ICT_SCRIPTS: Dict[str, Dict[str, Any]] = {
             ("💎 5. ICT RESULT: +1.50R EXPANSION", "Subscribe & Join Telegram: @ccrs_forex_signals", "Algorithmic Time & Price Delivery · Clean Execution", (255, 215, 0))
         ],
         "voiceover": (
-            "Notice the algorithmic delivery here on Gold. Price seeks an internal draw on liquidity, purging sell-side liquidity. "
-            "Violent displacement immediately follows, shifting market structure for a confirmed Market Structure Shift and leaving a high-probability Fair Value Gap. "
-            "We wait for price to rebalance into the Fair Value Gap at the Optimal Trade Entry zone, entering with a protected stop behind the displacement origin. "
-            "For our projection, we target opposing buy-side liquidity for a mathematical one to one point five risk-to-reward ratio. "
-            "Price expands cleanly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
+            "Watch how institutions trap retail on Gold. "
+            "Price sweeps sell-side liquidity, then shifts structure leaving a clean Fair Value Gap. "
+            "We enter on the Fair Value Gap rebalance with a protected stop, targeting buy-side liquidity at one point five R. "
+            "Double-tap if this clicked, and subscribe for daily breakdowns."
         ),
         "ig_caption": (
             "🟡 ICT Time & Price Analysis on Gold (XAU/USD)\n\n"
@@ -402,11 +392,10 @@ ICT_SCRIPTS: Dict[str, Dict[str, Any]] = {
             ("💎 5. ICT RESULT: +1.50R EXPANSION", "Subscribe & Join Telegram: @ccrs_forex_signals", "Algorithmic Time & Price Delivery · Clean Execution", (255, 215, 0))
         ],
         "voiceover": (
-            "Notice the algorithmic delivery on EUR USD. Price seeks an internal draw on liquidity, purging sell-side liquidity. "
-            "Violent displacement immediately follows, shifting market structure for a confirmed Market Structure Shift and leaving a high-probability Fair Value Gap. "
-            "We wait for price to rebalance into the Fair Value Gap at the Optimal Trade Entry zone, entering with a protected stop behind the displacement origin. "
-            "For our projection, we target opposing buy-side liquidity for a mathematical one to one point five risk-to-reward ratio. "
-            "Price expands cleanly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
+            "Watch how institutions trap retail on EUR USD. "
+            "Price sweeps sell-side liquidity, then shifts structure leaving a clean Fair Value Gap. "
+            "We enter on the Fair Value Gap rebalance with a protected stop, targeting buy-side liquidity at one point five R. "
+            "Double-tap if this clicked, and subscribe for daily breakdowns."
         ),
         "ig_caption": (
             "⚡ ICT Time & Price Analysis on EUR/USD\n\n"
@@ -432,11 +421,10 @@ ICT_SCRIPTS: Dict[str, Dict[str, Any]] = {
             ("💎 5. ICT RESULT: +1.50R EXPANSION", "Subscribe & Join Telegram: @ccrs_forex_signals", "Algorithmic Time & Price Delivery · Clean Execution", (255, 215, 0))
         ],
         "voiceover": (
-            "Notice the algorithmic delivery on USD CAD. Price seeks an internal draw on liquidity, purging buy-side liquidity. "
-            "Violent downward displacement immediately follows, shifting market structure for a confirmed Market Structure Shift and leaving a high-probability Fair Value Gap. "
-            "We wait for price to rebalance into the Fair Value Gap at the Optimal Trade Entry zone, entering short with a protected stop above the displacement origin. "
-            "For our projection, we target opposing sell-side liquidity for a mathematical one to one point five risk-to-reward ratio. "
-            "Price expands cleanly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
+            "Watch how institutions trap retail on USD CAD. "
+            "Price sweeps buy-side liquidity, then shifts structure leaving a clean Fair Value Gap. "
+            "We enter short on the Fair Value Gap rebalance with a protected stop, targeting sell-side liquidity at one point five R. "
+            "Double-tap if this clicked, and subscribe for daily breakdowns."
         ),
         "ig_caption": (
             "🔴 ICT Time & Price Analysis on USD/CAD\n\n"
@@ -462,11 +450,10 @@ ICT_SCRIPTS: Dict[str, Dict[str, Any]] = {
             ("💎 5. ICT RESULT: +1.50R EXPANSION", "Subscribe & Join Telegram: @ccrs_forex_signals", "Algorithmic Time & Price Delivery · Clean Execution", (255, 215, 0))
         ],
         "voiceover": (
-            "Notice the algorithmic delivery on USD CHF. Price seeks an internal draw on liquidity, purging buy-side liquidity. "
-            "Violent downward displacement immediately follows, shifting market structure for a confirmed Market Structure Shift and leaving a high-probability Fair Value Gap. "
-            "We wait for price to rebalance into the Fair Value Gap at the Optimal Trade Entry zone, entering short with a protected stop above the displacement origin. "
-            "For our projection, we target opposing sell-side liquidity for a mathematical one to one point five risk-to-reward ratio. "
-            "Price expands cleanly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
+            "Watch how institutions trap retail on USD CHF. "
+            "Price sweeps buy-side liquidity, then shifts structure leaving a clean Fair Value Gap. "
+            "We enter short on the Fair Value Gap rebalance with a protected stop, targeting sell-side liquidity at one point five R. "
+            "Double-tap if this clicked, and subscribe for daily breakdowns."
         ),
         "ig_caption": (
             "📉 ICT Time & Price Analysis on USD/CHF\n\n"
@@ -491,11 +478,10 @@ ICT_SCRIPTS: Dict[str, Dict[str, Any]] = {
             ("💎 5. ICT RESULT: +1.50R EXPANSION", "Subscribe & Join Telegram: @ccrs_forex_signals", "Algorithmic Time & Price Delivery · Clean Execution", (255, 215, 0))
         ],
         "voiceover": (
-            "Notice the algorithmic delivery on AUD USD. Price seeks an internal draw on liquidity, purging sell-side liquidity. "
-            "Violent displacement immediately follows, shifting market structure for a confirmed Market Structure Shift and leaving a high-probability Fair Value Gap. "
-            "We wait for price to rebalance into the Fair Value Gap at the Optimal Trade Entry zone, entering with a protected stop behind the displacement origin. "
-            "For our projection, we target opposing buy-side liquidity for a mathematical one to one point five risk-to-reward ratio. "
-            "Price expands cleanly into our target for a full take profit hit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
+            "Watch how institutions trap retail on AUD USD. "
+            "Price sweeps sell-side liquidity, then shifts structure leaving a clean Fair Value Gap. "
+            "We enter on the Fair Value Gap rebalance with a protected stop, targeting buy-side liquidity at one point five R. "
+            "Double-tap if this clicked, and subscribe for daily breakdowns."
         ),
         "ig_caption": (
             "🇦🇺 ICT Time & Price Analysis on AUD/USD\n\n"
@@ -581,11 +567,10 @@ def get_script_for_pair_and_style(
             ),
         ]
         voiceover = (
-            f"Look at this pure price action setup on {spoken_pair}. "
-            f"Price tests a major horizontal {'support floor' if is_long else 'resistance ceiling'} before printing a decisive momentum {'breakout' if is_long else 'breakdown'}. "
-            f"We wait patiently for the retest of that broken level as new {'support' if is_long else 'resistance'}, entering with a protected stop beyond the swing. "
-            f"Targeting a clean one to one point five risk-to-reward ratio, price expands cleanly into take profit. "
-            f"Double-tap if this breakdown helped, and subscribe for daily clean setups."
+            f"Watch this pure price action setup on {spoken_pair}. "
+            f"Price breaks the {'support floor' if is_long else 'resistance ceiling'}, then pulls back for a clean {'support' if is_long else 'resistance'} retest. "
+            f"We enter on rejection with a protected stop, targeting one point five R. "
+            f"Double-tap if this helped, and subscribe for daily setups."
         )
     elif st in ("ict", "innercircle", "inner_circle"):
         title = (
@@ -626,10 +611,10 @@ def get_script_for_pair_and_style(
             ),
         ]
         voiceover = (
-            f"Notice the algorithmic delivery on {spoken_pair}. "
-            f"Price purges {'sell-side' if is_long else 'buy-side'} liquidity first, then immediately delivers a {'bullish' if is_long else 'bearish'} Market Structure Shift leaving a clean Fair Value Gap. "
-            f"We enter on the rebalance into that Fair Value Gap with a protected stop behind the displacement origin, targeting opposing {'buy-side' if is_long else 'sell-side'} liquidity for a one to one point five risk-to-reward ratio. "
-            f"Price delivers cleanly into our target. Double-tap if this breakdown helped, and subscribe for daily clean setups."
+            f"Watch how institutions trap retail on {spoken_pair}. "
+            f"Price sweeps {'sell-side' if is_long else 'buy-side'} liquidity, then shifts structure leaving a clean Fair Value Gap. "
+            f"We enter on that Fair Value Gap rebalance with a protected stop, targeting opposing {'buy-side' if is_long else 'sell-side'} liquidity at one point five R. "
+            f"Double-tap if this clicked, and subscribe for daily breakdowns."
         )
     else:  # smc
         title = (
@@ -670,10 +655,10 @@ def get_script_for_pair_and_style(
             ),
         ]
         voiceover = (
-            f"Look at this Smart Money setup on {spoken_pair}. "
-            f"Institutions sweep resting {'sell-side' if is_long else 'buy-side'} liquidity before triggering a clean {'bullish Break of Structure' if is_long else 'bearish Change of Character'}. "
-            f"We enter on the mitigation of the institutional {'demand' if is_long else 'supply'} Order Block with our stop protected beyond the sweep wick, targeting opposing {'buy-side' if is_long else 'sell-side'} liquidity at one to one point five R. "
-            f"Price expands cleanly into our take profit. Double-tap if this breakdown helped, and subscribe for daily clean setups."
+            f"Watch this Smart Money sweep on {spoken_pair}. "
+            f"Institutions purge {'sell-side' if is_long else 'buy-side'} liquidity before breaking structure and leaving an Order Block. "
+            f"We enter on the Order Block mitigation with a protected stop, targeting opposing {'buy-side' if is_long else 'sell-side'} liquidity at one point five R. "
+            f"Double-tap if this helped, and comment your bias below."
         )
 
     base["direction"] = target_dir
@@ -716,6 +701,15 @@ STRATEGY_TOPIC_POOL: List[Dict[str, Any]] = [
 ]
 
 
+def _clean_topic_for_speech(name: str) -> str:
+    """Strips redundant $5K prefixes, bracketed tickers, and colons for natural spoken narration."""
+    clean = str(name or "").strip()
+    clean = re.sub(r"^\$5K\s+Quant\s+Bot\s+Journal:\s*", "", clean, flags=re.IGNORECASE)
+    clean = re.sub(r"\s*\([A-Z0-9/+\-\s]{3,16}\)", "", clean)
+    clean = clean.replace(":", ",").replace("+", " ")
+    return re.sub(r"\s+", " ", clean).strip()
+
+
 def apply_viral_format_to_script(
     config: Dict[str, Any],
     pair: str,
@@ -740,8 +734,9 @@ def apply_viral_format_to_script(
     topic = strategy_topic or STRATEGY_TOPIC_POOL[0]
     t_key = topic.get("topic_key") or topic.get("key") or "custom_topic"
     t_name = topic.get("title") or topic.get("name") or "Institutional Setup"
+    spoken_name = _clean_topic_for_speech(t_name)
     t_hook = topic.get("hook") or t_name.upper()
-    t_core = topic.get("core") or ""
+    t_core = (topic.get("core") or "").strip()
     playlist = topic.get("playlist", "")
     chart_mode = topic.get("chart_mode") or style.lower().strip()
 
@@ -750,34 +745,34 @@ def apply_viral_format_to_script(
     if topic.get("steps") and len(topic["steps"]) == 5:
         out["points"] = list(topic["steps"])
 
-    # Structured Playlist-Aligned Scripts (100% context, voice, captions & chart alignment)
+    # Structured Playlist-Aligned Scripts (0-2s hook -> clear guidance -> 1.50R payoff -> final CTA)
     if "ICT Complete Course" in playlist:
         ep = topic.get("episode_num")
         ep_label = f"Episode {ep}" if ep else "this lesson"
         out["hook_banner"] = t_hook
         out["title"] = t_name
         out["voiceover"] = (
-            f"ICT Complete Course, {ep_label}, on {spoken_pair}. "
+            f"Stop guessing market direction on {spoken_pair}. {ep_label}, {spoken_name}. "
             f"{t_core} "
-            f"Notice how clean structure gives a {action_word} entry with a protected stop and a one to one point five R target. "
+            f"Wait for this exact shift before taking a {action_word} with a protected stop and a one point five R target. "
             f"Double-tap if this clicked, and subscribe for the next episode."
         )
     elif "How-To" in playlist:
         out["hook_banner"] = t_hook
         out["title"] = t_name
         out["voiceover"] = (
-            f"{t_name}, explained cleanly on {spoken_pair}. "
+            f"Here is {spoken_name} on {spoken_pair}. "
             f"{t_core} "
-            f"Applying this rule keeps your {action_word} invalidation protected and targets a clean one point five R. "
-            f"Save this rule for your next session, and double-tap if it helped."
+            f"Follow this rule for a clean {action_word} entry with a protected stop and a one point five R target. "
+            f"Save this breakdown for your next session, and double-tap if it helped."
         )
     elif "Why 90% Lose" in playlist:
         out["hook_banner"] = t_hook
         out["title"] = t_name
         out["voiceover"] = (
-            f"{t_name} on {spoken_pair}. "
+            f"{spoken_name} on {spoken_pair}. "
             f"{t_core} "
-            f"Once weak hands get swept, the real {action_word} sets up cleanly with a protected stop and one point five R target. "
+            f"Once retail stops get swept cleanly, the real {action_word} sets up with a protected stop and one point five R target. "
             f"Double-tap if you have seen this trap, and comment your bias below."
         )
     elif "Guess Buy or Sell" in playlist or fmt == "chart_quiz":
@@ -785,10 +780,10 @@ def apply_viral_format_to_script(
         out["hook_banner"] = t_hook if "BUY OR SELL" in t_hook else f"BUY OR SELL? ({t_name.upper()[:24]})"
         out["title"] = t_name if "Buy or Sell" in t_name else f"Buy or Sell? {t_name} on {display_pair}"
         out["voiceover"] = (
-            f"Buy or sell here on {spoken_pair} using {t_name}? Comment your call before the candle expands. "
-            f"{t_core} "
-            f"The confirmed move is a {action_word} with a protected stop and a one point five R target. "
-            f"Comment BUY or SELL with your call, and double-tap if you nailed it."
+            f"Buy or sell right here on {spoken_pair}? Call your bias before price sweeps the level. "
+            f"This setup uses {spoken_name}. {t_core} "
+            f"The confirmed trigger is a {action_word} targeting one point five R. "
+            f"Comment BUY or SELL honestly, and double-tap if you nailed it."
         )
     elif fmt == "instagram_5k_journal":
         out["badge"] = f"$5K ACCOUNT JOURNAL · {norm_pair}"
@@ -802,27 +797,33 @@ def apply_viral_format_to_script(
             ("RESULT · +1.50R LOGGED", "Journaled in Telegram", "Would you have taken this setup? Comment below", (0, 230, 118)),
         ]
         out["voiceover"] = (
-            f"Alright, logging another trade on our five thousand dollar prop account... right here on {spoken_pair}. "
-            f"Before doing anything, we waited patiently for price to sweep the obvious stops and show real intent. "
-            f"No chasing candles, no over-risking... just zero point five percent risk, twenty-five dollars max, with a protected stop. "
-            f"Clean execution all the way to one point five R. Drop a comment on how you played {spoken_pair} today, and double-tap to track the journal."
+            f"Most traders blow a five thousand dollar prop account by chasing random candles. "
+            f"Here is how we waited patiently on {spoken_pair}. "
+            f"First check the one hour trend, then let retail stops get swept cleanly before entering on a confirmed close. "
+            f"Risk stays fixed at half a percent, twenty-five dollars max, all the way to one point five R. "
+            f"Drop a comment on how you played {spoken_pair}, and double-tap to follow the journal."
         )
     elif "Bot & Live Journal" in playlist or fmt == "challenge_diary":
         out["hook_banner"] = t_hook if "$5K" in t_hook else f"$5K BOT · {t_name.upper()[:24]}"
         out["title"] = t_name if "$5K" in t_name else f"$5,000 Bot Diary: {t_name} on {display_pair}"
+        diary_core = (
+            t_core
+            if ("5000" not in t_core and "prop challenge" not in t_core.lower())
+            else f"Wait for the sweep, enter on confirmation, and let math protect your capital."
+        )
         out["voiceover"] = (
-            f"Inside our five thousand dollar prop bot journal on {spoken_pair} using {t_name}. "
-            f"{t_core} "
-            f"Our Python engine sized this {action_word} at fixed zero point five percent risk targeting one point five R. "
-            f"Subscribe for tomorrow's log, and comment your bias on {spoken_pair}."
+            f"Stop forcing trades on a five thousand dollar account. Watch {spoken_name} on {spoken_pair}. "
+            f"{diary_core} "
+            f"Our system enters this {action_word} at half a percent risk targeting one point five R. "
+            f"Subscribe for tomorrow's trade log, and comment your bias on {spoken_pair}."
         )
     elif fmt == "quant_insight":
         out["hook_banner"] = f"QUANT RULE: {t_hook[:26]}"
         out["title"] = f"{t_name} Quant Rule on {display_pair}"
         out["voiceover"] = (
-            f"Here is how we turn {t_name} into a repeatable rule on {spoken_pair}. "
+            f"Stop getting stopped out on {spoken_pair} using {spoken_name}. "
             f"{t_core} "
-            f"Keeping stops beyond fifteen pips or two ATR and targeting one point five R avoids spread noise. "
+            f"Keep stops beyond two ATR so normal spread noise never clips you, and target one point five R. "
             f"Double-tap to save this rule, and subscribe for the next breakdown."
         )
     else:
@@ -830,9 +831,9 @@ def apply_viral_format_to_script(
         out["hook_banner"] = t_hook
         out["title"] = t_name if display_pair in t_name or norm_pair in t_name else f"{t_name} on {display_pair} ({action_word})"
         out["voiceover"] = (
-            f"Here is the exact {t_name} setup on {spoken_pair}. "
+            f"Watch how {spoken_name} catches the turn on {spoken_pair}. "
             f"{t_core} "
-            f"Enter on confirmation with your stop beyond the swing and target a clean one to one point five R. "
+            f"Enter on confirmation with your stop beyond the swing for a clean one point five R target. "
             f"Double-tap if you trade {spoken_pair}, and comment your bias before the next session."
         )
 
@@ -1725,8 +1726,10 @@ def render_progressive_candle_charts(
 
 
 def _humanize_voiceover_text(script_text: str) -> str:
-    """Normalizes trading acronyms, symbols, and sessions for natural human TTS speech."""
+    """Normalizes trading acronyms, numbers, pairs, and punctuation for natural human TTS speech."""
     replacements = {
+        "QuantFlow FX": "Quant Flow F X",
+        "QuantFlow": "Quant Flow",
         "EUR USD": "Euro Dollar",
         "EUR/USD": "Euro Dollar",
         "EURUSD": "Euro Dollar",
@@ -1738,24 +1741,39 @@ def _humanize_voiceover_text(script_text: str) -> str:
         "USDCHF": "Dollar Swiss",
         "AUD USD": "Aussie Dollar",
         "AUD/USD": "Aussie Dollar",
+        "AUDUSD": "Aussie Dollar",
         "USD JPY": "Dollar Yen",
         "USD/JPY": "Dollar Yen",
-        "AUDUSD": "Aussie Dollar",
+        "USDJPY": "Dollar Yen",
+        "GBP USD": "Pound Dollar",
+        "GBP/USD": "Pound Dollar",
+        "GBPUSD": "Pound Dollar",
         "XAUUSD": "Gold",
+        "XAU/USD": "Gold",
         "+OB / -OB": "bullish and bearish Order Blocks",
         "HH/HL vs LH/LL": "higher highs and higher lows versus lower lows and lower highs",
         "00:00-06:00 UTC": "midnight to six A M UTC",
         "00:00 to 06:00 UTC": "midnight to six A M UTC",
         "08:30-11:00 EST": "eight thirty to eleven A M Eastern",
+        "12:00 to 16:00 UTC": "noon to four P M UTC",
         "1:1.50R": "one to one point five R",
         "1:1.5R": "one to one point five R",
+        "+1.20R": "plus one point two R",
+        "+1.50R": "one point five R",
         "1.50R": "one point five R",
         "2.00R": "two R",
-        "$5K": "five thousand dollar",
+        "2.0x ATR": "two A T R",
+        "2.0 ATR": "two A T R",
+        "two ATR": "two A T R",
         "$5,000": "five thousand dollar",
+        "$5K": "five thousand dollar",
+        "5,000 dollar": "five thousand dollar",
+        "5000 dollar": "five thousand dollar",
         "$25": "twenty-five dollars",
-        "0.50%": "zero point five percent",
-        "0.5%": "zero point five percent",
+        "0.50 percent": "half a percent",
+        "0.50%": "half a percent",
+        "0.5%": "half a percent",
+        "0.618-0.786": "sixty-one point eight to seventy-eight point six percent",
         "PDH / PDL": "Previous Day High and Low",
         "PDH/PDL": "Previous Day High and Low",
         "PWH / PWL": "Previous Week High and Low",
@@ -1763,7 +1781,11 @@ def _humanize_voiceover_text(script_text: str) -> str:
         "EQH / EQL": "Equal Highs and Equal Lows",
         "EQH/EQL": "Equal Highs and Equal Lows",
         "S/R": "support and resistance",
+        "CCRS Macro Flow": "macro currency strength",
+        "CCRS": "macro currency strength",
+        "IFVGs": "Inverse Fair Value Gaps",
         "IFVG": "Inverse Fair Value Gap",
+        "FVGs": "Fair Value Gaps",
         "FVG": "Fair Value Gap",
         "BPR": "Balanced Price Range",
         "MSS": "Market Structure Shift",
@@ -1774,11 +1796,37 @@ def _humanize_voiceover_text(script_text: str) -> str:
         "BSL": "buy-side liquidity",
         "R:R": "risk-to-reward",
     }
-    text = script_text
+    text = str(script_text or "")
+    # Remove literal ellipses & clean colons so Neural TTS does not drag or pause awkwardly
+    text = text.replace("...", ".").replace(": ", ", ")
     for k, v in replacements.items():
         text = text.replace(k, v)
-    # Slight conversational pause after sentence boundaries
-    return text.replace(". ", "... ")
+    # Word-boundary expansions for timeframes, indicators & short acronyms
+    regex_rules = [
+        (r"\b1H\b", "one hour"),
+        (r"\b4H\b", "four hour"),
+        (r"\b15M\b", "fifteen minute"),
+        (r"\b5M\b", "five minute"),
+        (r"\b200[\s\-]?EMA\b", "two hundred E M A"),
+        (r"\b50[\s\-]?EMA\b", "fifty E M A"),
+        (r"\b20[\s\-]?EMA\b", "twenty E M A"),
+        (r"\bEMA\b", "E M A"),
+        (r"\bATR\b", "A T R"),
+        (r"\bRSI\b", "R S I"),
+        (r"\bDXY\b", "Dollar Index"),
+        (r"\bSMT\b", "S M T"),
+        (r"\bOB\b", "Order Block"),
+        (r"\bPDH\b", "previous day high"),
+        (r"\bPDL\b", "previous day low"),
+        (r"\bPWH\b", "previous week high"),
+        (r"\bPWL\b", "previous week low"),
+        (r"\bFX\b", "forex"),
+        (r"\s*\(\s*", ", "),
+        (r"\s*\)\s*", " "),
+    ]
+    for pat, rep in regex_rules:
+        text = re.sub(pat, rep, text)
+    return re.sub(r"\s+", " ", text).strip()
 
 
 _HIGHLIGHT_WORDS = {
@@ -1939,8 +1987,8 @@ def _draw_hook_banner(
 async def _generate_natural_audio_with_timings(
     script_text: str,
     output_path: str,
-    rate: str = "+6%",
-    pitch: str = "-1Hz",
+    rate: str = "+2%",
+    pitch: str = "0Hz",
 ) -> Tuple[float, List[Tuple[float, float, str]]]:
     """Generates neural voiceover MP3 + exact WordBoundary timestamps via edge-tts."""
     import edge_tts
@@ -2087,9 +2135,9 @@ def generate_trading_short_video(
         # 2. Generate Natural Neural Audio + WordBoundary Timings
         word_timings: List[Tuple[float, float, str]] = []
         if voice_enabled:
-            is_ig_human = config.get("format_mode") == "instagram_5k_journal"
-            v_rate = "+2%" if is_ig_human else "+6%"
-            v_pitch = "0Hz" if is_ig_human else "-1Hz"
+            is_journal_story = config.get("format_mode") in ("instagram_5k_journal", "challenge_diary")
+            v_rate = "+1%" if is_journal_story else "+2%"
+            v_pitch = "0Hz"
             try:
                 duration, word_timings = asyncio.run(
                     _generate_natural_audio_with_timings(config["voiceover"], audio_path, rate=v_rate, pitch=v_pitch)

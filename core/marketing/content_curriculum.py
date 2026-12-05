@@ -298,12 +298,18 @@ _QUIZ_PAIRS = ["XAUUSD", "USDJPY", "EURUSD"]
 # 6. QUANTFLOW $5K BOT & LIVE MARKET JOURNAL (24 Topics)
 # ---------------------------------------------------------------------------
 _BOT_JOURNAL_SPECS = [
-    ("ccrs_1h_macro_flow", "1H CCRS Macro Flow + 15M Execution", "ict", "ict"),
-    ("atr_stop_protection", "2.0x ATR Dynamic Stop Floor (15+ Pips)", "pa", "pa"),
-    ("vol_cushion_trailing", "Volatility Cushion Trailing (+1.20R / +1.50R)", "smc", "smc"),
-    ("prop_risk_050", "0.50% Fixed Prop Firm Risk Discipline", "pa", "ind_ema"),
-    ("liquidity_sweep_bot", "Automated 15M Liquidity Sweep Entry", "ict", "ict"),
-    ("order_block_bot_rule", "Systematic Order Block Filter on 15M", "smc", "smc"),
+    ("ccrs_1h_macro_flow", "1H CCRS Macro Flow + 15M Execution", "ict", "ict",
+     "First check the one hour currency strength flow, then drop to the fifteen minute chart for a clean sweep and pullback entry."),
+    ("atr_stop_protection", "2.0x ATR Dynamic Stop Floor (15+ Pips)", "pa", "pa",
+     "Place your stop two ATR beyond swing invalidation so normal spread spikes never clip a valid trade."),
+    ("vol_cushion_trailing", "Volatility Cushion Trailing (+1.20R / +1.50R)", "smc", "smc",
+     "Cut risk in half once price reaches plus one point two R, then lock profit cleanly at one point five R."),
+    ("prop_risk_050", "0.50% Fixed Prop Firm Risk Discipline", "pa", "ind_ema",
+     "Size every setup dynamically so whether your stop is fifteen or twenty-five pips, cash risk stays strictly at half a percent."),
+    ("liquidity_sweep_bot", "Automated 15M Liquidity Sweep Entry", "ict", "ict",
+     "Let retail breakout traders get wicked first, then enter only on the confirmed fifteen minute candle close back inside."),
+    ("order_block_bot_rule", "Systematic Order Block Filter on 15M", "smc", "smc",
+     "Skip random zones mid-range and enter only at clean fifteen minute order blocks backed by a higher timeframe sweep."),
 ]
 
 
@@ -441,7 +447,7 @@ def _build_curriculum() -> List[Dict[str, Any]]:
             })
 
     # 6. QuantFlow $5K Bot & Live Journal (6 specs x 4 pairs = 24 topics)
-    for b_idx, (bkey, bname, meth, cmode) in enumerate(_BOT_JOURNAL_SPECS):
+    for b_idx, (bkey, bname, meth, cmode, bcore) in enumerate(_BOT_JOURNAL_SPECS):
         for pair in ("EURUSD", "USDCAD", "USDCHF", "AUDUSD"):
             topics.append({
                 "topic_key": f"bot_{bkey}_{pair.lower()}",
@@ -453,7 +459,7 @@ def _build_curriculum() -> List[Dict[str, Any]]:
                 "pair": pair,
                 "methodology": meth,
                 "chart_mode": cmode,
-                "core": f"Inside our 5000 dollar prop challenge on {pair}: {bname} executes mechanically with fixed 0.50 percent risk and zero emotion.",
+                "core": bcore,
                 "steps": _make_steps(
                     ("1. 1H CCRS FLOW", "Macro Currency Filter", "Python scanner checks 7-FX strength", (0, 229, 255)),
                     ("2. 15M PRECISION", "Liquidity + Pullback", "Waits for confirmed candle close", (255, 179, 0)),
