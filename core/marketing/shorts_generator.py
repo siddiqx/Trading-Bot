@@ -838,7 +838,7 @@ def apply_viral_format_to_script(
     if topic.get("steps") and len(topic["steps"]) == 5:
         out["points"] = list(topic["steps"])
 
-    # Structured Playlist-Aligned Scripts (0-2s anti-swipe hook -> walkthrough -> payoff -> warm support/series CTA)
+    # Structured Playlist-Aligned Scripts (natural conversational tone for YouTube & Instagram)
     if "ICT Complete Course" in playlist:
         ep = topic.get("episode_num")
         ep_label = f"Episode {ep}" if ep else "this lesson"
@@ -847,9 +847,9 @@ def apply_viral_format_to_script(
         out["title"] = t_name
         out["cta_banner"] = f"LIKE TO SAVE · SUBSCRIBE FOR EPISODE {next_ep}"
         out["voiceover"] = (
-            f"Stop guessing entries on {spoken_pair}. {ep_label}, {spoken_name}. "
+            f"Don't guess entries on {spoken_pair}. {ep_label}, {spoken_name}. "
             f"{t_core} "
-            f"Wait for this exact shift before clicking {action_word} with a protected stop and a one point five R target. "
+            f"Just wait for that shift, take the {action_word} with a safe stop, and ride it to one and a half R. "
             f"Tap like to save this lesson, and subscribe so Episode {next_ep} hits your feed tomorrow."
         )
     elif "How-To" in playlist:
@@ -857,9 +857,9 @@ def apply_viral_format_to_script(
         out["title"] = t_name
         out["cta_banner"] = "SAVE THIS SETUP · LIKE & SUBSCRIBE FOR MORE"
         out["voiceover"] = (
-            f"Stop getting stopped out early on {spoken_pair}. Here is {spoken_name}. "
+            f"Tired of getting stopped out early on {spoken_pair}? Here's {spoken_name}. "
             f"{t_core} "
-            f"Wait for confirmation, keep risk protected, and target a clean one point five R. "
+            f"Wait for the close, protect your downside, and let price pay out one and a half R. "
             f"Save this setup before your next session, and tap like to support more clean breakdowns."
         )
     elif "Why 90% Lose" in playlist:
@@ -867,10 +867,10 @@ def apply_viral_format_to_script(
         out["title"] = t_name
         out["cta_banner"] = "LIKE TO SUPPORT · SUBSCRIBE TO AVOID THIS TRAP"
         out["voiceover"] = (
-            f"{spoken_name} on {spoken_pair}. "
+            f"Watch closely, here's {spoken_name} on {spoken_pair}. "
             f"{t_core} "
-            f"Let impatient traders get swept out first, then take the confirmed {action_word} to one point five R. "
-            f"Tap like if you have ever been caught in a move like this, and subscribe to stay one step ahead."
+            f"Let impatient traders get swept out first, then catch the real {action_word} cleanly to one and a half R. "
+            f"Tap like if you've ever been caught in a move like this, and subscribe to stay ahead."
         )
     elif "Guess Buy or Sell" in playlist or fmt == "chart_quiz":
         chart_mode = "quiz"
@@ -878,9 +878,9 @@ def apply_viral_format_to_script(
         out["title"] = t_name if "Buy or Sell" in t_name else f"Buy or Sell? {t_name} on {display_pair}"
         out["cta_banner"] = "ENJOYED THIS BREAKDOWN? LIKE & SUBSCRIBE FOR MORE"
         out["voiceover"] = (
-            f"Quick chart look, see whether {spoken_pair} sets up a buy or a sell here. "
-            f"This setup is {spoken_name}. {t_core} "
-            f"The confirmed move is a {action_word} targeting one point five R. "
+            f"Quick chart look, watch how {spoken_pair} sets up right before the move. "
+            f"This setup uses {spoken_name}. {t_core} "
+            f"Once structure confirms, it's a clean {action_word} straight to one and a half R. "
             f"Tap like if you enjoyed this breakdown, and subscribe for tomorrow's new setup."
         )
     elif fmt == "instagram_5k_journal" or "Journal" in playlist or fmt == "challenge_diary":
@@ -916,17 +916,16 @@ def apply_viral_format_to_script(
         ]
         if fmt == "instagram_5k_journal":
             out["voiceover"] = (
-                f"Episode {ep} on our five thousand dollar prop account, taking a clean {action_word} on {spoken_pair}. "
-                f"I waited patiently for price to clear retail stops before entering on confirmation with twenty-five dollars risk. "
-                f"The trade closed cleanly at plus {pnl_usd:.0f} dollars for one point five R. "
-                f"Account balance now sits at {bal_words}, {perf_spoken}. "
-                f"Tap heart to support the journey, and follow so Episode {ep + 1} drops in your feed tomorrow."
+                f"Episode {ep} on our five thousand dollar prop account, and today I caught a super clean {action_word} on {spoken_pair}. "
+                f"I sat on my hands until retail stops cleared out, took the confirmed close risking just twenty-five dollars, and closed out plus {pnl_usd:.0f} bucks. "
+                f"That brings our live balance up to {bal_words}, {perf_spoken}. "
+                f"Tap heart to support the journey, and follow so Episode {ep + 1} hits your feed tomorrow."
             )
         else:
             out["voiceover"] = (
-                f"Episode {ep} of trading our five thousand dollar prop account cleanly on {spoken_pair}. "
-                f"Using {spoken_name}, I risked just twenty-five dollars and locked in plus {pnl_usd:.0f} dollars at one point five R. "
-                f"Live balance is now {bal_words}, {perf_spoken}. "
+                f"Episode {ep} of growing our five thousand dollar prop account steadily on {spoken_pair}. "
+                f"I waited out the sweep using {spoken_name}, risked just twenty-five dollars, and banked plus {pnl_usd:.0f} bucks cleanly. "
+                f"Live balance now sits at {bal_words}, {perf_spoken}. "
                 f"Tap heart to support this journey, and follow for tomorrow's episode."
             )
     elif fmt == "quant_insight":
@@ -934,9 +933,9 @@ def apply_viral_format_to_script(
         out["title"] = f"{t_name} Rule on {display_pair}"
         out["cta_banner"] = "SAVE THIS RULE · LIKE & SUBSCRIBE FOR MORE"
         out["voiceover"] = (
-            f"Stop giving back profits on {spoken_pair} without {spoken_name}. "
+            f"Here's how to stop giving back profits on {spoken_pair} with {spoken_name}. "
             f"{t_core} "
-            f"Give your stop room beyond swing noise and let winners run cleanly to one point five R. "
+            f"Give your stop room to breathe beyond swing noise, and let price run cleanly to one and a half R. "
             f"Save this rule for your next session, and subscribe for more daily setups."
         )
     else:
@@ -945,9 +944,9 @@ def apply_viral_format_to_script(
         out["title"] = t_name if display_pair in t_name or norm_pair in t_name else f"{t_name} on {display_pair} ({action_word})"
         out["cta_banner"] = "LIKE FOR DAILY SETUPS · SUBSCRIBE TO SUPPORT"
         out["voiceover"] = (
-            f"Watch how {spoken_name} catches the exact turn on {spoken_pair}. "
+            f"Look how cleanly {spoken_name} catches the turn on {spoken_pair}. "
             f"{t_core} "
-            f"Enter on confirmation with a protected stop for a clean one point five R target. "
+            f"Just wait for confirmation, keep your stop safe, and target one and a half R. "
             f"Tap like for more daily setups on {spoken_pair}, and subscribe to support the channel."
         )
 
@@ -1935,10 +1934,33 @@ def _humanize_voiceover_text(script_text: str) -> str:
         (r"\bPWH\b", "previous week high"),
         (r"\bPWL\b", "previous week low"),
         (r"\bFX\b", "forex"),
+        (r"\bBUY\b", "buy"),
+        (r"\bSELL\b", "sell"),
+        (r"\$([0-9][0-9,]*)", r"\1 dollars"),
+        (r"(\d+(?:\.\d+)?)%", r"\1 percent"),
         (r"\s*\(\s*", ", "),
         (r"\s*\)\s*", " "),
     ]
     for pat, rep in regex_rules:
+        text = re.sub(pat, rep, text)
+    # Apply natural spoken contractions for warm human flow (avoid textbook "do not / here is")
+    contractions = [
+        (r"\b([Dd])o not\b", r"\1on't"),
+        (r"\b([Cc])annot\b", r"\1an't"),
+        (r"\b([Ii])s not\b", r"\1sn't"),
+        (r"\b([Dd])oes not\b", r"\1oesn't"),
+        (r"\b([Dd])id not\b", r"\1idn't"),
+        (r"\b([Aa])re not\b", r"\1ren't"),
+        (r"\b([Ww])ill not\b", r"\1on't"),
+        (r"\b([Hh])ave not\b", r"\1aven't"),
+        (r"\b([Hh])ere is\b", r"\1ere's"),
+        (r"\b([Tt])hat is\b", r"\1hat's"),
+        (r"\b([Ii])t is\b", r"\1t's"),
+        (r"\b([Yy])ou are\b", r"\1ou're"),
+        (r"\b([Yy])ou have\b", r"\1ou've"),
+        (r"\b([Ww])e are\b", r"\1e're"),
+    ]
+    for pat, rep in contractions:
         text = re.sub(pat, rep, text)
     return re.sub(r"\s+", " ", text).strip()
 
@@ -2101,17 +2123,22 @@ def _draw_hook_banner(
 async def _generate_natural_audio_with_timings(
     script_text: str,
     output_path: str,
-    rate: str = "+2%",
-    pitch: str = "0Hz",
+    rate: str = "+0%",
+    pitch: str = "+0Hz",
 ) -> Tuple[float, List[Tuple[float, float, str]]]:
-    """Generates neural voiceover MP3 + exact WordBoundary timestamps via edge-tts."""
+    """Generates neural voiceover MP3 + exact WordBoundary or SentenceBoundary timings via edge-tts."""
     import edge_tts
     spoken_text = _humanize_voiceover_text(script_text)
-    voices_to_try = [PRIMARY_NEURAL_VOICE, FALLBACK_NEURAL_VOICE]
-    for v in voices_to_try:
+    safe_rate = rate if str(rate).startswith(("+", "-")) else f"+{rate}"
+    safe_pitch = pitch if str(pitch).startswith(("+", "-")) else f"+{pitch}"
+    voices_to_try = [PRIMARY_NEURAL_VOICE, PRIMARY_NEURAL_VOICE, "en-US-AndrewNeural", FALLBACK_NEURAL_VOICE]
+    for attempt_idx, v in enumerate(voices_to_try):
         try:
-            comm = edge_tts.Communicate(spoken_text, v, rate=rate, pitch=pitch)
+            if attempt_idx > 0:
+                await asyncio.sleep(0.4)
+            comm = edge_tts.Communicate(spoken_text, v, rate=safe_rate, pitch=safe_pitch)
             word_timings: List[Tuple[float, float, str]] = []
+            sentence_timings: List[Tuple[float, float, str]] = []
             with open(output_path, "wb") as audio_f:
                 async for chunk in comm.stream():
                     ctype = chunk.get("type")
@@ -2121,10 +2148,28 @@ async def _generate_natural_audio_with_timings(
                         offset_s = float(chunk.get("offset", 0)) / 10_000_000.0
                         dur_s = float(chunk.get("duration", 0)) / 10_000_000.0
                         word_timings.append((offset_s, offset_s + max(0.08, dur_s), str(chunk.get("text", ""))))
+                    elif ctype == "SentenceBoundary":
+                        offset_s = float(chunk.get("offset", 0)) / 10_000_000.0
+                        dur_s = float(chunk.get("duration", 0)) / 10_000_000.0
+                        sentence_timings.append((offset_s, offset_s + max(0.15, dur_s), str(chunk.get("text", ""))))
+
+            # If multilingual voice emitted SentenceBoundary events, interpolate exact word windows inside each sentence
+            if not word_timings and sentence_timings:
+                for s_start, s_end, s_txt in sentence_timings:
+                    s_words = [w.strip() for w in str(s_txt or "").split() if w.strip()]
+                    if not s_words:
+                        continue
+                    span = max(0.20, s_end - s_start)
+                    total_c = sum(max(1, len(w)) for w in s_words)
+                    cur_t = s_start
+                    for w in s_words:
+                        w_dur = span * (max(1, len(w)) / total_c)
+                        word_timings.append((cur_t, cur_t + w_dur, w))
+                        cur_t += w_dur
 
             if os.path.exists(output_path) and os.path.getsize(output_path) > 1000:
                 # Eliminate dead air at 0.00s by trimming leading Edge-TTS digital silence cleanly
-                if word_timings and word_timings[0][0] > 0.08 and shutil.which("ffmpeg"):
+                if word_timings and word_timings[0][0] > 0.06 and shutil.which("ffmpeg"):
                     trim_s = max(0.0, word_timings[0][0] - 0.03)
                     trimmed_path = output_path + ".trim.mp3"
                     try:
@@ -2271,12 +2316,11 @@ def generate_trading_short_video(
         audio_path = os.path.join(tmpdir, "voice.mp3")
         video_out = os.path.join(tmpdir, "short.mp4")
 
-        # 2. Generate Natural Neural Audio + WordBoundary Timings
+        # 2. Generate Natural Neural Audio + Boundary Timings (native +0%/+0Hz avoids DSP stretch distortion)
         word_timings: List[Tuple[float, float, str]] = []
         if voice_enabled:
-            is_journal_story = config.get("format_mode") in ("instagram_5k_journal", "challenge_diary")
-            v_rate = "+1%" if is_journal_story else "+2%"
-            v_pitch = "0Hz"
+            v_rate = "+0%"
+            v_pitch = "+0Hz"
             try:
                 duration, word_timings = asyncio.run(
                     _generate_natural_audio_with_timings(config["voiceover"], audio_path, rate=v_rate, pitch=v_pitch)
@@ -2326,7 +2370,10 @@ def generate_trading_short_video(
             "-pix_fmt", "yuv420p"
         ])
         if voice_enabled and os.path.exists(audio_path):
-            ffmpeg_cmd.extend(["-c:a", "aac", "-b:a", "192k", "-shortest"])
+            ffmpeg_cmd.extend([
+                "-af", "highpass=f=85,acompressor=threshold=-20dB:ratio=2.2:attack=15:release=140,loudnorm=I=-16:TP=-1.5:LRA=9",
+                "-c:a", "aac", "-b:a", "192k", "-shortest",
+            ])
 
         ffmpeg_cmd.extend([
             "-movflags", "+faststart",
