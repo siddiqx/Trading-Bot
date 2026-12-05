@@ -50,3 +50,16 @@ def test_weekly_digest_schedule_and_dedup(mock_discord):
     # Sunday same week -> deduplicated
     sun = datetime(2026, 12, 6, 19, 0, tzinfo=timezone.utc)
     assert check_and_dispatch_weekly_digest(state, records, now_dt=sun) is False
+
+
+def test_build_channel_welcome_pinned_post():
+    from core.marketing.organic_growth import build_channel_welcome_pinned_post
+
+    text, kb = build_channel_welcome_pinned_post(vip_url="https://whop.com/checkout/test")
+    assert "@ccrs_forex_signals" in text
+    assert "FREE" in text
+    buttons = kb["inline_keyboard"][0]
+    assert buttons[0]["text"] == "🚀 Share Free Channel"
+    assert "https://t.me/share/url?" in buttons[0]["url"]
+    assert buttons[1]["url"] == "https://whop.com/checkout/test"
+

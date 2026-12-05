@@ -56,11 +56,12 @@ def format_premium_reel_caption(
     if is_educational:
         tags = f"{tags} #TradingEducation"
 
+    handle = "@" + channel_url.rstrip("/").split("/")[-1] if "t.me/" in channel_url else "@ccrs_forex_signals"
     subtle_footers = [
-        f"Chart notes & daily journal → {channel_url}",
-        f"Live market structure updates → {channel_url}",
-        f"Daily chart archive → {channel_url}",
-        f"More {display_pair} breakdowns → {channel_url}",
+        f"Free chart notes & daily journal → search {handle} on Telegram ({channel_url})",
+        f"Live market structure updates → link in bio or {handle} ({channel_url})",
+        f"Daily chart archive & setups → search {handle} on Telegram ({channel_url})",
+        f"More {display_pair} breakdowns → link in bio · {handle} ({channel_url})",
     ]
     seed = sum(ord(c) for c in f"{clean_pair}:{st}:{headline}")
     footer = subtle_footers[seed % len(subtle_footers)]
@@ -126,7 +127,7 @@ def format_instagram_journal_caption(
         f"{stats_block}\n"
         f"{clean_bullets}\n\n"
         f"{prompt}\n"
-        f"Daily chart notes & trades → {channel_url}\n\n"
+        f"Daily chart notes & full journal → link in bio\n\n"
         f"{tags}"
     )
 
@@ -152,19 +153,20 @@ def build_unique_youtube_first_comment(
     st = methodology.lower().strip()
     st_name = {"ict": "ICT", "smc": "SMC", "pa": "price action"}.get(st, "structure")
 
+    handle = "@" + channel_url.rstrip("/").split("/")[-1] if "t.me/" in channel_url else "@ccrs_forex_signals"
     if is_educational:
         templates = [
-            f"Which part of this {st_name} model do you find hardest to wait for on live charts? Chart notes: {channel_url}",
-            f"Clean {st_name} mechanics work best when paired with patience around session opens. Daily chart journal: {channel_url}",
-            f"Do you apply this {st_name} concept on the 15M or higher timeframes? More breakdowns: {channel_url}",
-            f"Consistency usually comes down to skipping low-quality setups and waiting for clean {st_name} confirmation. Notes: {channel_url}",
+            f"Which part of this {st_name} model do you find hardest to wait for on live charts? Chart notes in bio / {handle} ({channel_url})",
+            f"Clean {st_name} mechanics work best when paired with patience around session opens. Daily chart journal: {handle} ({channel_url})",
+            f"Do you apply this {st_name} concept on the 15M or higher timeframes? More breakdowns in bio · {handle} ({channel_url})",
+            f"Consistency usually comes down to skipping low-quality setups and waiting for clean {st_name} confirmation. Notes: {handle} ({channel_url})",
         ]
     else:
         templates = [
-            f"Would you enter {display_pair} on the retest here or wait for a full 15M candle close? Chart notes: {channel_url}",
-            f"Patience around {display_pair} liquidity sweeps usually saves the cleanest R:R. Daily chart archive: {channel_url}",
-            f"Keeping risk fixed and letting {display_pair} {st_name} structure confirm first is underrated. Live journal: {channel_url}",
-            f"Curious how everyone else is reading {display_pair} this week — sticking to 15M or zooming out to 1H? Notes: {channel_url}",
+            f"Would you enter {display_pair} on the retest here or wait for a full 15M candle close? Chart notes in bio / {handle} ({channel_url})",
+            f"Patience around {display_pair} liquidity sweeps usually saves the cleanest R:R. Daily chart archive: {handle} ({channel_url})",
+            f"Keeping risk fixed and letting {display_pair} {st_name} structure confirm first is underrated. Live journal: {handle} ({channel_url})",
+            f"Curious how everyone else is reading {display_pair} this week — sticking to 15M or zooming out to 1H? Notes in bio · {handle} ({channel_url})",
         ]
 
     day_salt = salt or datetime.now(timezone.utc).strftime("%Y-%m-%d-%H")

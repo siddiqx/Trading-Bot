@@ -64,6 +64,47 @@ def build_vip_channel_keyboard() -> Dict[str, Any]:
     }
 
 
+def build_channel_welcome_pinned_post(
+    vip_url: Optional[str] = None,
+    channel_handle: str = "@ccrs_forex_signals",
+) -> tuple[str, Dict[str, Any]]:
+    """
+    Builds a value-first pinned onboarding post for the free public Telegram channel
+    with 1-tap Telegram sharing so new visitors immediately see what they get.
+    """
+    clean_handle = channel_handle if str(channel_handle).startswith("@") else f"@{channel_handle}"
+    channel_url = f"https://t.me/{clean_handle.lstrip('@')}"
+    vip_link = (vip_url or TELEGRAM_VIP_INVITE_LINK or "https://whop.com/checkout/plan_AD4vSV9Uz7vyR").strip()
+    share_text = (
+        f"⚡ Free 15M/1H ICT & CCRS Forex setups + weekly audited trade journals! Join {clean_handle}:"
+    )
+    share_url = (
+        f"https://t.me/share/url?url={urllib.parse.quote(channel_url)}"
+        f"&text={urllib.parse.quote(share_text)}"
+    )
+
+    text = (
+        f"📌 <b>WELCOME TO QUANTFLOW FX ({clean_handle})</b>\n"
+        f"<i>Free Institutional 15M/1H Setups · ICT &amp; CCRS Macro Flow</i>\n\n"
+        f"<b>What you get here for FREE every week:</b>\n"
+        f"• ⚡ Live high-conviction 15M setups with exact Entry, SL &amp; TP (1:1.50R)\n"
+        f"• 📅 Daily high-impact Economic Calendar briefings\n"
+        f"• 🧠 Bite-sized ICT &amp; Liquidity Sweep masterclasses + community polls\n"
+        f"• 📊 Verified weekly performance audits (wins &amp; losses tracked transparently)\n\n"
+        f"🔔 <b>Unmute notifications</b> so you never miss a live London/NY setup.\n"
+        f"👇 <i>Share this free channel with a trader friend or explore VIP automation:</i>"
+    )
+    kb = {
+        "inline_keyboard": [
+            [
+                {"text": "🚀 Share Free Channel", "url": share_url},
+                {"text": "💎 Join VIP Club", "url": vip_link},
+            ]
+        ]
+    }
+    return text, kb
+
+
 def check_and_dispatch_weekly_digest(
     state: Dict[str, Any],
     records: Dict[str, Any],

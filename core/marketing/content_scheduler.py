@@ -306,6 +306,57 @@ def pick_structured_slot_topic(
     )
 
 
+def _publish_instagram_5k_journal_reel(
+    fallback_pair: str,
+    ref: datetime,
+    session: Optional[Session],
+) -> Dict[str, Any]:
+    """Renders and publishes a single $5,000 Prop Account Journal Reel to Instagram."""
+    from core.marketing.content_curriculum import PLAYLIST_BOT_JOURNAL
+    from core.marketing.shorts_generator import generate_trading_short_video
+    from core.marketing.social_autopublisher import (
+        format_instagram_journal_caption,
+        publish_reel_to_instagram_bytes,
+    )
+
+    ig_topic = pick_structured_slot_topic(PLAYLIST_BOT_JOURNAL, now_utc=ref, session=session)
+    ig_pair = (ig_topic or {}).get("pair") or (fallback_pair if fallback_pair != "XAUUSD" else "EURUSD")
+    ig_meth = (ig_topic or {}).get("methodology") or "smc"
+    ig_bytes, ig_meta = generate_trading_short_video(
+        pair=ig_pair,
+        timeframe="15M",
+        voice_enabled=True,
+        style=ig_meth,
+        format_mode="instagram_5k_journal",
+        strategy_topic=ig_topic,
+    )
+    if not ig_bytes:
+        return {"ok": False, "skipped": True, "reason": "no_clean_5k_setup"}
+
+    ig_stats = (ig_meta or {}).get("journal_stats")
+    ig_headline = (ig_meta or {}).get("title") or f"$5,000 Trading Journal: {ig_pair} Setup"
+    ig_caption = format_instagram_journal_caption(
+        pair=ig_pair,
+        headline=ig_headline,
+        bullets=[
+            "Waited for retail stops to sweep before entering on confirmation",
+            "Fixed $25 risk kept downside small and let winner hit +1.50R",
+            "Live account balance and episode scorecard updated above",
+        ],
+        journal_stats=ig_stats,
+    )
+    res = publish_reel_to_instagram_bytes(
+        ig_bytes,
+        caption=ig_caption,
+        filename_hint=f"{ref.strftime('%Y%m%d')}_{ig_pair}_5k_journal",
+    )
+    res["pair"] = ig_pair
+    res["methodology"] = ig_meth
+    res["topic_key"] = (ig_topic or {}).get("topic_key")
+    res["caption_preview"] = ig_caption
+    return res
+
+
 def run_automated_content_schedule(
     now_utc: Optional[datetime] = None,
     session: Optional[Session] = None,
@@ -437,45 +488,41 @@ def run_automated_content_schedule(
                 ig_res = {"ok": False, "skipped": True, "reason": "cooldown_20h_spacing"}
             elif slot_idx == 0:
                 # Instagram is strictly dedicated to $5,000 Account & Trade Journal (1x/day, pure human journal)
-                ig_topic = pick_structured_slot_topic(PLAYLIST_BOT_JOURNAL, now_utc=ref, session=session)
-                ig_pair = (ig_topic or {}).get("pair") or (pair if pair != "XAUUSD" else "EURUSD")
-                ig_meth = (ig_topic or {}).get("methodology") or "smc"
-                ig_bytes, ig_meta = generate_trading_short_video(
-                    pair=ig_pair,
-                    timeframe="15M",
-                    voice_enabled=True,
-                    style=ig_meth,
-                    format_mode="instagram_5k_journal",
-                    strategy_topic=ig_topic,
-                )
-                if ig_bytes:
-                    ig_stats = (ig_meta or {}).get("journal_stats")
-                    ig_headline = (ig_meta or {}).get("title") or f"$5,000 Trading Journal: {ig_pair} Setup"
-                    ig_caption = format_instagram_journal_caption(
-                        pair=ig_pair,
-                        headline=ig_headline,
-                        bullets=[
-                            "Waited for retail stops to sweep before entering on confirmation",
-                            "Fixed $25 risk kept downside small and let winner hit +1.50R",
-                            "Live account balance and episode scorecard updated above",
-                        ],
-                        journal_stats=ig_stats,
-                    )
-                    ig_res = publish_reel_to_instagram_bytes(
-                        ig_bytes,
-                        caption=ig_caption,
-                        filename_hint=f"{ref.strftime('%Y%m%d')}_{ig_pair}_5k_journal",
-                    )
-                else:
-                    ig_res = {"ok": False, "skipped": True, "reason": "no_clean_5k_setup"}
+                ig_res = _publish_instagram_5k_journal_reel(pair, ref, session)
             else:
                 ig_res = {"ok": False, "skipped": True, "reason": "instagram_1_per_day_cap"}
-            platforms = []
-            if yt_res.get("ok"):
-                platforms.append("youtube_shorts")
-            if ig_res.get("ok"):
-                platforms.append("instagram_reels")
-            ext_ids = [x for x in (yt_res.get("video_id"), ig_res.get("media_id")) if x]
+
+            yt_ok = bool(yt_res.get("ok"))
+            ig_ok = bool(ig_res.get("ok"))
+            if yt_ok and ig_ok and not dry_run:
+                # Both platforms published distinct content: log YouTube topic on DAILY_ANALYSIS and IG topic separately
+                record_content_publication(
+                    post_kind="MORNING_JOURNAL",
+                    pair=ig_res.get("pair") or pair,
+                    methodology=ig_res.get("methodology") or "smc",
+                    topic_key=ig_res.get("topic_key") or f"morning_5k_journal_{ref.strftime('%Y%m%d')}",
+                    platform="instagram_reels",
+                    caption_preview=ig_res.get("caption_preview") or "",
+                    external_post_id=ig_res.get("media_id"),
+                    now_utc=ref,
+                    session=session,
+                )
+                logged_platform = "youtube_shorts"
+                logged_topic_key = (topic or {}).get("topic_key")
+                logged_ext = yt_res.get("video_id")
+            elif ig_ok and not yt_ok:
+                logged_platform = "instagram_reels"
+                logged_topic_key = ig_res.get("topic_key") or (topic or {}).get("topic_key")
+                logged_ext = ig_res.get("media_id")
+            elif yt_ok:
+                logged_platform = "youtube_shorts"
+                logged_topic_key = (topic or {}).get("topic_key")
+                logged_ext = yt_res.get("video_id")
+            else:
+                logged_platform = "local_render"
+                logged_topic_key = (topic or {}).get("topic_key")
+                logged_ext = None
+
             c_hash = (
                 "dry_run"
                 if dry_run
@@ -483,10 +530,10 @@ def run_automated_content_schedule(
                     post_kind="DAILY_ANALYSIS",
                     pair=pair,
                     methodology=methodology,
-                    topic_key=(topic or {}).get("topic_key"),
-                    platform=",".join(platforms) if platforms else "local_render",
+                    topic_key=logged_topic_key,
+                    platform=logged_platform,
                     caption_preview=caption,
-                    external_post_id="|".join(ext_ids) if ext_ids else None,
+                    external_post_id=logged_ext,
                     now_utc=ref,
                     session=session,
                 )
@@ -600,6 +647,30 @@ def run_automated_content_schedule(
                     "youtube": yt_res,
                     "instagram": ig_res,
                 }
+
+    if slot_norm == "weekend":
+        ig_allowed = can_publish_to_platform(
+            "instagram_reels", min_hours=INSTAGRAM_MIN_SPACING_HOURS, now_utc=ref, session=session
+        )
+        if dry_run:
+            summary["weekend_instagram_journal"] = {"ok": False, "skipped": True, "reason": "dry_run"}
+        elif not ig_allowed:
+            summary["weekend_instagram_journal"] = {"ok": False, "skipped": True, "reason": "cooldown_20h_spacing"}
+        else:
+            wk_ig = _publish_instagram_5k_journal_reel(pair_a, ref, session)
+            if wk_ig.get("ok"):
+                record_content_publication(
+                    post_kind="WEEKEND_JOURNAL",
+                    pair=wk_ig.get("pair") or pair_a,
+                    methodology=wk_ig.get("methodology") or "smc",
+                    topic_key=wk_ig.get("topic_key") or f"weekend_5k_journal_{ref.strftime('%Y%m%d')}",
+                    platform="instagram_reels",
+                    caption_preview=wk_ig.get("caption_preview") or "",
+                    external_post_id=wk_ig.get("media_id"),
+                    now_utc=ref,
+                    session=session,
+                )
+            summary["weekend_instagram_journal"] = wk_ig
 
     return summary
 

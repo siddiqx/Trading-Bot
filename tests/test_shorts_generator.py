@@ -629,9 +629,10 @@ class TestShortsGenerator(unittest.TestCase):
         self.assertIn("half a percent", sample)
         self.assertIn("Dollar Yen", sample)
 
-        natural = _humanize_voiceover_text("Do not BUY early. Here is why it is cleaner.")
+        natural = _humanize_voiceover_text("Do not BUY early. Here is why it is cleaner at 10:00.")
         self.assertIn("Don't buy early.", natural)
-        self.assertIn("Here's why it's cleaner.", natural)
+        self.assertIn("Here's why it's cleaner at 10 o'clock.", natural)
+        self.assertNotIn(":", natural)
 
     def test_journal_zero_bot_or_tech_jargon_and_includes_live_balance(self):
         """$5K Trading Journal narration, points, and captions must have ZERO bot/Python/quant/automated words and report live balance."""

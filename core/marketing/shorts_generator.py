@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 import matplotlib
@@ -701,11 +702,15 @@ STRATEGY_TOPIC_POOL: List[Dict[str, Any]] = [
 ]
 
 
+_JOURNAL_SNAPSHOT_CACHE: Dict[str, Any] = {"ts": 0.0, "data": None}
+
+
 def _clean_topic_for_speech(name: str) -> str:
-    """Strips redundant $5K prefixes, bracketed tickers, and colons for natural spoken narration."""
+    """Strips redundant episode/journal prefixes, bracketed tickers, and colons for natural spoken narration."""
     clean = str(name or "").strip()
     clean = re.sub(r"^\$5K\s+(?:Quant\s+Bot|Trading)\s+Journal:\s*", "", clean, flags=re.IGNORECASE)
     clean = re.sub(r"^\$5,000\s+(?:Quant\s+Bot|Trading)\s+Journal:\s*", "", clean, flags=re.IGNORECASE)
+    clean = re.sub(r"^ICT\s+Complete\s+Course\s+Ep\.\s*\d+:\s*", "", clean, flags=re.IGNORECASE)
     clean = re.sub(r"\s*\([A-Z0-9/+\-\s]{3,16}\)", "", clean)
     clean = clean.replace(":", ",").replace("+", " ")
     return re.sub(r"\s+", " ", clean).strip()
@@ -717,7 +722,7 @@ def get_live_journal_snapshot(
 ) -> Dict[str, Any]:
     """
     Collects read-only live $5,000 challenge balance & episode performance stats
-    without exposing any technical/bot implementation details.
+    without exposing any technical/bot implementation details (60s TTL cache outside tests).
     """
     risk_usd = 25.0
     start_bal = 5000.0
@@ -737,44 +742,60 @@ def get_live_journal_snapshot(
     is_test = bool(os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules)
 
     if not is_test:
-        try:
-            from market_scanner import load_trade_records
-            rec = load_trade_records()
-            completed = rec.get("completed_trades", []) or []
-            decided = [t for t in completed if t.get("outcome") in ("WIN", "LOSS", "BREAK_EVEN")]
-            wins = sum(1 for t in decided if t.get("outcome") == "WIN")
-            losses = sum(1 for t in decided if t.get("outcome") == "LOSS")
-            completed_pnl = sum(float(t.get("realized_r", 0.0)) * risk_usd for t in decided)
-            if decided:
-                episode = max(1, len(decided))
-                current_balance = round(start_bal + completed_pnl, 2)
-        except Exception:
-            pass
+        now_ts = time.time()
+        cached = _JOURNAL_SNAPSHOT_CACHE.get("data")
+        if cached and (now_ts - float(_JOURNAL_SNAPSHOT_CACHE.get("ts") or 0.0)) < 60.0:
+            wins = int(cached["wins"])
+            losses = int(cached["losses"])
+            episode = int(cached["episode"])
+            current_balance = float(cached["current_balance"])
+        else:
+            try:
+                from market_scanner import load_trade_records
+                rec = load_trade_records()
+                completed = rec.get("completed_trades", []) or []
+                decided = [t for t in completed if t.get("outcome") in ("WIN", "LOSS", "BREAK_EVEN")]
+                wins = sum(1 for t in decided if t.get("outcome") == "WIN")
+                losses = sum(1 for t in decided if t.get("outcome") == "LOSS")
+                completed_pnl = sum(float(t.get("realized_r", 0.0)) * risk_usd for t in decided)
+                if decided:
+                    episode = max(1, len(decided))
+                    current_balance = round(start_bal + completed_pnl, 2)
+            except Exception:
+                pass
 
-        # Only override computed $5K ledger balance with equity cache if cache is for the ~$5K account
-        try:
-            eq_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "live_equity_cache.json")
-            if os.path.exists(eq_path):
-                with open(eq_path, "r") as ef:
-                    eq_data = json.load(ef)
-                raw_bal = float(eq_data.get("balance") or eq_data.get("equity") or 0.0)
-                if raw_bal > 0 and abs(raw_bal - start_bal) < 2500.0:
-                    current_balance = round(raw_bal, 2)
-        except Exception:
-            pass
+            # Only override computed $5K ledger balance with equity cache if cache is for the ~$5K account
+            try:
+                eq_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "live_equity_cache.json")
+                if os.path.exists(eq_path):
+                    with open(eq_path, "r") as ef:
+                        eq_data = json.load(ef)
+                    raw_bal = float(eq_data.get("balance") or eq_data.get("equity") or 0.0)
+                    if raw_bal > 0 and abs(raw_bal - start_bal) < 2500.0:
+                        current_balance = round(raw_bal, 2)
+            except Exception:
+                pass
 
-        try:
-            from app.database.models import ContentPublicationLogModel
-            from core.persistence import _session_scope
-            with _session_scope(None) as db:
-                ig_posts = (
-                    db.query(ContentPublicationLogModel)
-                    .filter(ContentPublicationLogModel.platform.contains("instagram"))
-                    .count()
-                )
-                episode = max(episode, ig_posts + 1)
-        except Exception:
-            pass
+            try:
+                from app.database.models import ContentPublicationLogModel
+                from core.persistence import _session_scope
+                with _session_scope(None) as db:
+                    ig_posts = (
+                        db.query(ContentPublicationLogModel)
+                        .filter(ContentPublicationLogModel.platform.contains("instagram"))
+                        .count()
+                    )
+                    episode = max(episode, ig_posts + 1)
+            except Exception:
+                pass
+
+            _JOURNAL_SNAPSHOT_CACHE["ts"] = now_ts
+            _JOURNAL_SNAPSHOT_CACHE["data"] = {
+                "wins": wins,
+                "losses": losses,
+                "episode": episode,
+                "current_balance": current_balance,
+            }
 
     total_trades = wins + losses
     if total_trades > 0:
@@ -1938,6 +1959,7 @@ def _humanize_voiceover_text(script_text: str) -> str:
         (r"\bSELL\b", "sell"),
         (r"\$([0-9][0-9,]*)", r"\1 dollars"),
         (r"(\d+(?:\.\d+)?)%", r"\1 percent"),
+        (r"\b(\d{1,2}):00\b", r"\1 o'clock"),
         (r"\s*\(\s*", ", "),
         (r"\s*\)\s*", " "),
     ]

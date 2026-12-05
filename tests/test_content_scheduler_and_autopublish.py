@@ -558,4 +558,36 @@ def test_youtube_excludes_5k_journal_while_instagram_keeps_clean_human_journal(d
         assert forbidden not in cap_body
 
 
+def test_weekend_slot_publishes_instagram_5k_journal_when_enabled(db_session, monkeypatch):
+    from core.marketing.content_scheduler import run_automated_content_schedule
+
+    monkeypatch.delenv("ENABLE_YOUTUBE_AUTOPOST", raising=False)
+    monkeypatch.setattr(
+        "core.marketing.shorts_generator.generate_trading_short_video",
+        lambda **kwargs: (
+            b"fake_mp4_bytes",
+            {"ig_caption": "cap", "title": (kwargs.get("strategy_topic") or {}).get("title", "Journal Ep")},
+        ),
+    )
+    monkeypatch.setattr(
+        "core.marketing.social_autopublisher.publish_reel_to_instagram_bytes",
+        lambda *a, **kw: {"ok": True, "media_id": "ig_wk_1"},
+    )
+
+    sat = datetime(2026, 12, 12, 14, 15, tzinfo=timezone.utc)
+    res_sat = run_automated_content_schedule(now_utc=sat, session=db_session, slot="auto")
+    assert res_sat["slot"] == "weekend"
+    assert res_sat["daily_published"] == []
+    assert res_sat["education_published"]["instagram"]["reason"] == "instagram_5k_journal_only"
+    assert res_sat["weekend_instagram_journal"]["ok"] is True
+    assert res_sat["weekend_instagram_journal"]["media_id"] == "ig_wk_1"
+
+    # Second call 2 hours later must respect 20h Instagram spacing cooldown
+    sat_later = datetime(2026, 12, 12, 16, 15, tzinfo=timezone.utc)
+    res_later = run_automated_content_schedule(now_utc=sat_later, session=db_session, slot="weekend", include_education=False)
+    assert res_later["weekend_instagram_journal"]["skipped"] is True
+    assert res_later["weekend_instagram_journal"]["reason"] == "cooldown_20h_spacing"
+
+
+
 
