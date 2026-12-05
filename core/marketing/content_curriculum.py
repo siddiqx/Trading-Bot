@@ -295,21 +295,21 @@ _QUIZ_PAIRS = ["XAUUSD", "USDJPY", "EURUSD"]
 
 
 # ---------------------------------------------------------------------------
-# 6. QUANTFLOW $5K BOT & LIVE MARKET JOURNAL (24 Topics)
+# 6. $5,000 TRADING JOURNAL (24 Human Execution & Risk Journal Topics)
 # ---------------------------------------------------------------------------
 _BOT_JOURNAL_SPECS = [
-    ("ccrs_1h_macro_flow", "1H CCRS Macro Flow + 15M Execution", "ict", "ict",
-     "First check the one hour currency strength flow, then drop to the fifteen minute chart for a clean sweep and pullback entry."),
-    ("atr_stop_protection", "2.0x ATR Dynamic Stop Floor (15+ Pips)", "pa", "pa",
-     "Place your stop two ATR beyond swing invalidation so normal spread spikes never clip a valid trade."),
-    ("vol_cushion_trailing", "Volatility Cushion Trailing (+1.20R / +1.50R)", "smc", "smc",
-     "Cut risk in half once price reaches plus one point two R, then lock profit cleanly at one point five R."),
-    ("prop_risk_050", "0.50% Fixed Prop Firm Risk Discipline", "pa", "ind_ema",
-     "Size every setup dynamically so whether your stop is fifteen or twenty-five pips, cash risk stays strictly at half a percent."),
-    ("liquidity_sweep_bot", "Automated 15M Liquidity Sweep Entry", "ict", "ict",
-     "Let retail breakout traders get wicked first, then enter only on the confirmed fifteen minute candle close back inside."),
-    ("order_block_bot_rule", "Systematic Order Block Filter on 15M", "smc", "smc",
-     "Skip random zones mid-range and enter only at clean fifteen minute order blocks backed by a higher timeframe sweep."),
+    ("ccrs_1h_macro_flow", "1H Direction + 15M Sweep Entry", "ict", "ict",
+     "First check the one hour trend direction, then drop to the fifteen minute chart for a clean sweep and pullback entry."),
+    ("atr_stop_protection", "Wide Stop Placement Beyond Wicks", "pa", "pa",
+     "Place your stop safely beyond swing invalidation so normal spread spikes never knock you out early."),
+    ("vol_cushion_trailing", "Smart Profit Lock After +1.20R", "smc", "smc",
+     "Trim risk once price expands into profit, then trail cleanly toward the one point five R target."),
+    ("prop_risk_050", "Strict $25 Fixed Risk Discipline", "pa", "ind_ema",
+     "Adjust lot size to your stop width so every single trade risks the exact same twenty-five dollars."),
+    ("liquidity_sweep_bot", "Patient 15M Stop Sweep Reclaim", "ict", "ict",
+     "Let impatient breakout buyers get trapped first, then enter only on the confirmed fifteen minute close."),
+    ("order_block_bot_rule", "Clean Order Block Pullback Setup", "smc", "smc",
+     "Skip messy mid-range candles and wait patiently for price to tap a fresh structure zone."),
 ]
 
 
@@ -446,26 +446,26 @@ def _build_curriculum() -> List[Dict[str, Any]]:
                 ),
             })
 
-    # 6. QuantFlow $5K Bot & Live Journal (6 specs x 4 pairs = 24 topics)
+    # 6. $5,000 Trading Journal (6 specs x 4 pairs = 24 topics)
     for b_idx, (bkey, bname, meth, cmode, bcore) in enumerate(_BOT_JOURNAL_SPECS):
         for pair in ("EURUSD", "USDCAD", "USDCHF", "AUDUSD"):
             topics.append({
                 "topic_key": f"bot_{bkey}_{pair.lower()}",
                 "playlist": PLAYLIST_BOT_JOURNAL,
                 "episode_num": None,
-                "badge": f"$5K BOT JOURNAL · {pair}",
-                "hook": f"$5K PROP BOT: {bname.upper()[:22]}",
-                "title": f"$5K Quant Bot Journal: {bname} ({pair})",
+                "badge": f"$5K ACCOUNT JOURNAL · {pair}",
+                "hook": f"$5K JOURNAL: {bname.upper()[:24]}",
+                "title": f"$5,000 Trading Journal: {bname} ({pair})",
                 "pair": pair,
                 "methodology": meth,
                 "chart_mode": cmode,
                 "core": bcore,
                 "steps": _make_steps(
-                    ("1. 1H CCRS FLOW", "Macro Currency Filter", "Python scanner checks 7-FX strength", (0, 229, 255)),
-                    ("2. 15M PRECISION", "Liquidity + Pullback", "Waits for confirmed candle close", (255, 179, 0)),
-                    ("3. SIZING ENGINE", "0.50% Fixed Cash Risk", "Dynamic lots via 2.0x ATR stop", (41, 98, 255)),
-                    ("4. RISK GUARD", "Volatility Cushion", "Trailing lock at +1.20R and +1.50R", (0, 230, 118)),
-                    ("5. TRANSPARENCY", "Tracked in Telegram", "Full signals & results shared free", (255, 215, 0)),
+                    ("1. HIGHER TF BIAS", "Checked 1H Structure", "Marked clean trend & key levels first", (0, 229, 255)),
+                    ("2. PATIENCE · SWEEP", "Waited for Trap", "Let impatient entries get wicked out", (255, 179, 0)),
+                    ("3. ENTRY · $25 RISK", "Confirmed 15M Close", "Fixed half-percent risk protects account", (41, 98, 255)),
+                    ("4. MANAGEMENT", "Trailed After Expansion", "Protected gains without panicking", (0, 230, 118)),
+                    ("5. RESULT · LOGGED", "Episode Stats Updated", "Follow to track the live balance", (255, 215, 0)),
                 ),
             })
 

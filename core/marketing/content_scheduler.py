@@ -366,9 +366,10 @@ def run_automated_content_schedule(
     rotated_pool = pool[day_offset:] + pool[:day_offset]
     pair_a, pair_b = rotated_pool[0], rotated_pool[1] if len(rotated_pool) > 1 else rotated_pool[0]
 
-    # Balanced daily playlist rotation (zero random guessing)
-    action_playlists = [PLAYLIST_STRATEGIES, PLAYLIST_QUIZ, PLAYLIST_BOT_JOURNAL]
+    # Balanced daily YouTube playlist rotation ($5K journal reserved exclusively for Instagram)
+    action_playlists = [PLAYLIST_STRATEGIES, PLAYLIST_QUIZ, PLAYLIST_TRAPS]
     edu_playlists = [PLAYLIST_ICT_COURSE, PLAYLIST_HOW_TO, PLAYLIST_TRAPS]
+    yt_format_choices = [m for m in VIRAL_FORMAT_MODES if m != "challenge_diary"] or ["strategy_blueprint"]
 
     run_daily = slot_norm in ("all", "morning")
     run_edu = include_education and slot_norm in ("all", "evening", "weekend")
@@ -378,14 +379,23 @@ def run_automated_content_schedule(
         for slot_idx, (pair, methodology) in enumerate(daily_targets):
             if not can_publish_daily_analysis(pair, methodology, now_utc=ref, session=session):
                 continue
+            enforce_spacing = slot_norm in ("morning", "evening", "weekend")
+            yt_allowed = can_publish_to_platform(
+                "youtube_shorts", min_hours=YOUTUBE_MIN_SPACING_HOURS, now_utc=ref, session=session
+            )
+            ig_allowed = can_publish_to_platform(
+                "instagram_reels", min_hours=INSTAGRAM_MIN_SPACING_HOURS, now_utc=ref, session=session
+            )
+            if enforce_spacing and not yt_allowed and not ig_allowed:
+                logger.info("Skipping %s slot for %s: both YouTube (8h) and Instagram (20h) cooldowns active.", slot_norm, pair)
+                continue
             target_playlist = action_playlists[(ref.timetuple().tm_yday + slot_idx) % len(action_playlists)]
             topic = pick_structured_slot_topic(target_playlist, now_utc=ref, session=session)
             topic_pair = pair if slot_norm == "all" else (topic or {}).get("pair", pair)
             topic_meth = methodology if slot_norm == "all" else (topic or {}).get("methodology", methodology)
-            fmt_mode = "chart_quiz" if target_playlist == PLAYLIST_QUIZ else (
-                "challenge_diary" if target_playlist == PLAYLIST_BOT_JOURNAL else
-                VIRAL_FORMAT_MODES[(ref.timetuple().tm_yday + slot_idx) % len(VIRAL_FORMAT_MODES)]
-            )
+            fmt_mode = "chart_quiz" if target_playlist == PLAYLIST_QUIZ else yt_format_choices[
+                (ref.timetuple().tm_yday + slot_idx) % len(yt_format_choices)
+            ]
             v_bytes, short_meta = generate_trading_short_video(
                 pair=topic_pair,
                 timeframe="15M",
@@ -409,16 +419,6 @@ def run_automated_content_schedule(
                 bullets=bullets,
                 is_educational=False,
             )
-            enforce_spacing = slot_norm in ("morning", "evening", "weekend")
-            yt_allowed = can_publish_to_platform(
-                "youtube_shorts", min_hours=YOUTUBE_MIN_SPACING_HOURS, now_utc=ref, session=session
-            )
-            ig_allowed = can_publish_to_platform(
-                "instagram_reels", min_hours=INSTAGRAM_MIN_SPACING_HOURS, now_utc=ref, session=session
-            )
-            if enforce_spacing and not yt_allowed and not ig_allowed:
-                logger.info("Skipping %s slot for %s: both YouTube (8h) and Instagram (20h) cooldowns active.", slot_norm, topic_pair)
-                continue
             if dry_run:
                 yt_res = {"ok": False, "skipped": True, "reason": "dry_run"}
             elif not yt_allowed:
@@ -431,15 +431,12 @@ def run_automated_content_schedule(
                     playlist_title=target_playlist,
                     first_comment=build_unique_youtube_first_comment(topic_pair, topic_meth, is_educational=False),
                 )
-            ig_allowed = can_publish_to_platform(
-                "instagram_reels", min_hours=INSTAGRAM_MIN_SPACING_HOURS, now_utc=ref, session=session
-            )
             if dry_run:
                 ig_res = {"ok": False, "skipped": True, "reason": "dry_run"}
             elif not ig_allowed:
                 ig_res = {"ok": False, "skipped": True, "reason": "cooldown_20h_spacing"}
             elif slot_idx == 0:
-                # Instagram is strictly dedicated to $5,000 Account & Trade Journal (1x/day, human-tuned voice)
+                # Instagram is strictly dedicated to $5,000 Account & Trade Journal (1x/day, pure human journal)
                 ig_topic = pick_structured_slot_topic(PLAYLIST_BOT_JOURNAL, now_utc=ref, session=session)
                 ig_pair = (ig_topic or {}).get("pair") or (pair if pair != "XAUUSD" else "EURUSD")
                 ig_meth = (ig_topic or {}).get("methodology") or "smc"
@@ -452,15 +449,17 @@ def run_automated_content_schedule(
                     strategy_topic=ig_topic,
                 )
                 if ig_bytes:
-                    ig_headline = (ig_meta or {}).get("title") or f"$5,000 Account Journal: {ig_pair} Trade"
+                    ig_stats = (ig_meta or {}).get("journal_stats")
+                    ig_headline = (ig_meta or {}).get("title") or f"$5,000 Trading Journal: {ig_pair} Setup"
                     ig_caption = format_instagram_journal_caption(
                         pair=ig_pair,
                         headline=ig_headline,
                         bullets=[
-                            "Fixed 0.50% risk ($25 max) per $5K challenge setup",
-                            "Waited for clean liquidity sweep + 15M confirmation",
-                            "1:1.50R target logged transparently in Telegram",
+                            "Waited for retail stops to sweep before entering on confirmation",
+                            "Fixed $25 risk kept downside small and let winner hit +1.50R",
+                            "Live account balance and episode scorecard updated above",
                         ],
+                        journal_stats=ig_stats,
                     )
                     ig_res = publish_reel_to_instagram_bytes(
                         ig_bytes,

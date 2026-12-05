@@ -1391,13 +1391,14 @@ def dispatch_automated_market_content(
                     if ig_bytes:
                         ig_journal_caption = format_instagram_journal_caption(
                             pair=pair,
-                            headline=f"$5K Account Trade: {display_pair} {direction}",
+                            headline=f"$5,000 Account Journal: {display_pair} {direction}",
                             bullets=[
-                                f"Status: {status} on 15M liquidity + structure confirmation",
-                                "Fixed 0.50% risk ($25) with 2.0x ATR protected stop",
-                                "Full $5,000 challenge journal tracked live in Telegram",
+                                f"Setup status: {status} after sweep and confirmation",
+                                "Fixed $25 risk kept downside small and protected capital",
+                                "Full live balance and episode scorecard logged above",
                             ],
                             direction=direction,
+                            journal_stats=(ig_meta or {}).get("journal_stats"),
                         )
                         ig_res = publish_reel_to_instagram_bytes(
                             ig_bytes,

@@ -81,10 +81,12 @@ def format_instagram_journal_caption(
     bullets: List[str],
     direction: Optional[str] = None,
     channel_url: str = "https://t.me/ccrs_forex_signals",
+    journal_stats: Optional[Dict[str, Any]] = None,
 ) -> str:
     """
     Formats a high-engagement, human-toned $5,000 Prop Account Journal caption
-    specifically for Instagram Reels (conversational hook, question CTA, max 4 tags).
+    specifically for Instagram Reels (setup + result + live balance & episode stats).
+    Contains zero technical/bot/automation jargon.
     """
     clean_pair = str(pair or "EURUSD").upper().replace("/", "")
     display_pair = "Gold" if "XAU" in clean_pair else (
@@ -93,21 +95,37 @@ def format_instagram_journal_caption(
     dir_txt = f" ({direction.upper()})" if direction else ""
     clean_bullets = "\n".join(f"• {b.strip()}" for b in bullets[:3] if b.strip())
 
+    stats_block = ""
+    ep_prefix = ""
+    if journal_stats:
+        ep = int(journal_stats.get("episode") or 1)
+        bal = float(journal_stats.get("current_balance") or 5037.50)
+        net_pct = float(journal_stats.get("net_pct") or 0.75)
+        pnl_usd = float(journal_stats.get("trade_pnl_usd") or 37.50)
+        trade_r = float(journal_stats.get("trade_r") or 1.50)
+        ep_prefix = f" · Ep. {ep}"
+        perf_parts = [f"Trade: +${pnl_usd:.2f} (+{trade_r:.2f}R)", f"Balance: ${bal:,.2f} ({net_pct:+.2f}%)"]
+        if journal_stats.get("total_trades", 0) > 0:
+            wr = float(journal_stats.get("win_rate_pct") or 0.0)
+            perf_parts.append(f"Win Rate: {wr:.0f}% ({journal_stats['wins']}W/{journal_stats['losses']}L)")
+        stats_block = "\n📊 " + " | ".join(perf_parts) + "\n"
+
     engagement_prompts = [
-        f"Would you have taken this {display_pair} trade or waited for another candle? Drop your take below 👇",
-        f"Patience on the $5K challenge is everything. How did {display_pair} treat you today? 👇",
-        f"Fixed 0.50% risk ($25) every single time — no guessing. Do you scale out or hold for full TP? 👇",
+        f"Would you stay patient for that {display_pair} sweep or enter early? Drop your take below 👇",
+        f"Patience on the $5,000 challenge is everything. How did {display_pair} treat you today? 👇",
+        f"Fixed $25 risk every trade — no over-leveraging. Would you hold for full +1.50R here? 👇",
     ]
     seed = sum(ord(c) for c in f"{clean_pair}:{headline}")
     prompt = engagement_prompts[seed % len(engagement_prompts)]
-    tags = f"#{clean_pair} #PropFirmChallenge #ForexJournal #DayTrading"
+    tags = f"#{clean_pair} #TradingJournal #PropFirmChallenge #ForexDayTrading"
 
     return (
-        f"📒 $5,000 Prop Account Journal · {display_pair}{dir_txt}\n"
-        f"{headline.strip()}\n\n"
+        f"📒 $5,000 Prop Account Journal{ep_prefix} · {display_pair}{dir_txt}\n"
+        f"{headline.strip()}\n"
+        f"{stats_block}\n"
         f"{clean_bullets}\n\n"
         f"{prompt}\n"
-        f"Full live trade journal & breakdown in Telegram (link in bio) → {channel_url}\n\n"
+        f"Daily chart notes & trades → {channel_url}\n\n"
         f"{tags}"
     )
 

@@ -583,7 +583,7 @@ class TestShortsGenerator(unittest.TestCase):
             self.assertFalse(vo.endswith("..."), f"Truncated voiceover in {playlist}: {vo}")
             self.assertNotIn("telegram", vo.lower(), f"Telegram plug in audio for {playlist}: {vo}")
             self.assertTrue(
-                any(k in vo.lower() for k in ("double-tap", "comment", "subscribe")),
+                any(k in vo.lower() for k in ("double-tap", "tap like", "tap heart", "comment", "subscribe")),
                 f"Missing engagement CTA in {playlist}: {vo}",
             )
 
@@ -624,6 +624,46 @@ class TestShortsGenerator(unittest.TestCase):
         self.assertIn("two A T R", sample)
         self.assertIn("half a percent", sample)
         self.assertIn("Dollar Yen", sample)
+
+    def test_journal_zero_bot_or_tech_jargon_and_includes_live_balance(self):
+        """$5K Trading Journal narration, points, and captions must have ZERO bot/Python/quant/automated words and report live balance."""
+        from core.marketing.content_curriculum import CURRICULUM_TOPICS, PLAYLIST_BOT_JOURNAL
+        from core.marketing.shorts_generator import (
+            _humanize_voiceover_text,
+            apply_viral_format_to_script,
+            get_script_for_pair_and_style,
+        )
+
+        bot_topics = [t for t in CURRICULUM_TOPICS if t["playlist"] == PLAYLIST_BOT_JOURNAL]
+        forbidden_words = ("python", "quant", "bot", "automated", "engine", "algorithm", "ccrs", "system")
+
+        for topic in bot_topics:
+            for field_text in (topic["title"], topic["core"], topic["hook"], topic["badge"], str(topic["steps"])):
+                for word in forbidden_words:
+                    self.assertNotIn(word, field_text.lower(), f"Forbidden '{word}' in journal topic: {field_text}")
+
+        sample_trade = {"pair": "EURUSD", "direction": "LONG", "realized_r": 1.50, "outcome": "WIN"}
+        base = get_script_for_pair_and_style("EURUSD", style="smc", direction="LONG")
+        res = apply_viral_format_to_script(
+            base, "EURUSD", style="smc", format_mode="instagram_5k_journal", strategy_topic=bot_topics[0], trade=sample_trade
+        )
+        spoken = _humanize_voiceover_text(res["voiceover"])
+        all_journal_text = " ".join([
+            res["title"],
+            res["hook_banner"],
+            res["cta_banner"],
+            res["voiceover"],
+            spoken,
+            " ".join(" ".join(map(str, p[:3])) for p in res["points"]),
+        ]).lower()
+        for word in forbidden_words:
+            self.assertNotIn(word, all_journal_text, f"Forbidden technical word '{word}' leaked into journal: {all_journal_text}")
+
+        self.assertIn("journal_stats", res)
+        self.assertIn("episode", res["journal_stats"])
+        self.assertIn("current_balance", res["journal_stats"])
+        self.assertTrue(any("BALANCE" in p[0] for p in res["points"]))
+        self.assertIn("balance", spoken.lower())
 
 
 if __name__ == "__main__":

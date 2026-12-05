@@ -504,3 +504,58 @@ def test_platform_cooldown_prevents_sequential_burst_uploads(db_session, monkeyp
     assert res_blocked["education_published"] is None
 
 
+def test_youtube_excludes_5k_journal_while_instagram_keeps_clean_human_journal(db_session, monkeypatch):
+    from core.marketing.content_curriculum import PLAYLIST_BOT_JOURNAL
+    from core.marketing.content_scheduler import run_automated_content_schedule
+    from core.marketing.social_autopublisher import format_instagram_journal_caption
+
+    monkeypatch.delenv("ENABLE_YOUTUBE_AUTOPOST", raising=False)
+    monkeypatch.delenv("ENABLE_INSTAGRAM_AUTOPOST", raising=False)
+    captured_calls = []
+
+    def _fake_gen(**kwargs):
+        captured_calls.append(kwargs)
+        return b"fake_mp4_bytes", {
+            "ig_caption": "cap",
+            "title": "Clean Setup",
+            "journal_stats": {
+                "episode": 4,
+                "current_balance": 5112.50,
+                "trade_pnl_usd": 37.50,
+                "trade_r": 1.50,
+                "net_pct": 2.25,
+                "win_rate_pct": 75.0,
+                "wins": 3,
+                "losses": 1,
+                "total_trades": 4,
+            },
+        }
+
+    monkeypatch.setattr("core.marketing.shorts_generator.generate_trading_short_video", _fake_gen)
+
+    # Run across 7 distinct mornings to ensure YouTube NEVER picks PLAYLIST_BOT_JOURNAL or challenge_diary
+    for day in range(1, 8):
+        dt = datetime(2026, 12, day, 12, 15, tzinfo=timezone.utc)
+        res = run_automated_content_schedule(now_utc=dt, session=db_session, slot="morning")
+        for item in res["daily_published"]:
+            assert item["playlist"] != PLAYLIST_BOT_JOURNAL
+
+    yt_calls = [c for c in captured_calls if c.get("format_mode") != "instagram_5k_journal"]
+    assert yt_calls and all(c.get("format_mode") != "challenge_diary" for c in yt_calls)
+
+    cap = format_instagram_journal_caption(
+        pair="EURUSD",
+        headline="$5,000 Trading Journal Ep. 4: EUR/USD BUY",
+        bullets=["Waited for sweep", "Fixed $25 risk", "Hit +1.50R target"],
+        direction="LONG",
+        journal_stats={"episode": 4, "current_balance": 5112.50, "trade_pnl_usd": 37.50, "trade_r": 1.50, "net_pct": 2.25, "win_rate_pct": 75.0, "wins": 3, "losses": 1, "total_trades": 4},
+    )
+    assert "Ep. 4" in cap
+    assert "$5,112.50" in cap
+    assert "Win Rate: 75%" in cap
+    cap_body = cap.split("https://")[0].lower()
+    for forbidden in ("python", "quant", "bot", "automated", "ccrs", "algorithm", "engine"):
+        assert forbidden not in cap_body
+
+
+
