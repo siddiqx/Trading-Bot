@@ -1599,7 +1599,23 @@ def render_progressive_candle_charts(
     bars = bars.reset_index(drop=True)
     start_bar = max(5, sweep_idx - 2)
     end_bar = len(bars)
+    mid_sweep_bar = min(entry_idx, sweep_idx + max(1, (entry_idx - sweep_idx) // 2))
     cmode = (chart_mode or st or "smc").lower().strip()
+
+    def _lifecycle_alpha(
+        bar_k: float,
+        appear_k: float,
+        fade_start_k: Optional[float] = None,
+        fade_len: float = 2.5,
+    ) -> float:
+        """Gradual fade-in / fade-out alpha [0.0..1.0] so completed analysis vacates space for the next step."""
+        if bar_k < appear_k:
+            return 0.0
+        in_alpha = min(1.0, (bar_k - appear_k + 1.0) / 1.5)
+        if fade_start_k is None or bar_k <= fade_start_k:
+            return in_alpha
+        out_alpha = max(0.0, 1.0 - (bar_k - fade_start_k) / max(1.0, fade_len))
+        return min(in_alpha, out_alpha)
 
     close_series = pd.Series(closes, dtype=float)
     ema20_vals = close_series.ewm(span=20, adjust=False).mean().values
@@ -1615,22 +1631,29 @@ def render_progressive_candle_charts(
         fig, ax = plt.subplots(figsize=(10.8, 16.5), dpi=80, facecolor="#0d1117")
         ax.set_facecolor("#0d1117")
 
-        # 1. Baseline Reference Line (placed left of sweep to avoid zone/entry collisions)
-        if st == "pa":
-            pool_label = "Key Support Level" if is_long else "Key Resistance Level"
-        elif st == "ict":
-            pool_label = "Draw on Liquidity (SSL)" if is_long else "Draw on Liquidity (BSL)"
-        else:  # smc
-            pool_label = "Sell-Side Liquidity (SSL)" if is_long else "Buy-Side Liquidity (BSL)"
+        # Step-by-step gradual analysis lifecycle: old overlays slowly fade out as the next step enters
         x_left = max(0, sweep_idx - 16)
         pool_x0 = max(x_left + 1, sweep_idx - 12)
-        ax.plot([pool_x0, sweep_idx + 1.5], [eq_level, eq_level], color="#787b86", linestyle="--", linewidth=1.8, alpha=0.75)
-        ax.text(pool_x0, eq_level + (risk_dist * 0.06 if is_long else -risk_dist * 0.06), pool_label,
-                color="#b2b5be", fontsize=10.5, fontweight="bold", ha="left", va="bottom" if is_long else "top",
-                bbox=dict(boxstyle="round,pad=0.18", facecolor="#0d1117", edgecolor="none", alpha=0.84), zorder=6)
+        stage0_alpha = _lifecycle_alpha(k, start_bar, fade_start_k=sweep_idx + 1, fade_len=2.5)
+        stage0_cue_alpha = _lifecycle_alpha(k, start_bar, fade_start_k=sweep_idx - 0.5, fade_len=1.2)
+        stage1_alpha = _lifecycle_alpha(k, sweep_idx + 1, fade_start_k=mid_sweep_bar + 1, fade_len=2.5)
+        stage2_alpha = _lifecycle_alpha(k, sweep_idx + 2, fade_start_k=entry_idx + 1, fade_len=2.5)
+        stage3_label_alpha = _lifecycle_alpha(k, entry_idx + 1, fade_start_k=entry_idx + 3, fade_len=2.5)
 
-        # Phase 0: Anticipation / Trap Arrow
-        if k <= sweep_idx:
+        # Stage 0: Baseline Liquidity / Key Level (fades out gracefully after the Sweep)
+        if stage0_alpha > 0.04:
+            if st == "pa":
+                pool_label = "Key Support Level" if is_long else "Key Resistance Level"
+            elif st == "ict":
+                pool_label = "Draw on Liquidity (SSL)" if is_long else "Draw on Liquidity (BSL)"
+            else:  # smc
+                pool_label = "Sell-Side Liquidity (SSL)" if is_long else "Buy-Side Liquidity (BSL)"
+            ax.plot([pool_x0, sweep_idx + 1.5], [eq_level, eq_level], color="#787b86", linestyle="--", linewidth=1.8, alpha=0.75 * stage0_alpha)
+            ax.text(pool_x0, eq_level + (risk_dist * 0.06 if is_long else -risk_dist * 0.06), pool_label,
+                    color="#b2b5be", fontsize=10.5, fontweight="bold", ha="left", va="bottom" if is_long else "top", alpha=stage0_alpha,
+                    bbox=dict(boxstyle="round,pad=0.18", facecolor="#0d1117", edgecolor="none", alpha=0.84 * stage0_alpha), zorder=6)
+
+        if stage0_cue_alpha > 0.04:
             arrow_rad = -0.15 if is_long else 0.15
             arrow_ytext = eq_level - risk_dist * 0.42 if is_long else eq_level + risk_dist * 0.42
             if st == "pa":
@@ -1646,12 +1669,12 @@ def render_progressive_candle_charts(
                 arrow_label,
                 xy=(max(1, sweep_idx - 3), eq_level),
                 xytext=(max(1, sweep_idx - 10), arrow_ytext),
-                arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color=arrow_col, lw=1.4, mutation_scale=12, connectionstyle=f"arc3,rad={arrow_rad}"),
-                color=arrow_col, fontsize=10.5, fontweight="bold", va="center"
+                arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color=arrow_col, lw=1.4, mutation_scale=12, alpha=stage0_cue_alpha, connectionstyle=f"arc3,rad={arrow_rad}"),
+                color=arrow_col, fontsize=10.5, fontweight="bold", va="center", alpha=stage0_cue_alpha
             )
 
-        # Phase 1: Sweep Wick & Structure
-        if k > sweep_idx:
+        # Stage 1: Liquidity Sweep / Breakout (fades out smoothly once Structure Shift / Zone forms)
+        if stage1_alpha > 0.04:
             sweep_offset = -risk_dist * 0.34 if is_long else risk_dist * 0.34
             if st == "pa":
                 sweep_txt = "Breakout Confirmed ▴" if is_long else "Breakout Confirmed ▾"
@@ -1667,28 +1690,27 @@ def render_progressive_candle_charts(
                 sweep_txt,
                 xy=(sweep_idx, sweep_level),
                 xytext=(sweep_idx, sweep_level + sweep_offset),
-                arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color=sweep_col, lw=1.5, mutation_scale=12),
-                color=sweep_col, fontsize=11, fontweight="bold", ha="center", va="top" if is_long else "bottom", zorder=6
+                arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color=sweep_col, lw=1.5, mutation_scale=12, alpha=stage1_alpha),
+                color=sweep_col, fontsize=11, fontweight="bold", ha="center", va="top" if is_long else "bottom", alpha=stage1_alpha, zorder=6
             )
 
-        if k >= sweep_idx + 2:
+        # Stage 2: Structure Shift & Zone (MSS/BOS + FVG/OB -> slowly fades away as Entry & Projection expand)
+        if stage2_alpha > 0.04:
             if st == "pa":
-                # Pure Price Action: Key S/R Level Highlight
-                ax.plot([max(2, sweep_idx - 4), entry_idx], [sweep_level, sweep_level], color="#2962ff", linestyle=":", linewidth=2.0, alpha=0.85)
-                ax.text(max(2, sweep_idx - 4), sweep_level, "  Key Break Level", color="#2962ff", fontsize=10.5, fontweight="bold", va="bottom" if is_long else "top")
+                ax.plot([max(2, sweep_idx - 4), entry_idx], [sweep_level, sweep_level], color="#2962ff", linestyle=":", linewidth=2.0, alpha=0.85 * stage2_alpha)
+                ax.text(max(2, sweep_idx - 4), sweep_level, "  Key Break Level", color="#2962ff", fontsize=10.5, fontweight="bold", va="bottom" if is_long else "top", alpha=stage2_alpha)
             elif st == "ict":
-                # ICT Market Structure Shift & Fair Value Gap (clipped strictly prior to entry_idx)
                 mss_txt = "MSS ▴" if is_long else "MSS ▾"
                 mss_rad = -0.18 if is_long else 0.18
                 mss_ytext = mss_level + risk_dist * 0.28 if is_long else mss_level - risk_dist * 0.28
                 mss_x_anchor = min(entry_idx - 1, sweep_idx + 2)
-                ax.plot([max(0, mss_x_anchor - 5), entry_idx], [mss_level, mss_level], color="#00e5ff", linestyle=":", linewidth=1.8, alpha=0.85)
+                ax.plot([max(0, mss_x_anchor - 5), entry_idx], [mss_level, mss_level], color="#00e5ff", linestyle=":", linewidth=1.8, alpha=0.85 * stage2_alpha)
                 ax.annotate(
                     mss_txt,
                     xy=(mss_x_anchor, mss_level),
                     xytext=(max(1, sweep_idx - 1), mss_ytext),
-                    arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color="#00e5ff", lw=1.4, mutation_scale=12, connectionstyle=f"arc3,rad={mss_rad}"),
-                    color="#00e5ff", fontsize=10.5, fontweight="bold", ha="right", va="bottom" if is_long else "top"
+                    arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color="#00e5ff", lw=1.4, mutation_scale=12, alpha=stage2_alpha, connectionstyle=f"arc3,rad={mss_rad}"),
+                    color="#00e5ff", fontsize=10.5, fontweight="bold", ha="right", va="bottom" if is_long else "top", alpha=stage2_alpha
                 )
 
                 if is_long:
@@ -1701,23 +1723,22 @@ def render_progressive_candle_charts(
                 fvg_x0 = min(float(entry_idx) - 1.5, sweep_idx + 0.5)
                 fvg_w = max(1.5, float(entry_idx) - fvg_x0)
                 fvg_rect = patches.Rectangle((fvg_x0, min(fvg_bot, fvg_top)), fvg_w, fvg_h,
-                                            facecolor="#ffb300", edgecolor="#ffb300", alpha=0.16, linestyle=":", linewidth=1.2, zorder=2)
+                                            facecolor="#ffb300", edgecolor="#ffb300", alpha=0.16 * stage2_alpha, linestyle=":", linewidth=1.2, zorder=2)
                 ax.add_patch(fvg_rect)
-                ax.text(fvg_x0 + fvg_w / 2.0, (fvg_bot + fvg_top) / 2.0, "FVG", color="#ffb300", fontsize=10, fontweight="bold", ha="center", va="center",
-                        bbox=dict(boxstyle="round,pad=0.14", facecolor="#0d1117", edgecolor="none", alpha=0.78), zorder=6)
+                ax.text(fvg_x0 + fvg_w / 2.0, (fvg_bot + fvg_top) / 2.0, "FVG", color="#ffb300", fontsize=10, fontweight="bold", ha="center", va="center", alpha=stage2_alpha,
+                        bbox=dict(boxstyle="round,pad=0.14", facecolor="#0d1117", edgecolor="none", alpha=0.78 * stage2_alpha), zorder=6)
             else:  # smc
-                # SMC Break of Structure & Order Block (clipped strictly prior to entry_idx)
                 bos_txt = "BOS ▴" if is_long else "CHoCH ▾"
                 bos_rad = -0.18 if is_long else 0.18
                 bos_ytext = mss_level + risk_dist * 0.28 if is_long else mss_level - risk_dist * 0.28
                 bos_x_anchor = min(entry_idx - 1, sweep_idx + 2)
-                ax.plot([max(0, bos_x_anchor - 5), entry_idx], [mss_level, mss_level], color="#00e5ff", linestyle=":", linewidth=1.8, alpha=0.85)
+                ax.plot([max(0, bos_x_anchor - 5), entry_idx], [mss_level, mss_level], color="#00e5ff", linestyle=":", linewidth=1.8, alpha=0.85 * stage2_alpha)
                 ax.annotate(
                     bos_txt,
                     xy=(bos_x_anchor, mss_level),
                     xytext=(max(1, sweep_idx - 1), bos_ytext),
-                    arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color="#00e5ff", lw=1.4, mutation_scale=12, connectionstyle=f"arc3,rad={bos_rad}"),
-                    color="#00e5ff", fontsize=10.5, fontweight="bold", ha="right", va="bottom" if is_long else "top"
+                    arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color="#00e5ff", lw=1.4, mutation_scale=12, alpha=stage2_alpha, connectionstyle=f"arc3,rad={bos_rad}"),
+                    color="#00e5ff", fontsize=10.5, fontweight="bold", ha="right", va="bottom" if is_long else "top", alpha=stage2_alpha
                 )
 
                 ob_col = "#00e676" if is_long else "#ff5252"
@@ -1726,58 +1747,64 @@ def render_progressive_candle_charts(
                 ob_w = max(1.5, float(entry_idx) - ob_x0)
                 ob_h = max(ob_top - ob_bottom, min_risk * 0.18)
                 ob_rect = patches.Rectangle((ob_x0, ob_bottom), ob_w, ob_h,
-                                            facecolor=ob_col, edgecolor=ob_col, alpha=0.16, linestyle="--", linewidth=1.2, zorder=2)
+                                            facecolor=ob_col, edgecolor=ob_col, alpha=0.16 * stage2_alpha, linestyle="--", linewidth=1.2, zorder=2)
                 ax.add_patch(ob_rect)
-                ax.text(ob_x0 + ob_w / 2.0, ob_bottom + ob_h / 2.0, ob_label, color=ob_col, fontsize=10, fontweight="bold", ha="center", va="center",
-                        bbox=dict(boxstyle="round,pad=0.14", facecolor="#0d1117", edgecolor="none", alpha=0.78), zorder=6)
+                ax.text(ob_x0 + ob_w / 2.0, ob_bottom + ob_h / 2.0, ob_label, color=ob_col, fontsize=10, fontweight="bold", ha="center", va="center", alpha=stage2_alpha,
+                        bbox=dict(boxstyle="round,pad=0.14", facecolor="#0d1117", edgecolor="none", alpha=0.78 * stage2_alpha), zorder=6)
 
-        # Phase 2, 3 & 4: Entry Hit, TradingView 1:1.50R Projection Box & Accurate TP Hit Marker
+        # Stage 3 & 4: Entry Hit, Progressive TradingView 1:1.50R Box & Accurate TP Hit Star
         proj_end = float(max(entry_idx + 4, exit_idx + 1 if tp_reached else (len(bars) - 1)))
         proj_w = max(3.5, proj_end - float(entry_idx))
         right_tags: List[Tuple[float, str, str, str]] = []
         tp_is_hit_on_frame = bool(tp_reached and k > exit_idx)
 
         if k > entry_idx:
+            box_progress = 1.0 if tp_is_hit_on_frame else min(1.0, max(0.35, (k - entry_idx) / 3.0))
+            cur_proj_w = max(1.5, proj_w * box_progress)
+            cur_proj_end = float(entry_idx) + cur_proj_w
+            proj_alpha = min(1.0, 0.55 + 0.45 * box_progress)
+
             # Exact Entry Fill Marker dot & Entry/SL levels anchored from entry_idx
             ax.scatter([entry_idx], [entry_price], s=75, color="#2962ff", edgecolors="#ffffff", linewidth=1.6, zorder=9)
-            ax.plot([entry_idx, proj_end], [entry_price, entry_price], color="#2962ff", linestyle="--", linewidth=1.8, alpha=0.9, zorder=5)
-            ax.plot([entry_idx, proj_end], [sl_price, sl_price], color="#ff5252", linestyle="-", linewidth=1.8, alpha=0.9, zorder=5)
+            ax.plot([entry_idx, cur_proj_end], [entry_price, entry_price], color="#2962ff", linestyle="--", linewidth=1.8, alpha=0.9 * proj_alpha, zorder=5)
+            ax.plot([entry_idx, cur_proj_end], [sl_price, sl_price], color="#ff5252", linestyle="-", linewidth=1.8, alpha=0.9 * proj_alpha, zorder=5)
             right_tags.append((entry_price, f"ENTRY: {entry_price:.{digits}f}", "#2962ff", "#0d1117"))
             right_tags.append((sl_price, f"SL: {sl_price:.{digits}f}", "#ff5252", "#0d1117"))
 
-            # Place entry annotation inside clear space to the right-below/above entry (zero overlap with SSL/+OB on left)
-            retest_rad = -0.18 if is_long else 0.18
-            retest_ytext = entry_price - risk_dist * 0.42 if is_long else entry_price + risk_dist * 0.42
-            if st == "pa":
-                retest_label = "▲ Retest Entry" if is_long else "▼ Retest Entry"
-            elif st == "ict":
-                retest_label = "▲ FVG / OTE Entry" if is_long else "▼ FVG / OTE Entry"
-            else:
-                retest_label = "▲ OB Entry" if is_long else "▼ OB Entry"
+            # Entry callout label fades gently away once price is expanding into the 1:1.50R projection
+            if stage3_label_alpha > 0.04:
+                retest_rad = -0.18 if is_long else 0.18
+                retest_ytext = entry_price - risk_dist * 0.42 if is_long else entry_price + risk_dist * 0.42
+                if st == "pa":
+                    retest_label = "▲ Retest Entry" if is_long else "▼ Retest Entry"
+                elif st == "ict":
+                    retest_label = "▲ FVG / OTE Entry" if is_long else "▼ FVG / OTE Entry"
+                else:
+                    retest_label = "▲ OB Entry" if is_long else "▼ OB Entry"
 
-            ax.annotate(
-                retest_label,
-                xy=(entry_idx, entry_price),
-                xytext=(entry_idx + 1.4, retest_ytext),
-                arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color="#2962ff", lw=1.6, mutation_scale=12, connectionstyle=f"arc3,rad={retest_rad}"),
-                color="#2962ff", fontsize=10.5, fontweight="bold", ha="left", va="top" if is_long else "bottom", zorder=7
-            )
+                ax.annotate(
+                    retest_label,
+                    xy=(entry_idx, entry_price),
+                    xytext=(entry_idx + 1.4, retest_ytext),
+                    arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color="#2962ff", lw=1.6, mutation_scale=12, alpha=stage3_label_alpha, connectionstyle=f"arc3,rad={retest_rad}"),
+                    color="#2962ff", fontsize=10.5, fontweight="bold", ha="left", va="top" if is_long else "bottom", alpha=stage3_label_alpha, zorder=7
+                )
 
-            # TradingView 1:1.50R Position Tool appears right from Entry Confirmation (k >= entry_idx + 1)
+            # Progressive TradingView 1:1.50R Position Tool expanding smoothly toward target
             profit_low = min(entry_price, tp_price)
             profit_high = max(entry_price, tp_price)
             risk_low = min(entry_price, sl_price)
             risk_high = max(entry_price, sl_price)
 
             ax.add_patch(patches.Rectangle(
-                (entry_idx, profit_low), proj_w, max(profit_high - profit_low, min_risk * 0.1),
-                facecolor="#00e676", alpha=0.14, edgecolor="#00e676", linestyle="--", linewidth=1.2, zorder=1.5
+                (entry_idx, profit_low), cur_proj_w, max(profit_high - profit_low, min_risk * 0.1),
+                facecolor="#00e676", alpha=0.14 * proj_alpha, edgecolor="#00e676", linestyle="--", linewidth=1.2, zorder=1.5
             ))
             ax.add_patch(patches.Rectangle(
-                (entry_idx, risk_low), proj_w, max(risk_high - risk_low, min_risk * 0.1),
-                facecolor="#ff5252", alpha=0.14, edgecolor="#ff5252", linestyle="--", linewidth=1.2, zorder=1.5
+                (entry_idx, risk_low), cur_proj_w, max(risk_high - risk_low, min_risk * 0.1),
+                facecolor="#ff5252", alpha=0.14 * proj_alpha, edgecolor="#ff5252", linestyle="--", linewidth=1.2, zorder=1.5
             ))
-            ax.plot([entry_idx, proj_end], [tp_price, tp_price], color="#00e676", linestyle="-", linewidth=2.0, alpha=0.92, zorder=5)
+            ax.plot([entry_idx, cur_proj_end], [tp_price, tp_price], color="#00e676", linestyle="-", linewidth=2.0, alpha=0.92 * proj_alpha, zorder=5)
 
             if st == "pa":
                 target_txt = f"TP (KEY): {tp_price:.{digits}f}"
@@ -1796,10 +1823,11 @@ def render_progressive_candle_charts(
                 bbox=dict(boxstyle="round,pad=0.3", facecolor="#0d1117", edgecolor="#2962ff", linewidth=1.2), zorder=8
             )
 
-            target_x_end = float(exit_idx) if tp_is_hit_on_frame else proj_end
+            target_x_end = float(exit_idx) if tp_is_hit_on_frame else cur_proj_end
+            traj_y_end = tp_price if tp_is_hit_on_frame else (entry_price + (tp_price - entry_price) * box_progress)
             arrow_traj = patches.FancyArrowPatch(
-                (entry_idx, entry_price), (target_x_end, tp_price),
-                color="#00e676", linestyle=":", linewidth=1.6, mutation_scale=12,
+                (entry_idx, entry_price), (target_x_end, traj_y_end),
+                color="#00e676", linestyle=":", linewidth=1.6, mutation_scale=12, alpha=proj_alpha,
                 arrowstyle="-|>,head_length=0.45,head_width=0.25", zorder=5
             )
             ax.add_patch(arrow_traj)

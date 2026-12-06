@@ -718,6 +718,69 @@ class TestShortsGenerator(unittest.TestCase):
         df_gap = pd.DataFrame({"open": f_open, "high": f_high, "low": f_low, "close": f_close}, index=flat_dates)
         self.assertIsNone(_find_winning_setup_in_df(df_gap, "EURUSD", preferred_direction="LONG"))
 
+    def test_progressive_charts_reveal_gradually_and_clear_early_annotations(self):
+        import numpy as np
+        import pandas as pd
+        from core.marketing.shorts_generator import render_progressive_candle_charts
+
+        # Construct a clean 45-bar synthetic LONG setup:
+        # range bars 0..21 around 1.1000..1.1030, sweep down at bar 23, reclaim + entry at bar 28, rallies to TP by bar 40
+        n = 45
+        idx = pd.date_range("2026-01-05 00:00", periods=n, freq="1h", tz="UTC")
+        opens, highs, lows, closes = [], [], [], []
+        for i in range(n):
+            if i < 22:
+                o = 1.1012 + (0.0004 if i % 2 == 0 else -0.0003)
+                c = 1.1010 + (0.0002 if i % 3 == 0 else -0.0002)
+                h = max(o, c) + 0.0012
+                l = 1.1000 + (0.0002 if i != 15 else 0.0000)
+            elif i == 22:
+                o, h, l, c = 1.1010, 1.1012, 1.0996, 1.0998
+            elif i == 23:
+                # Liquidity sweep below 1.1000, closing back near range
+                o, h, l, c = 1.0998, 1.1009, 1.0972, 1.1006
+            elif 24 <= i <= 26:
+                o = 1.1006 + (i - 24) * 0.0006
+                c = o + 0.0006
+                h = c + 0.0005
+                l = o - 0.0003
+            elif i == 27:
+                # Pullback toward FVG/OB
+                o, h, l, c = 1.1024, 1.1025, 1.1008, 1.1011
+            elif i == 28:
+                # Bullish confirmation / entry trigger
+                o, h, l, c = 1.1011, 1.1028, 1.1009, 1.1025
+            else:
+                # Steady push up to 1.50R TP
+                step = (i - 28) * 0.0006
+                o = 1.1025 + step
+                c = o + 0.0005
+                h = c + 0.0004
+                l = o - 0.0002
+            opens.append(o)
+            highs.append(h)
+            lows.append(l)
+            closes.append(c)
+
+        df = pd.DataFrame({"open": opens, "high": highs, "low": lows, "close": closes}, index=idx)
+        charts, (start_bar, sweep_idx, entry_idx, end_bar) = render_progressive_candle_charts(
+            df, "EURUSD", direction="LONG", style="smc"
+        )
+
+        self.assertIn(start_bar, charts)
+        self.assertIn(sweep_idx + 1, charts)
+        self.assertIn(entry_idx + 1, charts)
+        self.assertIn(end_bar, charts)
+        self.assertEqual(sorted(charts.keys())[0], start_bar)
+        self.assertEqual(sorted(charts.keys())[-1], end_bar)
+
+        # Verify each milestone stage transitions visually (gradual appear/fade across stages)
+        milestones = [charts[start_bar], charts[sweep_idx + 1], charts[entry_idx + 1], charts[end_bar]]
+        arrays = [np.asarray(img.convert("RGB"), dtype=np.int16) for img in milestones]
+        for prev_arr, next_arr in zip(arrays, arrays[1:]):
+            diff_pixels = np.count_nonzero(np.abs(next_arr - prev_arr).sum(axis=2) > 15)
+            self.assertGreater(diff_pixels, 500)
+
 
 if __name__ == "__main__":
     unittest.main()
