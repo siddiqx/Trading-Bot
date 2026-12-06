@@ -1356,9 +1356,7 @@ def dispatch_automated_market_content(
                     methodology="smc",
                     headline=f"{display_pair} {direction} · {v_title}",
                     bullets=[
-                        f"15M institutional execution on {display_pair}",
-                        "1H 7-currency CCRS macro flow alignment",
-                        "2.0x ATR volatility-anchored risk framework",
+                        f"Clean 15M liquidity sweep and confirmation setup on {display_pair} with a 1:1.50R target.",
                     ],
                     is_educational=False,
                 )
@@ -1397,9 +1395,7 @@ def dispatch_automated_market_content(
                             pair=pair,
                             headline=f"$5,000 Account Journal: {display_pair} {direction}",
                             bullets=[
-                                f"Setup status: {status} after sweep and confirmation",
-                                "Fixed $25 risk kept downside small and protected capital",
-                                "Full live balance and episode scorecard logged above",
+                                f"Waited for liquidity to clear on {display_pair}, entered on confirmation with $25 fixed risk.",
                             ],
                             direction=direction,
                             journal_stats=(ig_meta or {}).get("journal_stats"),
@@ -1588,9 +1584,12 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
             return send_contents_message(chat_id, msg, bot_token=token)
 
         elif data.startswith("btn_rd"):
+            from core.marketing.reddit_content_generator import (
+                generate_reddit_discussion_post,
+                generate_reddit_trade_breakdown,
+            )
             if active_trade:
-                from core.marketing.case_study_generator import generate_reddit_case_study
-                reddit_post = generate_reddit_case_study(
+                reddit_post = generate_reddit_trade_breakdown(
                     active_trade,
                     realized_pips=float(active_trade.get("tp_pips", 35.0)),
                     realized_r=float(active_trade.get("rr", 1.59)),
@@ -1602,8 +1601,7 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
                     f"📋 <b>BODY:</b>\n<pre>{reddit_post['body']}</pre>"
                 )
             else:
-                from core.marketing.ai_content_generator import generate_ai_reddit_educational_post
-                ai_pack = generate_ai_reddit_educational_post(pair=target_pair)
+                ai_pack = generate_reddit_discussion_post(pair=target_pair)
                 msg = (
                     f"📝 <b>REDDIT EDUCATIONAL POST · {target_pair} ({ai_pack.get('subreddit', 'r/Forex')})</b>\n"
                     f"━━━━━━━━━━━━━━━━━━\n"
@@ -1915,15 +1913,17 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
 
     # Command: /reddit
     elif cmd.startswith("/reddit") or cmd in ("📝 reddit post", "reddit"):
-        from core.marketing.case_study_generator import generate_reddit_case_study
-        from core.marketing.ai_content_generator import generate_ai_reddit_educational_post
+        from core.marketing.reddit_content_generator import (
+            generate_reddit_discussion_post,
+            generate_reddit_trade_breakdown,
+        )
 
         parts = raw_text.split()
         requested_pair = parts[1].upper() if len(parts) > 1 else None
         target_pair = select_dynamic_market_pair(requested_pair)
 
         if active_trade and (not requested_pair or normalize_asset_symbol(active_trade.get("pair")) == target_pair):
-            reddit_post = generate_reddit_case_study(
+            reddit_post = generate_reddit_trade_breakdown(
                 active_trade,
                 realized_pips=float(active_trade.get("tp_pips", 35.0)),
                 realized_r=float(active_trade.get("rr", 1.59)),
@@ -1940,8 +1940,8 @@ def handle_contents_bot_update(update: dict, bot_token: Optional[str] = None) ->
             )
             return send_contents_message(chat_id, msg, bot_token=token)
         else:
-            # Generate AI-powered authentic educational post
-            ai_pack = generate_ai_reddit_educational_post(pair=target_pair)
+            # Generate dedicated ban-safe Reddit discussion post
+            ai_pack = generate_reddit_discussion_post(pair=target_pair)
             pair = ai_pack["pair"]
             sub = ai_pack.get("subreddit", "r/Forex")
 

@@ -339,9 +339,7 @@ def _publish_instagram_5k_journal_reel(
         pair=ig_pair,
         headline=ig_headline,
         bullets=[
-            "Waited for retail stops to sweep before entering on confirmation",
-            "Fixed $25 risk kept downside small and let winner hit +1.50R",
-            "Live account balance and episode scorecard updated above",
+            "Waited patiently for stops to clear first, then took the confirmation entry with $25 fixed risk",
         ],
         journal_stats=ig_stats,
     )
@@ -458,16 +456,12 @@ def run_automated_content_schedule(
             if not v_bytes:
                 continue
             hook_title = (short_meta or {}).get("title") or (topic or {}).get("title") or f"{topic_meth.upper()} Setup on {topic_pair}"
-            bullets = [
-                f"Playlist: {target_playlist}",
-                f"Concept: {(topic or {}).get('core', '15M sweep + confirmed close')}",
-                "Strict 1:1.50R risk-to-reward with protected invalidation",
-            ]
+            core_note = (topic or {}).get("core") or "Clean 15M sweep and confirmation setup targeting +1.50R."
             caption = format_premium_reel_caption(
                 pair=topic_pair,
                 methodology=topic_meth,
                 headline=hook_title,
-                bullets=bullets,
+                bullets=[core_note],
                 is_educational=False,
             )
             if dry_run:
@@ -574,11 +568,9 @@ def run_automated_content_schedule(
         if topic is not None:
             pair = topic.get("pair", "EURUSD")
             methodology = topic.get("methodology", "ict")
-            headline = topic.get("title") or topic.get("headline") or "Institutional FX Lesson"
+            headline = topic.get("title") or topic.get("headline") or "Forex Chart Lesson"
             bullets = topic.get("bullets") or [
-                f"Playlist: {topic.get('playlist', edu_playlist)}",
-                f"Core Rule: {topic.get('core', 'Wait for liquidity sweep + confirmation')}",
-                "Follow the full playlist for step-by-step mastery",
+                topic.get("core") or "Waiting for liquidity to sweep before entering keeps your downside small.",
             ]
             v_bytes, _ = generate_trading_short_video(
                 pair=pair,

@@ -589,5 +589,59 @@ def test_weekend_slot_publishes_instagram_5k_journal_when_enabled(db_session, mo
     assert res_later["weekend_instagram_journal"]["reason"] == "cooldown_20h_spacing"
 
 
+def test_youtube_and_instagram_descriptions_stay_human_and_unbloated():
+    from core.marketing.content_curriculum import CURRICULUM_TOPICS
+    from core.marketing.shorts_generator import apply_viral_format_to_script, get_script_for_pair_and_style
+    from core.marketing.social_autopublisher import format_instagram_journal_caption
+
+    yt_cap = format_premium_reel_caption(
+        pair="EURUSD",
+        methodology="smc",
+        headline="EUR/USD LONG · TAKE PROFIT RESOLVED",
+        bullets=[
+            "Playlist: High-Probability Trading Strategies",
+            "1H 7-currency CCRS macro flow alignment",
+            "2.0x ATR volatility-anchored risk framework",
+            "Waited for the sweep before entering the retest into +1.50R.",
+        ],
+    )
+    assert "EUR/USD" in yt_cap
+    assert "Waited for the sweep" in yt_cap
+    for bloat in ("Playlist:", "7-currency CCRS", "2.0x ATR", "free VIP Telegram", "• "):
+        assert bloat not in yt_cap
+    assert yt_cap.count("#") <= 4
+
+    ig_cap = format_instagram_journal_caption(
+        pair="EURUSD",
+        headline="$5,000 Account Journal: EUR/USD LONG",
+        bullets=["Waited for liquidity to clear before entering with $25 risk"],
+        direction="LONG",
+        journal_stats={"episode": 5, "current_balance": 5150.00, "net_pct": 3.00, "trade_pnl_usd": 37.50, "trade_r": 1.50, "win_rate_pct": 80.0, "wins": 4, "losses": 1, "total_trades": 5},
+    )
+    assert "$5,000 Prop Account Journal · Ep. 5 · EUR/USD (LONG)" in ig_cap
+    assert "Balance: $5,150.00 (+3.00%)" in ig_cap
+    assert "$5,000 Trading Journal" not in ig_cap
+    for spam in ("1️⃣", "👇", "• ", "tap heart", "mathematical discipline"):
+        assert spam.lower() not in ig_cap.lower()
+    assert ig_cap.count("#") <= 4
+
+    for pair in ("EURUSD", "USDCAD", "USDCHF", "AUDUSD", "XAUUSD"):
+        for style in ("pa", "smc", "ict"):
+            meta_cap = get_script_for_pair_and_style(pair, style=style)["ig_caption"]
+            assert meta_cap.count("#") <= 4
+            assert "1️⃣" not in meta_cap
+            assert "free VIP Telegram" not in meta_cap
+
+    topic_cap = apply_viral_format_to_script(
+        get_script_for_pair_and_style("EURUSD", style="ict"),
+        "EURUSD",
+        style="ict",
+        strategy_topic=CURRICULUM_TOPICS[0],
+    )["ig_caption"]
+    assert topic_cap.count("#") <= 4
+    assert "1️⃣" not in topic_cap
+
+
+
 
 

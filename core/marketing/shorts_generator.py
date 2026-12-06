@@ -68,15 +68,9 @@ PA_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Double-tap if this helped, and subscribe for daily setups."
         ),
         "ig_caption": (
-            "🟡 Pure Price Action Analysis on Gold (XAU/USD)\n\n"
-            "Step-by-step breakdown of today's key level execution:\n"
-            "1️⃣ Key Level First: Major Support Floor established across sessions\n"
-            "2️⃣ Momentum Break: Decisive expansion candle breaks structure\n"
-            "3️⃣ Retest Entry: Pullback to retest broken level with rejection wick\n"
-            "4️⃣ Trade Projection: Targeting next major horizontal resistance (1:1.50R)\n"
-            "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
-            "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
-            "#Gold #XAUUSD #PriceAction #Forex #SupportAndResistance #DayTrading"
+            "Gold (XAU/USD) — Clean support break and retest into +1.50R.\n\n"
+            "Chart notes: https://t.me/ccrs_forex_signals\n\n"
+            "#XAUUSD #Gold #PriceAction"
         )
     },
     "EURUSD": {
@@ -97,15 +91,9 @@ PA_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Double-tap if this helped, and subscribe for daily setups."
         ),
         "ig_caption": (
-            "⚡ Pure Price Action Analysis on EUR/USD\n\n"
-            "Step-by-step breakdown of today's key level execution:\n"
-            "1️⃣ Key Level First: Major Support Floor established across sessions\n"
-            "2️⃣ Momentum Break: Decisive expansion candle breaks structure\n"
-            "3️⃣ Retest Entry: Pullback to retest broken level with rejection wick\n"
-            "4️⃣ Trade Projection: Targeting next major horizontal resistance (1:1.50R)\n"
-            "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
-            "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
-            "#EURUSD #PriceAction #Forex #SupportAndResistance #DayTrading"
+            "EUR/USD — Clean break above support and patient retest into +1.50R.\n\n"
+            "Chart notes: https://t.me/ccrs_forex_signals\n\n"
+            "#EURUSD #PriceAction #Forex"
         )
     },
     "USDCAD": {
@@ -126,15 +114,9 @@ PA_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Double-tap if this helped, and subscribe for daily setups."
         ),
         "ig_caption": (
-            "🔴 Pure Price Action Analysis on USD/CAD\n\n"
-            "Step-by-step breakdown of today's short setup:\n"
-            "1️⃣ Key Level First: Major Resistance Ceiling tested across sessions\n"
-            "2️⃣ Momentum Break: Decisive bearish breakdown candle\n"
-            "3️⃣ Retest Entry: Pullback to retest broken level with rejection wick\n"
-            "4️⃣ Trade Projection: Targeting next major horizontal support (1:1.50R)\n"
-            "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
-            "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
-            "#USDCAD #PriceAction #Forex #SupportAndResistance #DayTrading"
+            "USD/CAD — Resistance break and clean retest short into +1.50R.\n\n"
+            "Chart notes: https://t.me/ccrs_forex_signals\n\n"
+            "#USDCAD #PriceAction #Forex"
         )
     },
     "USDCHF": {
@@ -155,14 +137,9 @@ PA_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Double-tap if this helped, and subscribe for daily setups."
         ),
         "ig_caption": (
-            "📉 Pure Price Action Analysis on USD/CHF\n\n"
-            "Step-by-step breakdown of today's short setup:\n"
-            "1️⃣ Key Level First: Major Resistance Ceiling tested across sessions\n"
-            "2️⃣ Momentum Break: Decisive bearish breakdown candle\n"
-            "3️⃣ Retest Entry: Pullback to retest broken level with rejection wick\n"
-            "4️⃣ Trade Projection: Targeting next major horizontal support (1:1.50R)\n"
-            "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
-            "#USDCHF #PriceAction #Forex #SupportAndResistance #DayTrading"
+            "USD/CHF — Breakdown below resistance and clean retest into +1.50R.\n\n"
+            "Chart notes: https://t.me/ccrs_forex_signals\n\n"
+            "#USDCHF #PriceAction #Forex"
         )
     },
     "AUDUSD": {
@@ -183,15 +160,9 @@ PA_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Double-tap if this helped, and subscribe for daily setups."
         ),
         "ig_caption": (
-            "🇦🇺 Pure Price Action Analysis on AUD/USD\n\n"
-            "Step-by-step breakdown of today's key level execution:\n"
-            "1️⃣ Key Level First: Major Support Floor established across sessions\n"
-            "2️⃣ Momentum Break: Decisive expansion candle breaks structure\n"
-            "3️⃣ Retest Entry: Pullback to retest broken level with rejection wick\n"
-            "4️⃣ Trade Projection: Targeting next major horizontal resistance (1:1.50R)\n"
-            "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
-            "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
-            "#AUDUSD #PriceAction #Forex #SupportAndResistance #DayTrading"
+            "AUD/USD — Clean support reclaim and retest setup to +1.50R.\n\n"
+            "Chart notes: https://t.me/ccrs_forex_signals\n\n"
+            "#AUDUSD #PriceAction #Forex"
         )
     }
 }
@@ -218,15 +189,9 @@ SMC_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Double-tap to support, and subscribe for more daily setups."
         ),
         "ig_caption": (
-            "🟡 Real Smart Money Concepts Analysis on Gold (XAU/USD)\n\n"
-            "Step-by-step breakdown of today's institutional liquidity hunt:\n"
-            "1️⃣ Analysis First: Retail Support Floor creates Sell-Side Liquidity (SSL)\n"
-            "2️⃣ The Liquidity Sweep: Stop hunt purges stops → Structure Break + Order Block\n"
-            "3️⃣ Confirmed Entry: Mitigation retest at Order Block (OB) with protected SL\n"
-            "4️⃣ Trade Projection: Targeting opposing Buy-Side Liquidity (1:1.50R)\n"
-            "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
-            "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
-            "#Gold #XAUUSD #Trading #PriceAction #Forex #SmartMoneyConcepts #DayTrading #SMC"
+            "Gold (XAU/USD) — Liquidity sweep below support into order block confirmation for +1.50R.\n\n"
+            "Chart notes: https://t.me/ccrs_forex_signals\n\n"
+            "#XAUUSD #Gold #SMC"
         )
     },
     "EURUSD": {
@@ -247,15 +212,9 @@ SMC_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Double-tap to support, and subscribe for more daily setups."
         ),
         "ig_caption": (
-            "⚡ Real Smart Money Concepts Analysis on EUR/USD\n\n"
-            "Step-by-step breakdown of today's institutional liquidity hunt:\n"
-            "1️⃣ Analysis First: Retail Support Floor creates Sell-Side Liquidity (SSL)\n"
-            "2️⃣ The Liquidity Sweep: Stop hunt purges stops → Structure Break + Order Block\n"
-            "3️⃣ Confirmed Entry: Mitigation retest at Order Block (OB) with protected SL\n"
-            "4️⃣ Trade Projection: Targeting opposing Buy-Side Liquidity (1:1.50R)\n"
-            "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
-            "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
-            "#EURUSD #Forex #Trading #SmartMoney #PriceAction #SMC #DayTrader"
+            "EUR/USD — Clean sweep of the lows into order block entry for +1.50R.\n\n"
+            "Chart notes: https://t.me/ccrs_forex_signals\n\n"
+            "#EURUSD #SMC #Forex"
         )
     },
     "USDCAD": {
@@ -276,15 +235,9 @@ SMC_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Double-tap to support, and subscribe for more daily setups."
         ),
         "ig_caption": (
-            "🔴 Real Smart Money Concepts Analysis on USD/CAD\n\n"
-            "Step-by-step breakdown of today's institutional short setup:\n"
-            "1️⃣ Analysis First: Retail Resistance Ceiling creates Buy-Side Liquidity (BSL)\n"
-            "2️⃣ The Liquidity Sweep: Stop hunt purges stops → Bearish Structure Break + Order Block\n"
-            "3️⃣ Confirmed Entry: Mitigation retest at Order Block (OB) with protected SL\n"
-            "4️⃣ Trade Projection: Targeting opposing Sell-Side Liquidity (1:1.50R)\n"
-            "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
-            "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
-            "#USDCAD #ForexTrading #TechnicalAnalysis #DayTrading #PropFirm #PriceAction #SMC"
+            "USD/CAD — Swept the highs before shifting bearish off the order block to +1.50R.\n\n"
+            "Chart notes: https://t.me/ccrs_forex_signals\n\n"
+            "#USDCAD #SMC #Forex"
         )
     },
     "USDCHF": {
@@ -305,14 +258,9 @@ SMC_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Double-tap to support, and subscribe for more daily setups."
         ),
         "ig_caption": (
-            "📉 Real Smart Money Concepts Analysis on USD/CHF\n\n"
-            "Step-by-step breakdown of today's institutional short setup:\n"
-            "1️⃣ Analysis First: Retail Resistance Ceiling creates Buy-Side Liquidity (BSL)\n"
-            "2️⃣ The Liquidity Sweep: Stop hunt purges stops → Bearish Structure Break + Order Block\n"
-            "3️⃣ Confirmed Entry: Mitigation retest at Order Block (OB) with protected SL\n"
-            "4️⃣ Trade Projection: Targeting opposing Sell-Side Liquidity (1:1.50R)\n"
-            "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
-            "#USDCHF #Forex #TradingStrategy #PriceActionTrading #SmartMoneyConcepts #SMC"
+            "USD/CHF — Swept the highs and rolled over cleanly from the order block for +1.50R.\n\n"
+            "Chart notes: https://t.me/ccrs_forex_signals\n\n"
+            "#USDCHF #SMC #Forex"
         )
     },
     "AUDUSD": {
@@ -333,15 +281,9 @@ SMC_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Double-tap to support, and subscribe for more daily setups."
         ),
         "ig_caption": (
-            "🇦🇺 Real Smart Money Concepts Analysis on AUD/USD\n\n"
-            "Step-by-step breakdown of today's institutional liquidity hunt:\n"
-            "1️⃣ Analysis First: Retail Support Floor creates Sell-Side Liquidity (SSL)\n"
-            "2️⃣ The Liquidity Sweep: Stop hunt purges stops → Structure Break + Order Block\n"
-            "3️⃣ Confirmed Entry: Mitigation retest at Order Block (OB) with protected SL\n"
-            "4️⃣ Trade Projection: Targeting opposing Buy-Side Liquidity (1:1.50R)\n"
-            "5️⃣ Trade Result: +1.50R Target Hit with mathematical discipline.\n\n"
-            "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
-            "#AUDUSD #ForexMarket #DayTrader #TradingTips #FinancialFreedom #SMC"
+            "AUD/USD — Patience through the sweep paid off on the order block retest (+1.50R).\n\n"
+            "Chart notes: https://t.me/ccrs_forex_signals\n\n"
+            "#AUDUSD #SMC #Forex"
         )
     }
 }
@@ -370,15 +312,9 @@ ICT_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Double-tap if this clicked, and subscribe for daily breakdowns."
         ),
         "ig_caption": (
-            "🟡 ICT Time & Price Analysis on Gold (XAU/USD)\n\n"
-            "Step-by-step breakdown of today's algorithmic execution:\n"
-            "1️⃣ Draw on Liquidity First: Internal SSL purged before expansion\n"
-            "2️⃣ Displacement & MSS: Violent delivery shifts structure and creates Fair Value Gap (FVG)\n"
-            "3️⃣ Confirmed Entry: Rebalance into FVG at Optimal Trade Entry (OTE) with protected SL\n"
-            "4️⃣ Trade Projection: Targeting external Buy-Side Liquidity (1:1.50R)\n"
-            "5️⃣ Trade Result: +1.50R Expansion Target Hit.\n\n"
-            "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
-            "#Gold #XAUUSD #ICT #InnerCircleTrader #FairValueGap #FVG #Trading"
+            "Gold (XAU/USD) — Liquidity sweep into a Fair Value Gap rebalance for +1.50R.\n\n"
+            "Chart notes: https://t.me/ccrs_forex_signals\n\n"
+            "#XAUUSD #Gold #ICTTrading"
         )
     },
     "EURUSD": {
@@ -399,15 +335,9 @@ ICT_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Double-tap if this clicked, and subscribe for daily breakdowns."
         ),
         "ig_caption": (
-            "⚡ ICT Time & Price Analysis on EUR/USD\n\n"
-            "Step-by-step breakdown of today's algorithmic execution:\n"
-            "1️⃣ Draw on Liquidity First: Internal SSL purged before expansion\n"
-            "2️⃣ Displacement & MSS: Violent delivery shifts structure and creates Fair Value Gap (FVG)\n"
-            "3️⃣ Confirmed Entry: Rebalance into FVG at Optimal Trade Entry (OTE) with protected SL\n"
-            "4️⃣ Trade Projection: Targeting external Buy-Side Liquidity (1:1.50R)\n"
-            "5️⃣ Trade Result: +1.50R Expansion Target Hit.\n\n"
-            "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
-            "#EURUSD #ICT #InnerCircleTrader #FairValueGap #FVG #Trading"
+            "EUR/USD — Clean sweep of the lows into a Fair Value Gap fill for +1.50R.\n\n"
+            "Chart notes: https://t.me/ccrs_forex_signals\n\n"
+            "#EURUSD #ICTTrading #Forex"
         )
     },
     "USDCAD": {
@@ -428,15 +358,9 @@ ICT_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Double-tap if this clicked, and subscribe for daily breakdowns."
         ),
         "ig_caption": (
-            "🔴 ICT Time & Price Analysis on USD/CAD\n\n"
-            "Step-by-step breakdown of today's algorithmic execution:\n"
-            "1️⃣ Draw on Liquidity First: Internal BSL purged before expansion\n"
-            "2️⃣ Displacement & MSS: Violent delivery shifts structure and creates Bearish FVG\n"
-            "3️⃣ Confirmed Entry: Rebalance into FVG at Optimal Trade Entry (OTE) with protected SL\n"
-            "4️⃣ Trade Projection: Targeting external Sell-Side Liquidity (1:1.50R)\n"
-            "5️⃣ Trade Result: +1.50R Expansion Target Hit.\n\n"
-            "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
-            "#USDCAD #ICT #InnerCircleTrader #FairValueGap #FVG #Trading"
+            "USD/CAD — Swept buy-side stops, shifted bearish, and filled the Fair Value Gap to +1.50R.\n\n"
+            "Chart notes: https://t.me/ccrs_forex_signals\n\n"
+            "#USDCAD #ICTTrading #Forex"
         )
     },
     "USDCHF": {
@@ -457,14 +381,9 @@ ICT_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Double-tap if this clicked, and subscribe for daily breakdowns."
         ),
         "ig_caption": (
-            "📉 ICT Time & Price Analysis on USD/CHF\n\n"
-            "Step-by-step breakdown of today's algorithmic execution:\n"
-            "1️⃣ Draw on Liquidity First: Internal BSL purged before expansion\n"
-            "2️⃣ Displacement & MSS: Violent delivery shifts structure and creates Bearish FVG\n"
-            "3️⃣ Confirmed Entry: Rebalance into FVG at Optimal Trade Entry (OTE) with protected SL\n"
-            "4️⃣ Trade Projection: Targeting external Sell-Side Liquidity (1:1.50R)\n"
-            "5️⃣ Trade Result: +1.50R Expansion Target Hit.\n\n"
-            "#USDCHF #ICT #InnerCircleTrader #FairValueGap #FVG #Trading"
+            "USD/CHF — Clean structure shift and Fair Value Gap rebalance short for +1.50R.\n\n"
+            "Chart notes: https://t.me/ccrs_forex_signals\n\n"
+            "#USDCHF #ICTTrading #Forex"
         )
     },
     "AUDUSD": {
@@ -485,15 +404,9 @@ ICT_SCRIPTS: Dict[str, Dict[str, Any]] = {
             "Double-tap if this clicked, and subscribe for daily breakdowns."
         ),
         "ig_caption": (
-            "🇦🇺 ICT Time & Price Analysis on AUD/USD\n\n"
-            "Step-by-step breakdown of today's algorithmic execution:\n"
-            "1️⃣ Draw on Liquidity First: Internal SSL purged before expansion\n"
-            "2️⃣ Displacement & MSS: Violent delivery shifts structure and creates Fair Value Gap (FVG)\n"
-            "3️⃣ Confirmed Entry: Rebalance into FVG at Optimal Trade Entry (OTE) with protected SL\n"
-            "4️⃣ Trade Projection: Targeting external Buy-Side Liquidity (1:1.50R)\n"
-            "5️⃣ Trade Result: +1.50R Expansion Target Hit.\n\n"
-            "👉 Join our free VIP Telegram for live daily signals: @ccrs_forex_signals\n\n"
-            "#AUDUSD #ICT #InnerCircleTrader #FairValueGap #FVG #Trading"
+            "AUD/USD — Swept the lows, shifted structure, and filled the Fair Value Gap into +1.50R.\n\n"
+            "Chart notes: https://t.me/ccrs_forex_signals\n\n"
+            "#AUDUSD #ICTTrading #Forex"
         )
     }
 }
@@ -667,10 +580,9 @@ def get_script_for_pair_and_style(
     base["points"] = points
     base["voiceover"] = voiceover
     base["ig_caption"] = (
-        f"📊 {display_pair} {target_dir} · {st.upper()} Breakdown\n\n"
-        f"{points[0][1]}\n{points[1][1]}\n{points[2][1]}\n\n"
-        f"Free live setups → https://t.me/ccrs_forex_signals\n\n"
-        f"#{norm_pair} #{st.upper()} #Forex #QuantFlowFX"
+        f"{display_pair} {target_dir} — Patience through the sweep paid off cleanly into +1.50R.\n\n"
+        f"Chart notes: https://t.me/ccrs_forex_signals\n\n"
+        f"#{norm_pair} #{st.upper()} #Forex"
     )
     return base
 
@@ -976,6 +888,26 @@ def apply_viral_format_to_script(
     out["topic_name"] = t_name
     out["playlist"] = playlist
     out["chart_mode"] = chart_mode
+    if fmt == "instagram_5k_journal" or "Journal" in playlist or fmt == "challenge_diary":
+        st_j = out.get("journal_stats") or {}
+        ep_n = int(st_j.get("episode") or 1)
+        bal_n = float(st_j.get("current_balance") or 5037.50)
+        pnl_n = float(st_j.get("trade_pnl_usd") or 37.50)
+        out["ig_caption"] = (
+            f"$5,000 Prop Account Journal · Ep. {ep_n} · {display_pair} ({action_word})\n\n"
+            f"Waited for stops to clear, took the confirmation entry with $25 risk, and closed out +${pnl_n:.2f} (+1.50R). Balance now at ${bal_n:,.2f}.\n\n"
+            f"Taking it one clean setup at a time — full journal in bio.\n\n"
+            f"#{norm_pair} #TradingJournal #PropFirmChallenge"
+        )
+    else:
+        style_tag = {"ict": "#ICTTrading", "smc": "#SMC", "pa": "#PriceAction"}.get(style.lower().strip(), "#Forex")
+        summary_txt = t_core if t_core else f"Clean {display_pair} setup into +1.50R."
+        out["ig_caption"] = (
+            f"{out['title']}\n\n"
+            f"{summary_txt}\n\n"
+            f"Chart notes: https://t.me/ccrs_forex_signals\n\n"
+            f"#{norm_pair} {style_tag} #Forex"
+        )
     return out
 
 

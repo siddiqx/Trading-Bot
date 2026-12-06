@@ -33,47 +33,66 @@ def format_premium_reel_caption(
     channel_url: str = "https://t.me/ccrs_forex_signals",
 ) -> str:
     """
-    Formats a clean, high-retention, institutional caption for Shorts & Reels.
-    Strictly caps hashtags at 4 surgical tags (zero tag spam).
+    Formats a concise, human, balanced description for YouTube Shorts & Reels.
+    Avoids heavy technical jargon, bullet bloat, and hashtag spam (<= 4 tags).
     """
     st = str(methodology or "ict").lower().strip()
-    st_label = {
-        "ict": "ICT Liquidity Model",
-        "smc": "Smart Money Concepts",
-        "pa": "Pure Price Action",
-    }.get(st, "Institutional FX")
-
     clean_pair = str(pair or "EURUSD").upper().replace("/", "")
-    display_pair = f"{clean_pair[:3]}/{clean_pair[3:]}" if len(clean_pair) == 6 else clean_pair
-
-    clean_bullets = "\n".join(f"• {b.strip()}" for b in bullets[:3] if b.strip())
-    tag_map = {
-        "ict": f"#{clean_pair} #ICTTrading #ForexAnalysis",
-        "smc": f"#{clean_pair} #SmartMoneyConcepts #Forex",
-        "pa": f"#{clean_pair} #PriceAction #ForexTrading",
-    }
-    tags = tag_map.get(st, f"#{clean_pair} #ForexAnalysis")
-    if is_educational:
-        tags = f"{tags} #TradingEducation"
-
-    handle = "@" + channel_url.rstrip("/").split("/")[-1] if "t.me/" in channel_url else "@ccrs_forex_signals"
-    subtle_footers = [
-        f"Free chart notes & daily journal → search {handle} on Telegram ({channel_url})",
-        f"Live market structure updates → link in bio or {handle} ({channel_url})",
-        f"Daily chart archive & setups → search {handle} on Telegram ({channel_url})",
-        f"More {display_pair} breakdowns → link in bio · {handle} ({channel_url})",
-    ]
-    seed = sum(ord(c) for c in f"{clean_pair}:{st}:{headline}")
-    footer = subtle_footers[seed % len(subtle_footers)]
-
-    prefix = f"📚 {st_label}" if is_educational else f"📊 {display_pair} · {st_label}"
-    return (
-        f"{prefix}\n"
-        f"{headline.strip()}\n\n"
-        f"{clean_bullets}\n\n"
-        f"{footer}\n\n"
-        f"{tags}"
+    display_pair = "Gold (XAU/USD)" if "XAU" in clean_pair else (
+        f"{clean_pair[:3]}/{clean_pair[3:]}" if len(clean_pair) == 6 else clean_pair
     )
+
+    clean_headline = " ".join(str(headline or "").split()).strip()
+    if display_pair.lower() not in clean_headline.lower() and clean_pair.lower() not in clean_headline.lower():
+        opener = f"{display_pair} — {clean_headline}" if clean_headline else display_pair
+    else:
+        opener = clean_headline
+
+    noise_prefixes = ("playlist:", "concept:", "core rule:", "theme:")
+    jargon_markers = (
+        "7-currency ccrs",
+        "volatility-anchored",
+        "2.0x atr",
+        "protected invalidation",
+        "follow the full playlist",
+        "algorithmic execution",
+        "mathematical discipline",
+    )
+    takeaway_parts: List[str] = []
+    for raw in bullets or []:
+        txt = " ".join(str(raw or "").split()).strip()
+        if not txt:
+            continue
+        low = txt.lower()
+        if low.startswith(noise_prefixes) or any(m in low for m in jargon_markers):
+            continue
+        if txt.rstrip(".") == clean_headline.rstrip("."):
+            continue
+        takeaway_parts.append(txt.rstrip(".") + ".")
+        if len(takeaway_parts) >= 2:
+            break
+    summary_line = " ".join(takeaway_parts).strip()
+
+    tag_map = {
+        "ict": f"#{clean_pair} #ICTTrading #Shorts",
+        "smc": f"#{clean_pair} #ForexTrading #Shorts",
+        "pa": f"#{clean_pair} #PriceAction #Shorts",
+    }
+    tags = f"#{clean_pair} #TradingEducation #Shorts" if is_educational else tag_map.get(st, f"#{clean_pair} #Forex #Shorts")
+
+    footers = [
+        f"Chart notes: {channel_url}",
+        f"Daily setups & chart notes: {channel_url}",
+    ]
+    seed = sum(ord(c) for c in f"{clean_pair}:{st}:{clean_headline}")
+    footer = footers[seed % len(footers)]
+
+    blocks = [opener]
+    if summary_line:
+        blocks.append(summary_line)
+    blocks.append(footer)
+    blocks.append(tags)
+    return "\n\n".join(blocks)
 
 
 def format_instagram_journal_caption(
@@ -85,51 +104,64 @@ def format_instagram_journal_caption(
     journal_stats: Optional[Dict[str, Any]] = None,
 ) -> str:
     """
-    Formats a high-engagement, human-toned $5,000 Prop Account Journal caption
-    specifically for Instagram Reels (setup + result + live balance & episode stats).
-    Contains zero technical/bot/automation jargon.
+    Formats a natural, human-toned $5,000 Prop Account Journal caption for
+    Instagram Reels (setup + result + live balance without bot/tech jargon).
     """
     clean_pair = str(pair or "EURUSD").upper().replace("/", "")
     display_pair = "Gold" if "XAU" in clean_pair else (
         f"{clean_pair[:3]}/{clean_pair[3:]}" if len(clean_pair) == 6 else clean_pair
     )
     dir_txt = f" ({direction.upper()})" if direction else ""
-    clean_bullets = "\n".join(f"• {b.strip()}" for b in bullets[:3] if b.strip())
 
-    stats_block = ""
+    stats_line = ""
     ep_prefix = ""
+    next_ep = 2
     if journal_stats:
         ep = int(journal_stats.get("episode") or 1)
+        next_ep = ep + 1
         bal = float(journal_stats.get("current_balance") or 5037.50)
         net_pct = float(journal_stats.get("net_pct") or 0.75)
         pnl_usd = float(journal_stats.get("trade_pnl_usd") or 37.50)
         trade_r = float(journal_stats.get("trade_r") or 1.50)
         ep_prefix = f" · Ep. {ep}"
-        perf_parts = [f"Trade: +${pnl_usd:.2f} (+{trade_r:.2f}R)", f"Balance: ${bal:,.2f} ({net_pct:+.2f}%)"]
         if journal_stats.get("total_trades", 0) > 0:
             wr = float(journal_stats.get("win_rate_pct") or 0.0)
-            perf_parts.append(f"Win Rate: {wr:.0f}% ({journal_stats['wins']}W/{journal_stats['losses']}L)")
-        stats_block = "\n📊 " + " | ".join(perf_parts) + "\n"
+            stats_line = f"Balance: ${bal:,.2f} ({net_pct:+.2f}%) | Win Rate: {wr:.0f}% ({journal_stats['wins']}W/{journal_stats['losses']}L)"
+        else:
+            stats_line = f"Trade: +${pnl_usd:.2f} (+{trade_r:.2f}R) | Balance: ${bal:,.2f} ({net_pct:+.2f}%)"
 
-    next_ep = (int(journal_stats.get("episode") or 1) + 1) if journal_stats else 2
-    engagement_prompts = [
-        f"Save this breakdown for your next {display_pair} session and follow for Episode {next_ep} tomorrow 👇",
-        f"Following the $5,000 challenge day by day — tap heart to support disciplined trading 👇",
-        f"Fixed $25 risk every single trade so losses stay small. Tap save to keep this rule 👇",
+    # Build a single natural human sentence instead of repetitive bullet points
+    filler_markers = (
+        "scorecard",
+        "updated above",
+        "logged above",
+        "setup status:",
+    )
+    chosen_note = ""
+    for raw in bullets or []:
+        txt = " ".join(str(raw or "").split()).strip()
+        if not txt or any(m in txt.lower() for m in filler_markers):
+            continue
+        chosen_note = txt.rstrip(".") + "."
+        break
+    if not chosen_note:
+        chosen_note = f"Waited patiently for liquidity to clear on {display_pair}, risked $25 on confirmation, and let the winner play out cleanly."
+
+    closing_lines = [
+        f"Taking the $5,000 challenge one setup at a time — Episode {next_ep} next.",
+        "Documenting every trade honestly on the $5K account. Full journal in bio.",
+        f"Staying patient and sticking to the plan on {display_pair}. Notes in bio.",
     ]
     seed = sum(ord(c) for c in f"{clean_pair}:{headline}")
-    prompt = engagement_prompts[seed % len(engagement_prompts)]
-    tags = f"#{clean_pair} #TradingJournal #PropFirmChallenge #ForexDayTrading"
+    closing = closing_lines[seed % len(closing_lines)]
+    tags = f"#{clean_pair} #TradingJournal #PropFirmChallenge"
 
-    return (
-        f"📒 $5,000 Prop Account Journal{ep_prefix} · {display_pair}{dir_txt}\n"
-        f"{headline.strip()}\n"
-        f"{stats_block}\n"
-        f"{clean_bullets}\n\n"
-        f"{prompt}\n"
-        f"Daily chart notes & full journal → link in bio\n\n"
-        f"{tags}"
-    )
+    blocks = [f"$5,000 Prop Account Journal{ep_prefix} · {display_pair}{dir_txt}", chosen_note]
+    if stats_line:
+        blocks.append(stats_line)
+    blocks.append(closing)
+    blocks.append(tags)
+    return "\n\n".join(blocks)
 
 
 def build_unique_youtube_first_comment(
@@ -140,8 +172,8 @@ def build_unique_youtube_first_comment(
     salt: str = "",
 ) -> str:
     """
-    Generates a subtle, non-promotional trader discussion comment with a light
-    reference link so every YouTube Short gets a unique first comment.
+    Generates a relaxed, natural trader comment with a single clean chart-notes link
+    so every YouTube Short gets a varied first comment without promotional bloat.
     """
     import hashlib
     from datetime import datetime, timezone
@@ -153,20 +185,19 @@ def build_unique_youtube_first_comment(
     st = methodology.lower().strip()
     st_name = {"ict": "ICT", "smc": "SMC", "pa": "price action"}.get(st, "structure")
 
-    handle = "@" + channel_url.rstrip("/").split("/")[-1] if "t.me/" in channel_url else "@ccrs_forex_signals"
     if is_educational:
         templates = [
-            f"Which part of this {st_name} model do you find hardest to wait for on live charts? Chart notes in bio / {handle} ({channel_url})",
-            f"Clean {st_name} mechanics work best when paired with patience around session opens. Daily chart journal: {handle} ({channel_url})",
-            f"Do you apply this {st_name} concept on the 15M or higher timeframes? More breakdowns in bio · {handle} ({channel_url})",
-            f"Consistency usually comes down to skipping low-quality setups and waiting for clean {st_name} confirmation. Notes: {handle} ({channel_url})",
+            f"What part of this {st_name} setup takes the most patience for you on live charts? Chart notes: {channel_url}",
+            f"Clean {st_name} setups always feel obvious in hindsight — sitting through the wait beforehand is the real work. Notes: {channel_url}",
+            f"Do you trade this {st_name} idea on the 15M or stick to higher timeframes? Daily chart notes: {channel_url}",
+            f"Skipping the noisy candles and waiting for real confirmation makes all the difference. Chart archive: {channel_url}",
         ]
     else:
         templates = [
-            f"Would you enter {display_pair} on the retest here or wait for a full 15M candle close? Chart notes in bio / {handle} ({channel_url})",
-            f"Patience around {display_pair} liquidity sweeps usually saves the cleanest R:R. Daily chart archive: {handle} ({channel_url})",
-            f"Keeping risk fixed and letting {display_pair} {st_name} structure confirm first is underrated. Live journal: {handle} ({channel_url})",
-            f"Curious how everyone else is reading {display_pair} this week — sticking to 15M or zooming out to 1H? Notes in bio · {handle} ({channel_url})",
+            f"Would you take {display_pair} on the first retest here or wait for another 15M close? Chart notes: {channel_url}",
+            f"Waiting for {display_pair} to sweep the obvious highs/lows first saves so many unnecessary stops. Notes: {channel_url}",
+            f"Small fixed risk and clean {display_pair} structure makes holding to target much easier. Daily notes: {channel_url}",
+            f"How are you reading {display_pair} this week — sticking to 15M or zooming out to 1H? Chart notes: {channel_url}",
         ]
 
     day_salt = salt or datetime.now(timezone.utc).strftime("%Y-%m-%d-%H")
