@@ -3,19 +3,21 @@
 import os
 import pytest
 
-# Isolate unit tests from developer .env WEBHOOK_SECRET leakage before app.config loads
+# Isolate unit tests from developer .env WEBHOOK_SECRET / Supabase DATABASE_URL before app.config loads
 os.environ["ENVIRONMENT"] = "test"
 os.environ["WEBHOOK_SECRET"] = "test-secret-key-12345"
+os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from app.config import get_settings
-from app.main import app
-from app.database.database import Base, get_db
 
 get_settings.cache_clear()
+
+import app.database.database as app_db
+from app.database.database import Base, get_db
 
 TEST_DATABASE_URL = "sqlite:///:memory:"
 
@@ -25,6 +27,12 @@ test_engine = create_engine(
     poolclass=StaticPool,
 )
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+
+# Route any implicit _session_scope(None) calls in tests to the in-memory test DB, never live Supabase
+app_db.engine = test_engine
+app_db.SessionLocal = TestingSessionLocal
+
+from app.main import app
 
 
 @pytest.fixture(scope="session", autouse=True)

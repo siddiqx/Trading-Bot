@@ -136,10 +136,13 @@ def can_publish_to_platform(
             db.query(ContentPublicationLogModel)
             .filter(ContentPublicationLogModel.platform.contains(key))
             .order_by(ContentPublicationLogModel.published_at.desc())
-            .limit(5)
+            .limit(15)
             .all()
         )
         for row in rows:
+            ext_id = str(getattr(row, "external_post_id", "") or "").strip()
+            if not ext_id or ext_id.startswith(("yt_test", "ig_test")) or getattr(row, "platform", "") == "local_render":
+                continue
             pub_at = getattr(row, "published_at", None)
             if not pub_at:
                 continue

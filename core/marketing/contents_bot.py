@@ -1369,7 +1369,7 @@ def dispatch_automated_market_content(
                         playlist_title="SMC Order Block Setups",
                         first_comment=build_unique_youtube_first_comment(pair, "smc", is_educational=False),
                     )
-                    if yt_res.get("ok"):
+                    if yt_res.get("ok") and not yt_res.get("simulated"):
                         record_content_publication(
                             post_kind="LIVE_SIGNAL",
                             pair=pair,
@@ -1405,7 +1405,7 @@ def dispatch_automated_market_content(
                             caption=ig_journal_caption,
                             filename_hint=f"signal_{pair}_{status.lower()}",
                         )
-                        if ig_res.get("ok"):
+                        if ig_res.get("ok") and not ig_res.get("simulated"):
                             record_content_publication(
                                 post_kind="LIVE_SIGNAL_IG",
                                 pair=pair,

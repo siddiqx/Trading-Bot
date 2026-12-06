@@ -642,6 +642,32 @@ def test_youtube_and_instagram_descriptions_stay_human_and_unbloated():
     assert "1️⃣" not in topic_cap
 
 
+def test_simulated_test_records_never_block_real_instagram_or_youtube_cooldowns(db_session):
+    from datetime import timedelta
+    from core.marketing.content_scheduler import (
+        INSTAGRAM_MIN_SPACING_HOURS,
+        YOUTUBE_MIN_SPACING_HOURS,
+        can_publish_to_platform,
+    )
+
+    t0 = datetime(2026, 12, 6, 14, 0, tzinfo=timezone.utc)
+    # Simulated test IDs or local_render rows must never trigger real-platform cooldown blocks
+    record_content_publication(
+        "LIVE_SIGNAL_IG", "EURUSD", "smc", "ig_signal_eurusd_open", "instagram_reels", "cap", external_post_id="ig_test_001", now_utc=t0, session=db_session
+    )
+    record_content_publication(
+        "LIVE_SIGNAL", "EURUSD", "smc", "signal_eurusd_open", "youtube_shorts", "cap", external_post_id="yt_test_001", now_utc=t0, session=db_session
+    )
+    record_content_publication(
+        "DAILY_ANALYSIS", "EURUSD", "smc", "topic_x", "local_render", "cap", external_post_id=None, now_utc=t0, session=db_session
+    )
+
+    t_2h = t0 + timedelta(hours=2)
+    assert can_publish_to_platform("instagram_reels", INSTAGRAM_MIN_SPACING_HOURS, now_utc=t_2h, session=db_session) is True
+    assert can_publish_to_platform("youtube_shorts", YOUTUBE_MIN_SPACING_HOURS, now_utc=t_2h, session=db_session) is True
+
+
+
 
 
 
