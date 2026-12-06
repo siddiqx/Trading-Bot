@@ -1029,9 +1029,10 @@ def render_inchart_replay_charts(
 
         entry_idx = len(bars) - 8
         entry_price = float(closes[entry_idx])
-        risk_dist = max(entry_price - sweep_level, min_risk)
-        tp_price = entry_price + risk_dist * 1.5
-        sl_price = sweep_level - risk_dist * 0.15
+        raw_dist = max(entry_price - sweep_level, min_risk)
+        sl_price = min(sweep_level - raw_dist * 0.15, entry_price - min_risk)
+        risk_dist = abs(entry_price - sl_price)
+        tp_price = entry_price + risk_dist * 1.50
 
         ob_top = max(opens[sweep_idx], closes[sweep_idx])
         ob_bottom = lows[sweep_idx]
@@ -1044,9 +1045,10 @@ def render_inchart_replay_charts(
 
         entry_idx = len(bars) - 8
         entry_price = float(closes[entry_idx])
-        risk_dist = max(sweep_level - entry_price, min_risk)
-        tp_price = entry_price - risk_dist * 1.5
-        sl_price = sweep_level + risk_dist * 0.15
+        raw_dist = max(sweep_level - entry_price, min_risk)
+        sl_price = max(sweep_level + raw_dist * 0.15, entry_price + min_risk)
+        risk_dist = abs(sl_price - entry_price)
+        tp_price = entry_price - risk_dist * 1.50
 
         ob_top = highs[sweep_idx]
         ob_bottom = min(opens[sweep_idx], closes[sweep_idx])
@@ -1302,6 +1304,7 @@ def _find_winning_setup_in_df(
         return None
 
     scan_df = df.tail(min(len(df), 120)).copy().reset_index(drop=True)
+    opens = scan_df["open"].values
     closes = scan_df["close"].values
     highs = scan_df["high"].values
     lows = scan_df["low"].values
@@ -1309,89 +1312,108 @@ def _find_winning_setup_in_df(
     is_gold = ("XAU" in pair.upper() or "GOLD" in pair.upper())
     is_jpy = ("JPY" in pair.upper())
     min_risk = 1.20 if is_gold else (0.15 if is_jpy else 0.0012)
+    bar_ranges = np.maximum(highs - lows, 1e-6)
+    typical_range = max(float(np.median(bar_ranges)), min_risk * 0.25)
 
     dirs = ["LONG", "SHORT"]
     if preferred_direction and preferred_direction.upper() in ("LONG", "SHORT"):
         pref = preferred_direction.upper()
         dirs = [pref, "SHORT" if pref == "LONG" else "LONG"]
 
-    best: Optional[Dict[str, Any]] = None
     n = len(scan_df)
 
-    # Search from most recent candles backward so the Short showcases the freshest real win
-    for end_limit in range(n, 24, -1):
-        for d in dirs:
-            is_long = (d == "LONG")
-            for offset in range(2, 19):
-                entry_idx = end_limit - offset
-                if entry_idx < 10:
-                    continue
-                for gap in range(3, 9):
-                    sweep_idx = entry_idx - gap
-                    if sweep_idx < 6:
+    def _has_freak_gap(lo_i: int, hi_i: int) -> bool:
+        for t in range(max(1, lo_i), min(n, hi_i)):
+            open_gap = abs(float(opens[t]) - float(closes[t - 1]))
+            if open_gap > typical_range * 4.5:
+                return True
+            if float(highs[t] - lows[t]) > typical_range * 6.5:
+                return True
+        return False
+
+    # Pass 1 prefers smooth >= 3-bar TP runs with directional entry candle; Pass 2 relaxes min bars to 1
+    for min_tp_bars, require_dir_candle in ((3, True), (2, True), (1, False)):
+        for end_limit in range(n, 24, -1):
+            for d in dirs:
+                is_long = (d == "LONG")
+                for offset in range(2, 19):
+                    entry_idx = end_limit - offset
+                    if entry_idx < 10:
                         continue
+                    if require_dir_candle:
+                        if is_long and float(closes[entry_idx]) < float(opens[entry_idx]):
+                            continue
+                        if (not is_long) and float(closes[entry_idx]) > float(opens[entry_idx]):
+                            continue
+                    for gap in range(3, 9):
+                        sweep_idx = entry_idx - gap
+                        if sweep_idx < 6:
+                            continue
 
-                    if is_long:
-                        local_win = lows[max(0, sweep_idx - 5):min(n, sweep_idx + 2)]
-                        if lows[sweep_idx] > float(np.min(local_win)):
-                            continue
-                        sweep_level = float(lows[sweep_idx])
-                        entry_price = float(closes[entry_idx])
-                        if entry_price <= sweep_level:
-                            continue
-                        risk_dist = max(entry_price - sweep_level, min_risk)
-                        sl_price = sweep_level - risk_dist * 0.15
-                        tp_price = entry_price + risk_dist * 1.5
+                        if is_long:
+                            local_win = lows[max(0, sweep_idx - 5):min(n, sweep_idx + 2)]
+                            if lows[sweep_idx] > float(np.min(local_win)):
+                                continue
+                            sweep_level = float(lows[sweep_idx])
+                            entry_price = float(closes[entry_idx])
+                            if entry_price <= sweep_level:
+                                continue
+                            raw_dist = max(entry_price - sweep_level, min_risk)
+                            sl_price = min(sweep_level - raw_dist * 0.15, entry_price - min_risk)
+                            risk_dist = abs(entry_price - sl_price)
+                            tp_price = entry_price + risk_dist * 1.50
 
-                        hit_bar = None
-                        sl_hit = False
-                        for j in range(entry_idx + 1, end_limit):
-                            if float(lows[j]) <= sl_price:
-                                sl_hit = True
-                                break
-                            if float(highs[j]) >= tp_price:
-                                hit_bar = j
-                                break
-                    else:
-                        local_win = highs[max(0, sweep_idx - 5):min(n, sweep_idx + 2)]
-                        if highs[sweep_idx] < float(np.max(local_win)):
-                            continue
-                        sweep_level = float(highs[sweep_idx])
-                        entry_price = float(closes[entry_idx])
-                        if entry_price >= sweep_level:
-                            continue
-                        risk_dist = max(sweep_level - entry_price, min_risk)
-                        sl_price = sweep_level + risk_dist * 0.15
-                        tp_price = entry_price - risk_dist * 1.5
+                            hit_bar = None
+                            sl_hit = False
+                            for j in range(entry_idx + 1, end_limit):
+                                if float(lows[j]) <= sl_price:
+                                    sl_hit = True
+                                    break
+                                if float(highs[j]) >= tp_price:
+                                    hit_bar = j
+                                    break
+                        else:
+                            local_win = highs[max(0, sweep_idx - 5):min(n, sweep_idx + 2)]
+                            if highs[sweep_idx] < float(np.max(local_win)):
+                                continue
+                            sweep_level = float(highs[sweep_idx])
+                            entry_price = float(closes[entry_idx])
+                            if entry_price >= sweep_level:
+                                continue
+                            raw_dist = max(sweep_level - entry_price, min_risk)
+                            sl_price = max(sweep_level + raw_dist * 0.15, entry_price + min_risk)
+                            risk_dist = abs(sl_price - entry_price)
+                            tp_price = entry_price - risk_dist * 1.50
 
-                        hit_bar = None
-                        sl_hit = False
-                        for j in range(entry_idx + 1, end_limit):
-                            if float(highs[j]) >= sl_price:
-                                sl_hit = True
-                                break
-                            if float(lows[j]) <= tp_price:
-                                hit_bar = j
-                                break
+                            hit_bar = None
+                            sl_hit = False
+                            for j in range(entry_idx + 1, end_limit):
+                                if float(highs[j]) >= sl_price:
+                                    sl_hit = True
+                                    break
+                                if float(lows[j]) <= tp_price:
+                                    hit_bar = j
+                                    break
 
-                    if (not sl_hit) and hit_bar is not None:
-                        slice_end = min(n, hit_bar + 2)
-                        slice_start = max(0, slice_end - num_bars)
-                        if sweep_idx - slice_start < 6:
-                            continue
-                        bars = scan_df.iloc[slice_start:slice_end].copy().reset_index(drop=True)
-                        best = {
-                            "bars": bars,
-                            "direction": d,
-                            "sweep_idx": sweep_idx - slice_start,
-                            "entry_idx": entry_idx - slice_start,
-                            "entry_price": entry_price,
-                            "sl_price": sl_price,
-                            "tp_price": tp_price,
-                            "risk_dist": risk_dist,
-                            "tp_reached": True,
-                        }
-                        return best
+                        if (not sl_hit) and hit_bar is not None and (hit_bar - entry_idx) >= min_tp_bars:
+                            slice_end = min(n, hit_bar + 2)
+                            slice_start = max(0, slice_end - num_bars)
+                            if sweep_idx - slice_start < 6:
+                                continue
+                            if _has_freak_gap(sweep_idx, slice_end):
+                                continue
+                            bars = scan_df.iloc[slice_start:slice_end].copy().reset_index(drop=True)
+                            return {
+                                "bars": bars,
+                                "direction": d,
+                                "sweep_idx": sweep_idx - slice_start,
+                                "entry_idx": entry_idx - slice_start,
+                                "entry_price": entry_price,
+                                "sl_price": sl_price,
+                                "tp_price": tp_price,
+                                "risk_dist": risk_dist,
+                                "tp_reached": True,
+                            }
     return None
 
 
@@ -1415,19 +1437,25 @@ def render_progressive_candle_charts(
       milestones: (start_bar, sweep_idx, entry_idx, end_bar)
     """
     bars = df.tail(num_bars).copy().reset_index(drop=True)
+    located_entry_x: Optional[int] = None
+    located_exit_x: Optional[int] = None
     if trade:
         try:
             from core.chart_generator import _locate_trade_bars
             tp_flag = str(trade.get("outcome", "")).upper() == "WIN" or (
                 trade.get("realized_r") is not None and float(trade["realized_r"]) > 0
             )
-            ws, we, _, _ = _locate_trade_bars(
+            ws, we, located_entry_x, located_exit_x = _locate_trade_bars(
                 df, trade, is_tp_hit=tp_flag, is_running=(not tp_flag), bars_to_display=num_bars
             )
             if (we - ws) >= 20:
-                bars = df.iloc[ws:we].copy()
+                bars = df.iloc[ws:we].copy().reset_index(drop=True)
+            else:
+                located_entry_x = None
+                located_exit_x = None
         except Exception:
-            pass
+            located_entry_x = None
+            located_exit_x = None
 
     closes = bars["close"].values
     highs = bars["high"].values
@@ -1483,9 +1511,10 @@ def render_progressive_candle_charts(
                 mss_level = float(highs[mss_idx])
                 entry_idx = len(bars) - 8
                 entry_price = float(closes[entry_idx])
-                risk_dist = max(entry_price - sweep_level, min_risk)
-                tp_price = entry_price + risk_dist * 1.5
-                sl_price = sweep_level - risk_dist * 0.15
+                raw_dist = max(entry_price - sweep_level, min_risk)
+                sl_price = min(sweep_level - raw_dist * 0.15, entry_price - min_risk)
+                risk_dist = abs(entry_price - sl_price)
+                tp_price = entry_price + risk_dist * 1.50
                 ob_top = max(opens[sweep_idx], closes[sweep_idx])
                 ob_bottom = lows[sweep_idx]
                 eq_level = sweep_level + risk_dist * 0.08
@@ -1496,24 +1525,20 @@ def render_progressive_candle_charts(
                 mss_level = float(lows[mss_idx])
                 entry_idx = len(bars) - 8
                 entry_price = float(closes[entry_idx])
-                risk_dist = max(sweep_level - entry_price, min_risk)
-                tp_price = entry_price - risk_dist * 1.5
-                sl_price = sweep_level + risk_dist * 0.15
+                raw_dist = max(sweep_level - entry_price, min_risk)
+                sl_price = max(sweep_level + raw_dist * 0.15, entry_price + min_risk)
+                risk_dist = abs(sl_price - entry_price)
+                tp_price = entry_price - risk_dist * 1.50
                 ob_top = highs[sweep_idx]
                 ob_bottom = min(opens[sweep_idx], closes[sweep_idx])
                 eq_level = sweep_level - risk_dist * 0.08
     else:
         is_long = (direction.upper() == "LONG")
-        entry_idx = len(bars) - 8
-        try:
-            from core.chart_generator import _extract_time_index, _find_bar_for_timestamp, _parse_utc_ts
-            ts_idx = _extract_time_index(bars)
-            opened_ts = _parse_utc_ts(trade.get("opened_at") or trade.get("entry_time") or trade.get("time"))
-            matched_idx = _find_bar_for_timestamp(ts_idx, opened_ts)
-            if matched_idx is not None:
-                entry_idx = max(10, min(len(bars) - 4, matched_idx))
-        except Exception:
-            pass
+        entry_idx = (
+            max(8, min(len(bars) - 3, int(located_entry_x)))
+            if located_entry_x is not None
+            else max(8, len(bars) - 8)
+        )
 
         sw_lo = max(2, entry_idx - 18)
         sw_hi = max(sw_lo + 2, entry_idx - 1)
@@ -1524,9 +1549,10 @@ def render_progressive_candle_charts(
             mss_idx = int(np.argmax(highs[mss_lo:max(mss_lo + 1, sweep_idx)])) + mss_lo
             mss_level = float(highs[mss_idx])
             entry_price = float(closes[entry_idx])
-            risk_dist = max(entry_price - sweep_level, min_risk)
-            tp_price = entry_price + risk_dist * 1.5
-            sl_price = sweep_level - risk_dist * 0.15
+            raw_dist = max(entry_price - sweep_level, min_risk)
+            sl_price = min(sweep_level - raw_dist * 0.15, entry_price - min_risk)
+            risk_dist = abs(entry_price - sl_price)
+            tp_price = entry_price + risk_dist * 1.50
             ob_top = max(opens[sweep_idx], closes[sweep_idx])
             ob_bottom = lows[sweep_idx]
             eq_level = sweep_level + risk_dist * 0.08
@@ -1537,9 +1563,10 @@ def render_progressive_candle_charts(
             mss_idx = int(np.argmin(lows[mss_lo:max(mss_lo + 1, sweep_idx)])) + mss_lo
             mss_level = float(lows[mss_idx])
             entry_price = float(closes[entry_idx])
-            risk_dist = max(sweep_level - entry_price, min_risk)
-            tp_price = entry_price - risk_dist * 1.5
-            sl_price = sweep_level + risk_dist * 0.15
+            raw_dist = max(sweep_level - entry_price, min_risk)
+            sl_price = max(sweep_level + raw_dist * 0.15, entry_price + min_risk)
+            risk_dist = abs(sl_price - entry_price)
+            tp_price = entry_price - risk_dist * 1.50
             ob_top = highs[sweep_idx]
             ob_bottom = min(opens[sweep_idx], closes[sweep_idx])
             eq_level = sweep_level - risk_dist * 0.08
@@ -1557,10 +1584,17 @@ def render_progressive_candle_charts(
 
     exit_idx = len(bars) - 1
     if tp_reached:
+        touch_idx = None
         for idx in range(min(entry_idx + 1, len(bars) - 1), len(bars)):
             if (is_long and highs[idx] >= tp_price) or ((not is_long) and lows[idx] <= tp_price):
-                exit_idx = idx
+                touch_idx = idx
                 break
+        if touch_idx is not None:
+            exit_idx = touch_idx
+        elif located_exit_x is not None and located_exit_x > entry_idx:
+            exit_idx = min(len(bars) - 1, int(located_exit_x))
+        else:
+            tp_reached = False  # Do not claim TP hit visually if no candle actually reached TP target
 
     bars = bars.reset_index(drop=True)
     start_bar = max(5, sweep_idx - 2)
@@ -1581,22 +1615,26 @@ def render_progressive_candle_charts(
         fig, ax = plt.subplots(figsize=(10.8, 16.5), dpi=80, facecolor="#0d1117")
         ax.set_facecolor("#0d1117")
 
-        # 1. Baseline Reference Line
+        # 1. Baseline Reference Line (placed left of sweep to avoid zone/entry collisions)
         if st == "pa":
             pool_label = "Key Support Level" if is_long else "Key Resistance Level"
         elif st == "ict":
-            pool_label = "Draw on Liquidity (SSL Pool)" if is_long else "Draw on Liquidity (BSL Pool)"
+            pool_label = "Draw on Liquidity (SSL)" if is_long else "Draw on Liquidity (BSL)"
         else:  # smc
-            pool_label = "Sell-Side Liquidity Pool (SSL)" if is_long else "Buy-Side Liquidity Pool (BSL)"
-        ax.axhline(eq_level, xmin=0.20, xmax=0.65, color="#787b86", linestyle="--", linewidth=2.0, alpha=0.75)
-        ax.text(max(5, sweep_idx - 10), eq_level, pool_label, color="#b2b5be", fontsize=12, fontweight="bold", va="bottom" if is_long else "top")
+            pool_label = "Sell-Side Liquidity (SSL)" if is_long else "Buy-Side Liquidity (BSL)"
+        x_left = max(0, sweep_idx - 16)
+        pool_x0 = max(x_left + 1, sweep_idx - 12)
+        ax.plot([pool_x0, sweep_idx + 1.5], [eq_level, eq_level], color="#787b86", linestyle="--", linewidth=1.8, alpha=0.75)
+        ax.text(pool_x0, eq_level + (risk_dist * 0.06 if is_long else -risk_dist * 0.06), pool_label,
+                color="#b2b5be", fontsize=10.5, fontweight="bold", ha="left", va="bottom" if is_long else "top",
+                bbox=dict(boxstyle="round,pad=0.18", facecolor="#0d1117", edgecolor="none", alpha=0.84), zorder=6)
 
         # Phase 0: Anticipation / Trap Arrow
         if k <= sweep_idx:
             arrow_rad = -0.15 if is_long else 0.15
-            arrow_ytext = eq_level - risk_dist * 0.4 if is_long else eq_level + risk_dist * 0.4
+            arrow_ytext = eq_level - risk_dist * 0.42 if is_long else eq_level + risk_dist * 0.42
             if st == "pa":
-                arrow_label = "Support Test ▾" if is_long else "Resistance Test ▴"
+                arrow_label = "Support Test" if is_long else "Resistance Test"
                 arrow_col = "#2962ff"
             elif st == "ict":
                 arrow_label = "Targeting Internal SSL" if is_long else "Targeting Internal BSL"
@@ -1606,15 +1644,15 @@ def render_progressive_candle_charts(
                 arrow_col = "#ff5252"
             ax.annotate(
                 arrow_label,
-                xy=(sweep_idx - 4, eq_level),
-                xytext=(sweep_idx - 12, arrow_ytext),
-                arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color=arrow_col, lw=1.5, connectionstyle=f"arc3,rad={arrow_rad}"),
-                color=arrow_col, fontsize=11, fontweight="bold", va="center"
+                xy=(max(1, sweep_idx - 3), eq_level),
+                xytext=(max(1, sweep_idx - 10), arrow_ytext),
+                arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color=arrow_col, lw=1.4, mutation_scale=12, connectionstyle=f"arc3,rad={arrow_rad}"),
+                color=arrow_col, fontsize=10.5, fontweight="bold", va="center"
             )
 
         # Phase 1: Sweep Wick & Structure
         if k > sweep_idx:
-            sweep_offset = -risk_dist * 0.28 if is_long else risk_dist * 0.28
+            sweep_offset = -risk_dist * 0.34 if is_long else risk_dist * 0.34
             if st == "pa":
                 sweep_txt = "Breakout Confirmed ▴" if is_long else "Breakout Confirmed ▾"
                 sweep_col = "#00e676" if is_long else "#ff5252"
@@ -1622,103 +1660,110 @@ def render_progressive_candle_charts(
                 sweep_txt = "✕ Liquidity Purge · SSL" if is_long else "✕ Liquidity Purge · BSL"
                 sweep_col = "#ff5252"
             else:  # smc
-                sweep_txt = "✕ Liquidity Sweep (Stop Hunt)"
+                sweep_txt = "✕ Liquidity Sweep"
                 sweep_col = "#ff5252"
 
             ax.annotate(
                 sweep_txt,
                 xy=(sweep_idx, sweep_level),
                 xytext=(sweep_idx, sweep_level + sweep_offset),
-                arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color=sweep_col, lw=1.6),
-                color=sweep_col, fontsize=12, fontweight="bold", ha="center", va="top" if is_long else "bottom", zorder=6
+                arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color=sweep_col, lw=1.5, mutation_scale=12),
+                color=sweep_col, fontsize=11, fontweight="bold", ha="center", va="top" if is_long else "bottom", zorder=6
             )
 
-        if k >= sweep_idx + 3:
+        if k >= sweep_idx + 2:
             if st == "pa":
                 # Pure Price Action: Key S/R Level Highlight
-                ax.axhline(sweep_level, xmin=0.35, xmax=0.65, color="#2962ff", linestyle=":", linewidth=2.0, alpha=0.85)
-                ax.text(min(len(bars) - 1, sweep_idx + 2), sweep_level, "  Key Break Level", color="#2962ff", fontsize=11, fontweight="bold", va="bottom" if is_long else "top")
+                ax.plot([max(2, sweep_idx - 4), entry_idx], [sweep_level, sweep_level], color="#2962ff", linestyle=":", linewidth=2.0, alpha=0.85)
+                ax.text(max(2, sweep_idx - 4), sweep_level, "  Key Break Level", color="#2962ff", fontsize=10.5, fontweight="bold", va="bottom" if is_long else "top")
             elif st == "ict":
                 # ICT Market Structure Shift & Fair Value Gap (clipped strictly prior to entry_idx)
                 mss_txt = "MSS ▴" if is_long else "MSS ▾"
-                mss_rad = -0.2 if is_long else 0.2
-                mss_ytext = mss_level + risk_dist * 0.32 if is_long else mss_level - risk_dist * 0.32
-                mss_x_anchor = min(entry_idx, sweep_idx + 2)
-                ax.plot([max(0, mss_x_anchor - 5), entry_idx], [mss_level, mss_level], color="#00e5ff", linestyle=":", linewidth=2.0, alpha=0.85)
+                mss_rad = -0.18 if is_long else 0.18
+                mss_ytext = mss_level + risk_dist * 0.28 if is_long else mss_level - risk_dist * 0.28
+                mss_x_anchor = min(entry_idx - 1, sweep_idx + 2)
+                ax.plot([max(0, mss_x_anchor - 5), entry_idx], [mss_level, mss_level], color="#00e5ff", linestyle=":", linewidth=1.8, alpha=0.85)
                 ax.annotate(
                     mss_txt,
                     xy=(mss_x_anchor, mss_level),
-                    xytext=(max(1, sweep_idx - 2), mss_ytext),
-                    arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color="#00e5ff", lw=1.5, connectionstyle=f"arc3,rad={mss_rad}"),
-                    color="#00e5ff", fontsize=11, fontweight="bold", ha="right", va="bottom" if is_long else "top"
+                    xytext=(max(1, sweep_idx - 1), mss_ytext),
+                    arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color="#00e5ff", lw=1.4, mutation_scale=12, connectionstyle=f"arc3,rad={mss_rad}"),
+                    color="#00e5ff", fontsize=10.5, fontweight="bold", ha="right", va="bottom" if is_long else "top"
                 )
 
                 if is_long:
                     fvg_bot = float(highs[sweep_idx])
-                    fvg_top = float(max(fvg_bot + risk_dist * 0.25, min(highs[min(len(bars) - 1, sweep_idx + 1)], entry_price)))
+                    fvg_top = float(max(fvg_bot + risk_dist * 0.22, min(highs[min(len(bars) - 1, sweep_idx + 1)], entry_price)))
                 else:
                     fvg_top = float(lows[sweep_idx])
-                    fvg_bot = float(min(fvg_top - risk_dist * 0.25, max(lows[min(len(bars) - 1, sweep_idx + 1)], entry_price)))
+                    fvg_bot = float(min(fvg_top - risk_dist * 0.22, max(lows[min(len(bars) - 1, sweep_idx + 1)], entry_price)))
                 fvg_h = abs(fvg_top - fvg_bot)
                 fvg_x0 = min(float(entry_idx) - 1.5, sweep_idx + 0.5)
                 fvg_w = max(1.5, float(entry_idx) - fvg_x0)
                 fvg_rect = patches.Rectangle((fvg_x0, min(fvg_bot, fvg_top)), fvg_w, fvg_h,
-                                            facecolor="#ffb300", edgecolor="#ffb300", alpha=0.18, linestyle=":", linewidth=1.2, zorder=2)
+                                            facecolor="#ffb300", edgecolor="#ffb300", alpha=0.16, linestyle=":", linewidth=1.2, zorder=2)
                 ax.add_patch(fvg_rect)
-                ax.text(fvg_x0 - 0.4, (fvg_bot + fvg_top) / 2, "FVG", color="#ffb300", fontsize=11, fontweight="bold", ha="right", va="center", zorder=3)
+                ax.text(fvg_x0 + fvg_w / 2.0, (fvg_bot + fvg_top) / 2.0, "FVG", color="#ffb300", fontsize=10, fontweight="bold", ha="center", va="center",
+                        bbox=dict(boxstyle="round,pad=0.14", facecolor="#0d1117", edgecolor="none", alpha=0.78), zorder=6)
             else:  # smc
                 # SMC Break of Structure & Order Block (clipped strictly prior to entry_idx)
                 bos_txt = "BOS ▴" if is_long else "CHoCH ▾"
-                bos_rad = -0.2 if is_long else 0.2
-                bos_ytext = mss_level + risk_dist * 0.32 if is_long else mss_level - risk_dist * 0.32
-                bos_x_anchor = min(entry_idx, sweep_idx + 2)
-                ax.plot([max(0, bos_x_anchor - 5), entry_idx], [mss_level, mss_level], color="#00e5ff", linestyle=":", linewidth=2.0, alpha=0.85)
+                bos_rad = -0.18 if is_long else 0.18
+                bos_ytext = mss_level + risk_dist * 0.28 if is_long else mss_level - risk_dist * 0.28
+                bos_x_anchor = min(entry_idx - 1, sweep_idx + 2)
+                ax.plot([max(0, bos_x_anchor - 5), entry_idx], [mss_level, mss_level], color="#00e5ff", linestyle=":", linewidth=1.8, alpha=0.85)
                 ax.annotate(
                     bos_txt,
                     xy=(bos_x_anchor, mss_level),
-                    xytext=(max(1, sweep_idx - 2), bos_ytext),
-                    arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color="#00e5ff", lw=1.5, connectionstyle=f"arc3,rad={bos_rad}"),
-                    color="#00e5ff", fontsize=11, fontweight="bold", ha="right", va="bottom" if is_long else "top"
+                    xytext=(max(1, sweep_idx - 1), bos_ytext),
+                    arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color="#00e5ff", lw=1.4, mutation_scale=12, connectionstyle=f"arc3,rad={bos_rad}"),
+                    color="#00e5ff", fontsize=10.5, fontweight="bold", ha="right", va="bottom" if is_long else "top"
                 )
 
                 ob_col = "#00e676" if is_long else "#ff5252"
                 ob_label = "+OB" if is_long else "-OB"
                 ob_x0 = sweep_idx - 0.5
                 ob_w = max(1.5, float(entry_idx) - ob_x0)
-                ob_rect = patches.Rectangle((ob_x0, ob_bottom), ob_w, max(ob_top - ob_bottom, 0.5 if is_gold else 0.0005),
-                                            facecolor=ob_col, edgecolor=ob_col, alpha=0.18, linestyle="--", linewidth=1.2, zorder=2)
+                ob_h = max(ob_top - ob_bottom, min_risk * 0.18)
+                ob_rect = patches.Rectangle((ob_x0, ob_bottom), ob_w, ob_h,
+                                            facecolor=ob_col, edgecolor=ob_col, alpha=0.16, linestyle="--", linewidth=1.2, zorder=2)
                 ax.add_patch(ob_rect)
-                ax.text(ob_x0 - 0.4, ob_top if is_long else ob_bottom, ob_label, color=ob_col, fontsize=11, fontweight="bold", ha="right", va="bottom" if is_long else "top")
+                ax.text(ob_x0 + ob_w / 2.0, ob_bottom + ob_h / 2.0, ob_label, color=ob_col, fontsize=10, fontweight="bold", ha="center", va="center",
+                        bbox=dict(boxstyle="round,pad=0.14", facecolor="#0d1117", edgecolor="none", alpha=0.78), zorder=6)
 
-        # Phase 2 & 3: Entry-Anchored Projection Box & Collision-Free Right Tags
-        proj_end = max(entry_idx + 3, exit_idx if tp_reached else (len(bars) - 1))
-        proj_w = max(3.0, float(proj_end - entry_idx))
+        # Phase 2, 3 & 4: Entry Hit, TradingView 1:1.50R Projection Box & Accurate TP Hit Marker
+        proj_end = float(max(entry_idx + 4, exit_idx + 1 if tp_reached else (len(bars) - 1)))
+        proj_w = max(3.5, proj_end - float(entry_idx))
         right_tags: List[Tuple[float, str, str, str]] = []
+        tp_is_hit_on_frame = bool(tp_reached and k > exit_idx)
 
         if k > entry_idx:
+            # Exact Entry Fill Marker dot & Entry/SL levels anchored from entry_idx
+            ax.scatter([entry_idx], [entry_price], s=75, color="#2962ff", edgecolors="#ffffff", linewidth=1.6, zorder=9)
             ax.plot([entry_idx, proj_end], [entry_price, entry_price], color="#2962ff", linestyle="--", linewidth=1.8, alpha=0.9, zorder=5)
             ax.plot([entry_idx, proj_end], [sl_price, sl_price], color="#ff5252", linestyle="-", linewidth=1.8, alpha=0.9, zorder=5)
             right_tags.append((entry_price, f"ENTRY: {entry_price:.{digits}f}", "#2962ff", "#0d1117"))
             right_tags.append((sl_price, f"SL: {sl_price:.{digits}f}", "#ff5252", "#0d1117"))
 
-            retest_rad = 0.2 if is_long else -0.2
-            retest_ytext = entry_price - risk_dist * 0.45 if is_long else entry_price + risk_dist * 0.45
+            # Place entry annotation inside clear space to the right-below/above entry (zero overlap with SSL/+OB on left)
+            retest_rad = -0.18 if is_long else 0.18
+            retest_ytext = entry_price - risk_dist * 0.42 if is_long else entry_price + risk_dist * 0.42
             if st == "pa":
-                retest_label = "▲ Support Retest Entry" if is_long else "▼ Resistance Retest Entry"
+                retest_label = "▲ Retest Entry" if is_long else "▼ Retest Entry"
             elif st == "ict":
                 retest_label = "▲ FVG / OTE Entry" if is_long else "▼ FVG / OTE Entry"
             else:
-                retest_label = "▲ OB Mitigation Entry" if is_long else "▼ OB Mitigation Entry"
+                retest_label = "▲ OB Entry" if is_long else "▼ OB Entry"
 
             ax.annotate(
                 retest_label,
                 xy=(entry_idx, entry_price),
-                xytext=(max(1, entry_idx - 5), retest_ytext),
-                arrowprops=dict(arrowstyle="->,head_length=5,head_width=3", color="#2962ff", lw=1.8, connectionstyle=f"arc3,rad={retest_rad}"),
-                color="#2962ff", fontsize=11, fontweight="bold", ha="right", va="top" if is_long else "bottom", zorder=7
+                xytext=(entry_idx + 1.4, retest_ytext),
+                arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color="#2962ff", lw=1.6, mutation_scale=12, connectionstyle=f"arc3,rad={retest_rad}"),
+                color="#2962ff", fontsize=10.5, fontweight="bold", ha="left", va="top" if is_long else "bottom", zorder=7
             )
 
-        if k >= entry_idx + 2:
+            # TradingView 1:1.50R Position Tool appears right from Entry Confirmation (k >= entry_idx + 1)
             profit_low = min(entry_price, tp_price)
             profit_high = max(entry_price, tp_price)
             risk_low = min(entry_price, sl_price)
@@ -1726,13 +1771,13 @@ def render_progressive_candle_charts(
 
             ax.add_patch(patches.Rectangle(
                 (entry_idx, profit_low), proj_w, max(profit_high - profit_low, min_risk * 0.1),
-                facecolor="#2962ff", alpha=0.22, edgecolor="#2962ff", linestyle="--", linewidth=1.3, zorder=1.5
+                facecolor="#00e676", alpha=0.14, edgecolor="#00e676", linestyle="--", linewidth=1.2, zorder=1.5
             ))
             ax.add_patch(patches.Rectangle(
                 (entry_idx, risk_low), proj_w, max(risk_high - risk_low, min_risk * 0.1),
-                facecolor="#ff5252", alpha=0.18, edgecolor="#ff5252", linestyle="--", linewidth=1.3, zorder=1.5
+                facecolor="#ff5252", alpha=0.14, edgecolor="#ff5252", linestyle="--", linewidth=1.2, zorder=1.5
             ))
-            ax.plot([entry_idx, proj_end], [tp_price, tp_price], color="#00e676", linestyle="-", linewidth=2.0, alpha=0.9, zorder=5)
+            ax.plot([entry_idx, proj_end], [tp_price, tp_price], color="#00e676", linestyle="-", linewidth=2.0, alpha=0.92, zorder=5)
 
             if st == "pa":
                 target_txt = f"TP (KEY): {tp_price:.{digits}f}"
@@ -1751,29 +1796,41 @@ def render_progressive_candle_charts(
                 bbox=dict(boxstyle="round,pad=0.3", facecolor="#0d1117", edgecolor="#2962ff", linewidth=1.2), zorder=8
             )
 
+            target_x_end = float(exit_idx) if tp_is_hit_on_frame else proj_end
             arrow_traj = patches.FancyArrowPatch(
-                (entry_idx, entry_price), (proj_end, tp_price),
-                color="#00e676", linestyle=":", linewidth=1.8,
-                arrowstyle="->,head_length=5,head_width=3", zorder=5
+                (entry_idx, entry_price), (target_x_end, tp_price),
+                color="#00e676", linestyle=":", linewidth=1.6, mutation_scale=12,
+                arrowstyle="-|>,head_length=0.45,head_width=0.25", zorder=5
             )
             ax.add_patch(arrow_traj)
 
-        # Phase 4: Top-Right Status HUD Badge (never collides with candles)
-        if k == end_bar:
-            result_badge = "★ 1:1.50R TAKE PROFIT HIT" if tp_reached else "⚡ LIVE 1:1.50R SETUP"
+            if tp_is_hit_on_frame:
+                ax.scatter([exit_idx], [tp_price], s=150, marker="*", color="#00e676", edgecolors="#ffffff", linewidth=1.1, zorder=10)
+
+        # Phase 4: Top-Right Status HUD Badge (activates ONLY once candle actually reaches TP!)
+        if tp_is_hit_on_frame:
             ax.text(
-                0.975, 0.965, result_badge, transform=ax.transAxes,
+                0.975, 0.965, "★ 1:1.50R TAKE PROFIT HIT", transform=ax.transAxes,
                 color="#00e676", fontsize=12, fontweight="bold", ha="right", va="top",
                 bbox=dict(boxstyle="round,pad=0.3", facecolor="#0d1117", edgecolor="#00e676", linewidth=1.3),
                 zorder=8,
             )
+        elif k > entry_idx:
+            ax.text(
+                0.975, 0.965, "⚡ LIVE 1:1.50R SETUP", transform=ax.transAxes,
+                color="#ffb300", fontsize=12, fontweight="bold", ha="right", va="top",
+                bbox=dict(boxstyle="round,pad=0.3", facecolor="#0d1117", edgecolor="#ffb300", linewidth=1.2),
+                zorder=8,
+            )
 
-        y_low = min(float(np.min(lows)), sl_price, tp_price) - risk_dist * 0.65
-        y_high = max(float(np.max(highs)), sl_price, tp_price) + risk_dist * 0.72
+        vis_lo = float(np.min(lows[x_left:]))
+        vis_hi = float(np.max(highs[x_left:]))
+        y_low = min(vis_lo, sl_price, tp_price) - risk_dist * 0.55
+        y_high = max(vis_hi, sl_price, tp_price) + risk_dist * 0.65
         shorts_min_body = max((y_high - y_low) * 0.003, 1e-5)
 
-        # Draw Candlesticks up to k (scale-safe body height)
-        for idx in range(k):
+        # Draw Candlesticks inside visible window up to k (scale-safe body height)
+        for idx in range(x_left, k):
             o, h, l, c = opens[idx], highs[idx], lows[idx], closes[idx]
             is_bull = c >= o
             body_color = "#2962ff" if is_bull else "#363a45"
@@ -1784,24 +1841,24 @@ def render_progressive_candle_charts(
             rect = patches.Rectangle((idx - 0.38, rect_y), 0.76, rect_h, facecolor=body_color, edgecolor=edge_color, linewidth=1.2, zorder=3)
             ax.add_patch(rect)
 
-        # Chart-mode indicator / quiz overlays aligned with topic
-        if cmode == "ind_ema" and k > 2:
-            x_idx = np.arange(k)
-            ax.plot(x_idx, ema20_vals[:k], color="#00e5ff", linewidth=2.0, alpha=0.9, label="20 EMA", zorder=4)
-            ax.plot(x_idx, ema50_vals[:k], color="#ffb300", linewidth=2.0, alpha=0.85, linestyle="--", label="50 EMA", zorder=4)
-            ax.text(2, float(ema20_vals[2]), "20 EMA", color="#00e5ff", fontsize=11, fontweight="bold", va="bottom", zorder=6)
-        elif cmode == "ind_bb" and k > 2:
-            x_idx = np.arange(k)
-            ax.plot(x_idx, bb_up_vals[:k], color="#00e5ff", linewidth=1.6, alpha=0.85, zorder=4)
-            ax.plot(x_idx, bb_lo_vals[:k], color="#00e5ff", linewidth=1.6, alpha=0.85, zorder=4)
-            ax.plot(x_idx, bb_mid_vals[:k], color="#ffb300", linewidth=1.2, linestyle=":", alpha=0.8, zorder=4)
-            ax.fill_between(x_idx, bb_lo_vals[:k], bb_up_vals[:k], color="#00e5ff", alpha=0.07, zorder=1)
+        # Chart-mode indicator / quiz overlays aligned with visible window & topic
+        if cmode == "ind_ema" and k > x_left + 1:
+            x_idx = np.arange(x_left, k)
+            ax.plot(x_idx, ema20_vals[x_left:k], color="#00e5ff", linewidth=2.0, alpha=0.9, label="20 EMA", zorder=4)
+            ax.plot(x_idx, ema50_vals[x_left:k], color="#ffb300", linewidth=2.0, alpha=0.85, linestyle="--", label="50 EMA", zorder=4)
+            ax.text(x_left + 1, float(ema20_vals[min(len(bars) - 1, x_left + 1)]), "20 EMA", color="#00e5ff", fontsize=11, fontweight="bold", va="bottom", zorder=6)
+        elif cmode == "ind_bb" and k > x_left + 1:
+            x_idx = np.arange(x_left, k)
+            ax.plot(x_idx, bb_up_vals[x_left:k], color="#00e5ff", linewidth=1.6, alpha=0.85, zorder=4)
+            ax.plot(x_idx, bb_lo_vals[x_left:k], color="#00e5ff", linewidth=1.6, alpha=0.85, zorder=4)
+            ax.plot(x_idx, bb_mid_vals[x_left:k], color="#ffb300", linewidth=1.2, linestyle=":", alpha=0.8, zorder=4)
+            ax.fill_between(x_idx, bb_lo_vals[x_left:k], bb_up_vals[x_left:k], color="#00e5ff", alpha=0.07, zorder=1)
         elif cmode == "quiz" and k <= entry_idx:
             # Placed cleanly below the top hook pill and above candles so it never overlaps
             quiz_y = y_high - (y_high - y_low) * 0.14
             ax.text(
-                len(bars) * 0.50, quiz_y,
-                "BUY OR SELL?  [COMMENT NOW]",
+                (x_left + len(bars)) * 0.50, quiz_y,
+                "BUY OR SELL?",
                 color="#ffd700", fontsize=13, fontweight="bold", ha="center", va="center",
                 bbox=dict(boxstyle="round,pad=0.35", facecolor="#12161e", edgecolor="#ffd700", linewidth=1.5),
                 zorder=8,
@@ -1812,9 +1869,10 @@ def render_progressive_candle_charts(
         is_cur_bull = closes[k - 1] >= opens[k - 1]
         badge_color = "#2962ff" if is_cur_bull else "#ff5252"
         ax.axhline(cur_price, color=badge_color, linestyle="--", linewidth=1.2, alpha=0.80, zorder=5)
-        right_tags.append((cur_price, f"{cur_price:.{digits}f}", "#ffffff", badge_color))
 
         s_span = max(y_high - y_low, 1e-6)
+        if not any(abs(cur_price - existing_y) < s_span * 0.035 for existing_y, _, _, _ in right_tags):
+            right_tags.append((cur_price, f"{cur_price:.{digits}f}", "#ffffff", badge_color))
         min_badge_gap = s_span * 0.062
         sorted_tags = sorted(right_tags, key=lambda item: item[0])
         resolved_ys: List[float] = []
@@ -1829,10 +1887,11 @@ def render_progressive_candle_charts(
                 if (resolved_ys[idx_b + 1] - resolved_ys[idx_b]) < min_badge_gap:
                     resolved_ys[idx_b] = max(y_low + s_span * 0.04, resolved_ys[idx_b + 1] - min_badge_gap)
 
+        tag_x = max(float(len(bars)), float(proj_end)) + 0.5
         for (_raw_y, lbl, fg_c, bg_c), dy in zip(sorted_tags, resolved_ys):
             is_solid = bg_c != "#0d1117"
             ax.text(
-                len(bars) + 0.5, dy, lbl,
+                tag_x, dy, lbl,
                 color=fg_c, fontsize=10.5, fontweight="bold", va="center", ha="left",
                 bbox=dict(
                     boxstyle="square,pad=0.22" if is_solid else "round,pad=0.22",
@@ -1842,7 +1901,7 @@ def render_progressive_candle_charts(
                 zorder=8,
             )
 
-        ax.set_xlim(-1, len(bars) + 12.5)
+        ax.set_xlim(x_left - 1, tag_x + 11.0)
         ax.set_ylim(y_low, y_high)
         ax.grid(True, color="#1e222d", linestyle="-", linewidth=0.8, alpha=0.5)
         for spine in ax.spines.values():
@@ -2417,13 +2476,15 @@ def generate_trading_short_video(
                     points[2][3]
                 )
 
-            # Timeline mapping for continuous bar replay (sweep hits inside first ~2s hook)
+            # Strictly monotonic timeline mapping across Sweep -> MSS/OB -> Entry Hit -> 1.50R Projection -> TP Hit
+            mid_sweep_bar = min(entry_idx, sweep_idx + max(1, (entry_idx - sweep_idx) // 2))
+            proj_mid_bar = min(end_bar, max(entry_idx + 2, entry_idx + max(2, (end_bar - entry_idx) // 2)))
             phase_ranges = [
-                (0.00, 0.08, start_bar, sweep_idx),
-                (0.08, 0.28, sweep_idx, min(end_bar, sweep_idx + 4)),
-                (0.28, 0.52, min(end_bar, sweep_idx + 4), min(end_bar, entry_idx + 1)),
-                (0.52, 0.76, min(end_bar, entry_idx + 1), min(end_bar, entry_idx + 3)),
-                (0.76, 1.00, min(end_bar, entry_idx + 3), end_bar)
+                (0.00, 0.08, start_bar, min(end_bar, sweep_idx + 1)),
+                (0.08, 0.28, min(end_bar, sweep_idx + 1), min(end_bar, mid_sweep_bar + 1)),
+                (0.28, 0.52, min(end_bar, mid_sweep_bar + 1), min(end_bar, entry_idx + 1)),
+                (0.52, 0.76, min(end_bar, entry_idx + 1), proj_mid_bar),
+                (0.76, 1.00, proj_mid_bar, end_bar),
             ]
 
             if st in ("pa", "priceaction", "price_action"):

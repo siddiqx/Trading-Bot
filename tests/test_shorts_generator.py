@@ -573,7 +573,7 @@ class TestShortsGenerator(unittest.TestCase):
         )
 
         src = inspect.getsource(generate_trading_short_video)
-        self.assertIn("(0.00, 0.08, start_bar, sweep_idx)", src)
+        self.assertIn("(0.00, 0.08, start_bar, min(end_bar, sweep_idx + 1))", src)
 
         for playlist in ALL_PLAYLISTS:
             topic = get_next_unposted_topic_for_playlist(playlist, [])
@@ -673,6 +673,50 @@ class TestShortsGenerator(unittest.TestCase):
         self.assertIn("current_balance", res["journal_stats"])
         self.assertTrue(any("BALANCE" in p[0] for p in res["points"]))
         self.assertIn("balance", spoken.lower())
+
+    def test_find_winning_setup_exact_150r_ratio_and_freak_gap_rejection(self):
+        """Winning setups must enforce exact 1:1.50 reward-to-risk ratio and reject freak price-gap jumps."""
+        from core.marketing.shorts_generator import _find_winning_setup_in_df
+
+        dates = pd.date_range("2026-12-01", periods=70, freq="15min", tz="UTC")
+        closes = np.linspace(1.0800, 1.0820, 70)
+        opens = np.roll(closes, 1)
+        opens[0] = closes[0]
+        highs = np.maximum(opens, closes) + 0.0004
+        lows = np.minimum(opens, closes) - 0.0004
+        # Engineer clean sweep at bar 45 and smooth bullish run through 55
+        lows[45] = 1.0788
+        closes[45] = 1.0796
+        opens[49] = 1.0802
+        closes[49] = 1.0809
+        for i in range(50, 58):
+            opens[i] = closes[i - 1]
+            closes[i] = opens[i] + 0.0005
+            highs[i] = closes[i] + 0.0002
+            lows[i] = opens[i] - 0.0001
+        df_clean = pd.DataFrame({"open": opens, "high": highs, "low": lows, "close": closes}, index=dates)
+
+        winner = _find_winning_setup_in_df(df_clean, "EURUSD", preferred_direction="LONG")
+        self.assertIsNotNone(winner)
+        rr = abs(winner["tp_price"] - winner["entry_price"]) / abs(winner["entry_price"] - winner["sl_price"])
+        self.assertAlmostEqual(rr, 1.50, places=2)
+        b_df = winner["bars"]
+        post_entry_high = float(b_df["high"].iloc[winner["entry_idx"] + 1:].max())
+        self.assertGreaterEqual(post_entry_high, winner["tp_price"] - 1e-9)
+
+        # Now inject a freak 80-pip weekend open gap on bar 68 and flat prior bars so only the gap hits TP
+        flat_dates = pd.date_range("2026-12-01", periods=70, freq="15min", tz="UTC")
+        f_close = np.full(70, 1.0800)
+        f_open = np.full(70, 1.0800)
+        f_high = np.full(70, 1.0803)
+        f_low = np.full(70, 1.0797)
+        f_low[55] = 1.0785
+        f_open[68] = 1.0880
+        f_high[68] = 1.0890
+        f_low[68] = 1.0875
+        f_close[68] = 1.0885
+        df_gap = pd.DataFrame({"open": f_open, "high": f_high, "low": f_low, "close": f_close}, index=flat_dates)
+        self.assertIsNone(_find_winning_setup_in_df(df_gap, "EURUSD", preferred_direction="LONG"))
 
 
 if __name__ == "__main__":
