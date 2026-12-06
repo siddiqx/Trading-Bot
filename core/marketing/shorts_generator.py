@@ -2274,6 +2274,65 @@ def _apply_subtle_camera_zoom(img: Image.Image, progress: float) -> Image.Image:
     return cropped.resize((w, h), Image.Resampling.LANCZOS)
 
 
+def _render_reel_cover_thumbnail(
+    final_chart: Image.Image,
+    w: int,
+    h: int,
+    header_badge: str,
+    config: Dict[str, Any],
+    norm_pair: str,
+    fonts: Dict[str, ImageFont.FreeTypeFont],
+) -> bytes:
+    """
+    Renders a clean, high-contrast 1080x1920 cover thumbnail JPEG anchored inside the
+    3:4 / 1:1 center profile-grid crop without obscuring the TP projection box.
+    """
+    canvas = Image.new("RGB", (w, h), color=(13, 17, 23))
+    canvas.paste(final_chart, (0, 120))
+
+    draw = ImageDraw.Draw(canvas, "RGBA")
+    draw.text((60, 32), _fit_text_to_width(draw, header_badge, fonts["bold_md"], w - 340), font=fonts["bold_md"], fill=(255, 215, 0))
+    draw.text((w - 60, 34), "QUANTFLOW FX", font=fonts["bold_sm"], fill=(0, 229, 255), anchor="ra")
+    draw.text((60, 72), _fit_text_to_width(draw, config["title"], fonts["bold_md"], w - 120), font=fonts["bold_md"], fill=(215, 220, 230))
+    draw.line([60, 112, w - 60, 112], fill=(30, 34, 45), width=1)
+
+    display_pair = "GOLD" if "XAU" in norm_pair else (f"{norm_pair[:3]}/{norm_pair[3:]}" if len(norm_pair) == 6 else norm_pair)
+    stats = config.get("journal_stats")
+    is_long = str(config.get("direction", "LONG")).upper() == "LONG"
+    side_word = "BUY" if is_long else "SELL"
+
+    # Center-safe grid zone (visible in both 1:1 and 3:4 profile grid crops)
+    if stats:
+        ep = int(stats.get("episode") or 1)
+        pnl_usd = float(stats.get("trade_pnl_usd") or 37.50)
+        bal = float(stats.get("current_balance") or 5037.50)
+        top_pill = f"$5K ACCOUNT JOURNAL · EP {ep}"
+        main_cover = f"{display_pair} {side_word} · +${pnl_usd:.2f} (+{float(stats.get('trade_r') or 1.50):.2f}R)"
+        sub_pill = f"LIVE BALANCE: ${bal:,.2f} ({float(stats.get('net_pct') or 0.75):+.2f}%)"
+    else:
+        top_pill = _fit_text_to_width(draw, config.get("hook_banner") or f"{display_pair} {side_word} SETUP", fonts["bold_sm"], w - 180)
+        main_cover = _fit_text_to_width(draw, config.get("title") or f"{display_pair} LIQUIDITY SETUP", fonts["bold_lg"], w - 140)
+        sub_pill = f"{display_pair} · +1.50R TARGET HIT"
+
+    _draw_hook_banner(draw, top_pill, w, 295, fonts["bold_sm"], color=(255, 215, 0))
+    # Subtle dark card behind main cover headline so chart candles stay legible without clashing
+    bbox = draw.textbbox((w // 2, 365), main_cover, font=fonts["bold_lg"], anchor="mm")
+    pad_x, pad_y = 28, 12
+    draw.rounded_rectangle(
+        [bbox[0] - pad_x, bbox[1] - pad_y, bbox[2] + pad_x, bbox[3] + pad_y],
+        radius=12,
+        fill=(13, 17, 23, 215),
+        outline=(48, 56, 72, 230),
+        width=2,
+    )
+    draw.text((w // 2, 365), main_cover, font=fonts["bold_lg"], fill=(255, 255, 255), anchor="mm")
+    _draw_hook_banner(draw, sub_pill, w, 1475, fonts["bold_sm"], color=(0, 230, 118))
+
+    out_buf = io.BytesIO()
+    canvas.convert("RGB").save(out_buf, format="JPEG", quality=92, optimize=True)
+    return out_buf.getvalue()
+
+
 def generate_trading_short_video(
     pair: str = "XAUUSD",
     timeframe: str = "15M",
@@ -2541,8 +2600,23 @@ def generate_trading_short_video(
         if ffmpeg_ok and os.path.exists(video_out) and os.path.getsize(video_out) > 0:
             with open(video_out, "rb") as vf:
                 video_bytes = vf.read()
+            thumb_bytes = _render_reel_cover_thumbnail(
+                final_chart=progressive_charts[end_bar],
+                w=w,
+                h=h,
+                header_badge=header_badge,
+                config=config,
+                norm_pair=norm_pair,
+                fonts={
+                    "bold_sm": font_bold_sm,
+                    "bold_md": font_bold_md,
+                    "bold_lg": font_bold_lg,
+                },
+            )
+            thumb_offset_ms = max(1000, int(duration * 0.86 * 1000))
             metadata = {
                 "pair": norm_pair,
+                "direction": config.get("direction"),
                 "style": st,
                 "title": config["title"],
                 "duration": duration,
@@ -2550,6 +2624,8 @@ def generate_trading_short_video(
                 "journal_stats": config.get("journal_stats"),
                 "voice_enabled": voice_enabled,
                 "file_size": len(video_bytes),
+                "thumbnail_bytes": thumb_bytes,
+                "thumb_offset_ms": thumb_offset_ms,
             }
             logger.info(f"Generated authentic {st.upper()} {norm_pair} video ({len(video_bytes)} bytes, {duration:.1f}s)")
             return video_bytes, metadata

@@ -1368,6 +1368,7 @@ def dispatch_automated_market_content(
                         description=yt_caption,
                         playlist_title="SMC Order Block Setups",
                         first_comment=build_unique_youtube_first_comment(pair, "smc", is_educational=False),
+                        thumbnail_bytes=(v_meta or {}).get("thumbnail_bytes"),
                     )
                     if yt_res.get("ok") and not yt_res.get("simulated"):
                         record_content_publication(
@@ -1404,6 +1405,8 @@ def dispatch_automated_market_content(
                             ig_bytes,
                             caption=ig_journal_caption,
                             filename_hint=f"signal_{pair}_{status.lower()}",
+                            thumbnail_bytes=(ig_meta or {}).get("thumbnail_bytes"),
+                            thumb_offset_ms=(ig_meta or {}).get("thumb_offset_ms"),
                         )
                         if ig_res.get("ok") and not ig_res.get("simulated"):
                             record_content_publication(

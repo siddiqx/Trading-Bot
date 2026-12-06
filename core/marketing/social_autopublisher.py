@@ -332,6 +332,31 @@ def post_youtube_first_comment(
         return None
 
 
+def set_youtube_thumbnail(
+    access_token: str,
+    video_id: str,
+    thumbnail_bytes: bytes,
+) -> bool:
+    """Uploads a custom JPEG thumbnail for a YouTube video (non-blocking if channel lacks permission)."""
+    if not (access_token and video_id and thumbnail_bytes):
+        return False
+    try:
+        req = urllib.request.Request(
+            f"https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId={urllib.parse.quote(video_id)}&uploadType=media",
+            data=thumbnail_bytes,
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": "image/jpeg",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return 200 <= getattr(resp, "status", 200) < 300
+    except Exception as e:
+        logger.warning(f"YouTube custom thumbnail skipped: {e}")
+        return False
+
+
 def publish_to_youtube_shorts(
     video_bytes: bytes,
     title: str,
@@ -340,6 +365,7 @@ def publish_to_youtube_shorts(
     privacy_status: str = "public",
     playlist_title: Optional[str] = None,
     first_comment: Optional[str] = None,
+    thumbnail_bytes: Optional[bytes] = None,
 ) -> Dict[str, Any]:
     """
     Uploads a vertical MP4 (<= 60s) to YouTube Shorts via YouTube Data API v3.
@@ -413,6 +439,9 @@ def publish_to_youtube_shorts(
                 cmt_id = post_youtube_first_comment(access_token, vid, first_comment)
                 if cmt_id:
                     out["comment_id"] = cmt_id
+            if vid and thumbnail_bytes:
+                if set_youtube_thumbnail(access_token, vid, thumbnail_bytes):
+                    out["thumbnail_set"] = True
             return out
     except Exception as e:
         logger.error(f"YouTube Shorts upload failed: {e}")
@@ -422,6 +451,8 @@ def publish_to_youtube_shorts(
 def publish_to_instagram_reels(
     video_url: str,
     caption: str,
+    cover_url: Optional[str] = None,
+    thumb_offset: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
     Publishes a Reel via official Meta Instagram Graph API v21.0.
@@ -448,13 +479,18 @@ def publish_to_instagram_reels(
 
     try:
         # Step 1: Create Reels media container
-        create_params = urllib.parse.urlencode({
+        raw_params: Dict[str, str] = {
             "media_type": "REELS",
             "video_url": video_url,
             "caption": caption[:2100],
             "share_to_feed": "true",
             "access_token": ig_token,
-        }).encode("utf-8")
+        }
+        if cover_url:
+            raw_params["cover_url"] = cover_url
+        elif thumb_offset is not None:
+            raw_params["thumb_offset"] = str(max(0, int(thumb_offset)))
+        create_params = urllib.parse.urlencode(raw_params).encode("utf-8")
         c_req = urllib.request.Request(
             f"{base_url}/{ig_user_id}/media",
             data=create_params,
@@ -500,29 +536,30 @@ def publish_to_instagram_reels(
         return {"ok": False, "error": safe_err}
 
 
-def upload_public_reel_video(
-    video_bytes: bytes,
+def upload_public_reel_file(
+    data_bytes: bytes,
     object_name: str,
+    content_type: str = "video/mp4",
 ) -> Optional[str]:
     """
-    Uploads MP4 bytes to a public Supabase Storage bucket so Meta's Instagram
-    Graph API can fetch the video via a public HTTPS URL.
+    Uploads MP4 or JPEG bytes to a public Supabase Storage bucket so Meta's
+    Instagram Graph API or Make/Zapier webhooks can fetch them via public HTTPS.
     """
     supabase_url = (os.environ.get("SUPABASE_URL") or "").strip().rstrip("/")
     service_key = (os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
     bucket = (os.environ.get("SUPABASE_REELS_BUCKET") or "reels").strip()
-    if not (supabase_url and service_key and video_bytes and object_name):
+    if not (supabase_url and service_key and data_bytes and object_name):
         return None
 
     clean_obj = object_name.lstrip("/")
     upload_url = f"{supabase_url}/storage/v1/object/{bucket}/{clean_obj}"
     req = urllib.request.Request(
         upload_url,
-        data=video_bytes,
+        data=data_bytes,
         headers={
             "Authorization": f"Bearer {service_key}",
             "apikey": service_key,
-            "Content-Type": "video/mp4",
+            "Content-Type": content_type,
             "x-upsert": "true",
         },
         method="POST",
@@ -532,17 +569,27 @@ def upload_public_reel_video(
             if 200 <= getattr(resp, "status", 200) < 300:
                 return f"{supabase_url}/storage/v1/object/public/{bucket}/{clean_obj}"
     except Exception as e:
-        logger.error(f"Supabase Storage Reel upload failed: {e}")
+        logger.error(f"Supabase Storage upload failed ({object_name}): {e}")
     return None
+
+
+def upload_public_reel_video(
+    video_bytes: bytes,
+    object_name: str,
+) -> Optional[str]:
+    """Uploads MP4 bytes to public Supabase Storage for Instagram Reels publishing."""
+    return upload_public_reel_file(video_bytes, object_name, content_type="video/mp4")
 
 
 def publish_reel_to_instagram_bytes(
     video_bytes: bytes,
     caption: str,
     filename_hint: str,
+    thumbnail_bytes: Optional[bytes] = None,
+    thumb_offset_ms: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
-    Uploads MP4 bytes to public storage and publishes to Instagram Reels.
+    Uploads MP4 + optional JPEG cover thumbnail to public storage and publishes to Instagram Reels.
     Gated behind ENABLE_INSTAGRAM_AUTOPOST=true.
     """
     enabled = os.environ.get("ENABLE_INSTAGRAM_AUTOPOST", "false").lower() in ("true", "1", "yes")
@@ -561,10 +608,21 @@ def publish_reel_to_instagram_bytes(
             "reason": "Missing SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY or public upload failed",
         }
 
+    cover_url = (
+        upload_public_reel_file(thumbnail_bytes, f"{filename_hint}_cover.jpg", content_type="image/jpeg")
+        if thumbnail_bytes
+        else None
+    )
+
     webhook_url = (os.environ.get("INSTAGRAM_WEBHOOK_URL") or "").strip()
     if webhook_url:
         try:
-            payload = json.dumps({"video_url": public_url, "caption": caption[:2100]}).encode("utf-8")
+            body: Dict[str, Any] = {"video_url": public_url, "caption": caption[:2100]}
+            if cover_url:
+                body["cover_url"] = cover_url
+            if thumb_offset_ms is not None:
+                body["thumb_offset"] = max(0, int(thumb_offset_ms))
+            payload = json.dumps(body).encode("utf-8")
             req = urllib.request.Request(
                 webhook_url,
                 data=payload,
@@ -576,11 +634,14 @@ def publish_reel_to_instagram_bytes(
                     "ok": 200 <= getattr(resp, "status", 200) < 300,
                     "via": "webhook",
                     "video_url": public_url,
+                    "cover_url": cover_url,
                     "media_id": f"webhook_{filename_hint}",
                 }
         except Exception as e:
             logger.error(f"Instagram webhook dispatch failed: {e}")
             return {"ok": False, "error": str(e)}
 
+    if cover_url or thumb_offset_ms is not None:
+        return publish_to_instagram_reels(public_url, caption, cover_url=cover_url, thumb_offset=thumb_offset_ms)
     return publish_to_instagram_reels(public_url, caption)
 

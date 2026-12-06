@@ -667,6 +667,51 @@ def test_simulated_test_records_never_block_real_instagram_or_youtube_cooldowns(
     assert can_publish_to_platform("youtube_shorts", YOUTUBE_MIN_SPACING_HOURS, now_utc=t_2h, session=db_session) is True
 
 
+def test_instagram_webhook_and_direct_include_cover_thumbnail_and_offset(monkeypatch):
+    import json
+    from core.marketing.social_autopublisher import publish_reel_to_instagram_bytes
+
+    monkeypatch.setenv("ENABLE_INSTAGRAM_AUTOPOST", "true")
+    monkeypatch.setenv("ALLOW_TEST_AUTOPOST_MOCK", "1")
+    monkeypatch.setenv("INSTAGRAM_WEBHOOK_URL", "https://hook.eu2.make.com/test_cover")
+
+    uploaded = []
+
+    def _fake_upload(data_bytes, object_name, content_type="video/mp4"):
+        uploaded.append((object_name, content_type, len(data_bytes)))
+        return f"https://cdn.example.com/reels/{object_name}"
+
+    monkeypatch.setattr("core.marketing.social_autopublisher.upload_public_reel_file", _fake_upload)
+
+    class _FakeResp:
+        status = 200
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+
+    captured_payloads = []
+    def _fake_urlopen(req, timeout=20):
+        captured_payloads.append(json.loads(req.data.decode("utf-8")))
+        return _FakeResp()
+
+    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen)
+    res = publish_reel_to_instagram_bytes(
+        b"mp4_bytes",
+        "Clean caption",
+        "20261206_AUDUSD_5k_journal",
+        thumbnail_bytes=b"\xff\xd8\xff\xe0fake_jpg",
+        thumb_offset_ms=26500,
+    )
+    assert res["ok"] is True
+    assert res["cover_url"] == "https://cdn.example.com/reels/20261206_AUDUSD_5k_journal_cover.jpg"
+    assert ("20261206_AUDUSD_5k_journal.mp4", "video/mp4", 9) in uploaded
+    assert ("20261206_AUDUSD_5k_journal_cover.jpg", "image/jpeg", 12) in uploaded
+    assert captured_payloads[0]["cover_url"] == "https://cdn.example.com/reels/20261206_AUDUSD_5k_journal_cover.jpg"
+    assert captured_payloads[0]["thumb_offset"] == 26500
+
+
+
 
 
 

@@ -344,12 +344,15 @@ def _publish_instagram_5k_journal_reel(
         bullets=[
             "Waited patiently for stops to clear first, then took the confirmation entry with $25 fixed risk",
         ],
+        direction=(ig_meta or {}).get("direction"),
         journal_stats=ig_stats,
     )
     res = publish_reel_to_instagram_bytes(
         ig_bytes,
         caption=ig_caption,
         filename_hint=f"{ref.strftime('%Y%m%d')}_{ig_pair}_5k_journal",
+        thumbnail_bytes=(ig_meta or {}).get("thumbnail_bytes"),
+        thumb_offset_ms=(ig_meta or {}).get("thumb_offset_ms"),
     )
     res["pair"] = ig_pair
     res["methodology"] = ig_meth
@@ -478,6 +481,7 @@ def run_automated_content_schedule(
                     description=caption,
                     playlist_title=target_playlist,
                     first_comment=build_unique_youtube_first_comment(topic_pair, topic_meth, is_educational=False),
+                    thumbnail_bytes=(short_meta or {}).get("thumbnail_bytes"),
                 )
             if dry_run:
                 ig_res = {"ok": False, "skipped": True, "reason": "dry_run"}
@@ -575,7 +579,7 @@ def run_automated_content_schedule(
             bullets = topic.get("bullets") or [
                 topic.get("core") or "Waiting for liquidity to sweep before entering keeps your downside small.",
             ]
-            v_bytes, _ = generate_trading_short_video(
+            v_bytes, edu_meta = generate_trading_short_video(
                 pair=pair,
                 timeframe="15M",
                 voice_enabled=True,
@@ -605,6 +609,7 @@ def run_automated_content_schedule(
                         description=caption,
                         playlist_title=target_edu_playlist,
                         first_comment=build_unique_youtube_first_comment(pair, methodology, is_educational=True),
+                        thumbnail_bytes=(edu_meta or {}).get("thumbnail_bytes"),
                     )
                 # Never post generic educational/course videos to Instagram (IG stays pure $5K Account Journal)
                 ig_res = (
