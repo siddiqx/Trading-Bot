@@ -475,7 +475,7 @@ def build_ccrs_radar_payload(
     """Builds a compact CCRS macro-readiness snapshot for Cloudflare Worker /radar."""
     if not ccrs_matrix:
         return None
-    divs = ccrs_matrix.get("divergences") or {}
+    divs = ccrs_matrix.get("latest_div") or ccrs_matrix.get("divergences") or {}
     pairs_out: Dict[str, Any] = {}
     for pair_key, d_raw in divs.items():
         try:
@@ -3419,13 +3419,8 @@ def scan_pair_timeframe(
         logger.info(f"Skipping {pair_name} ({tf}): High-risk intraday window ({now_utc.hour}:00 UTC). Pre-lunch lull or US open whipsaw guard active.")
         return []
 
-    # High-Impact Red Folder Guard: Restrict 15M breakout entries during the major 12:00 - 14:00 UTC US data releases.
-    # 1H structural swings and post-news institutional trends remain fully active.
-    if not os.environ.get("PYTEST_CURRENT_TEST") and tf == "15m" and 12 <= now_utc.hour < 14:
-        logger.info(f"Skipping {pair_name} ({tf}): 15M US data release window (12:00 - 14:00 UTC). 1H setups active.")
-        return []
-
     # High-Impact Economic News Filter Guard: Suppress signals around major catalysts
+    # (Replaces static 12:00-14:00 UTC blanket skip so quiet London/NY overlap sessions remain tradable)
     if not os.environ.get("PYTEST_CURRENT_TEST") and NEWS_FILTER_ENABLED:
         news_active, news_reason = is_news_window_active(pair_name, now_utc, buffer_minutes=NEWS_FILTER_BUFFER_MINUTES)
         if news_active:
