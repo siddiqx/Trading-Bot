@@ -467,7 +467,36 @@ def save_trade_records(records):
         logger.error(f"Error saving trade records: {e}")
 
 
-def sync_worker(records, overwrite_active: bool = False):
+def build_ccrs_radar_payload(
+    ccrs_matrix: Optional[Dict[str, Any]],
+    guard_status: str = "NORMAL",
+    now_utc: Optional[datetime] = None,
+) -> Optional[Dict[str, Any]]:
+    """Builds a compact CCRS macro-readiness snapshot for Cloudflare Worker /radar."""
+    if not ccrs_matrix:
+        return None
+    divs = ccrs_matrix.get("divergences") or {}
+    pairs_out: Dict[str, Any] = {}
+    for pair_key, d_raw in divs.items():
+        try:
+            d_val = float(d_raw)
+        except (TypeError, ValueError):
+            continue
+        pairs_out[pair_key] = {
+            "d": round(d_val, 2),
+            "threshold": 1.75,
+        }
+    if not pairs_out:
+        return None
+    ts = (now_utc or datetime.now(timezone.utc)).strftime("%Y-%m-%d %H:%M UTC")
+    return {
+        "pairs": pairs_out,
+        "guard": str(guard_status or "NORMAL"),
+        "updated_utc": ts,
+    }
+
+
+def sync_worker(records, overwrite_active: bool = False, ccrs_radar: Optional[Dict[str, Any]] = None):
     """Sync trade state to Cloudflare Worker KV. Retries once on transient failure."""
     try:
         volume_summary = None
@@ -486,6 +515,8 @@ def sync_worker(records, overwrite_active: bool = False):
             "volume_summary": volume_summary,
             "overwrite_active": False  # ALWAYS MERGE, NEVER BLINDLY OVERWRITE
         }
+        if ccrs_radar:
+            payload["ccrs_radar"] = ccrs_radar
         headers = {"User-Agent": "MarketScanner/2.0"}
         worker_secret = (os.environ.get("WORKER_ADMIN_SECRET") or os.environ.get("WEBHOOK_SECRET") or "").strip()
         if worker_secret:
@@ -5408,7 +5439,12 @@ def _execute_scan_cycle_body():
 
     save_state(state)
     save_trade_records(records)
-    sync_worker(records)  # Single final sync — covers all new trades and resolutions
+    ccrs_radar = build_ccrs_radar_payload(
+        ccrs_matrix if "ccrs_matrix" in locals() else None,
+        guard_status=telemetry.get("circuit_breaker") or "NORMAL",
+        now_utc=scan_start,
+    )
+    sync_worker(records, ccrs_radar=ccrs_radar)  # Single final sync — covers all new trades and resolutions
     telemetry["active_trades_count"] = len(records.get("active_trades", {}))
     write_step_summary(telemetry, scan_start)
     logger.info(f"Scan cycle complete. Dispatched {total_signals} new signal(s).")

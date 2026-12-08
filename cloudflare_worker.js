@@ -988,6 +988,9 @@ export default {
             if (payload.volume_summary) {
               await kv.put("volume_summary", JSON.stringify(payload.volume_summary));
             }
+            if (payload.ccrs_radar) {
+              await kv.put("ccrs_radar", JSON.stringify(payload.ccrs_radar));
+            }
           } catch (e) {
             console.error("KV save error:", e);
           }
@@ -1736,10 +1739,23 @@ async function fetchAssetCandles(asset) {
  * Real-time 20/50 EMA, Donchian Channels (Forex=20, Gold=10), RSI, and ADX
  * Read-only surveillance: Never mutates or closes trades on read queries!
  */
+function buildProgressBar(pct, width = 10) {
+  const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+  const filled = Math.round((clamped / 100) * width);
+  return "█".repeat(filled) + "░".repeat(Math.max(0, width - filled));
+}
+
 async function sendRadarMessage(chatId, env) {
   const utcNow = new Date().toISOString().replace("T", " ").substring(0, 16) + " UTC";
   const radarLedger = await getLedger(env);
   const { active } = radarLedger;
+  const kv = resolveKv(env);
+  let ccrsRadar = null;
+  if (kv) {
+    try {
+      ccrsRadar = await kv.get("ccrs_radar", "json");
+    } catch (e) {}
+  }
   let activeCount = 0;
   let hasImminentBreakout = false;
 
@@ -1821,7 +1837,7 @@ async function sendRadarMessage(chatId, env) {
           }
         }
 
-        // 2. NORMAL SURVEILLANCE (NO ACTIVE TRADE)
+        // 2. CCRS TRADE-READINESS SURVEILLANCE (NO ACTIVE TRADE)
         const donchLen = asset.donchian_len || 20;
         let donchHigh = price, donchLow = price;
         if (highs.length >= donchLen && lows.length >= donchLen) {
@@ -1833,103 +1849,46 @@ async function sendRadarMessage(chatId, env) {
         }
 
         const channelPips = (donchHigh - donchLow) / asset.pip;
-        const distHigh = (donchHigh - price) / asset.pip;
-        const distLow = (price - donchLow) / asset.pip;
         const posPct = channelPips > 0 ? ((price - donchLow) / (donchHigh - donchLow)) * 100 : 50;
 
-        let ema20 = indicators?.ema20;
-        let ema50 = indicators?.ema50;
-        if (ema20 === undefined || isNaN(ema20)) {
-          if (closes.length >= 20) {
-            ema20 = closes[0]; ema50 = closes[0];
-            const k20 = 2 / (20 + 1), k50 = 2 / (50 + 1);
-            for (let i = 1; i < closes.length; i++) {
-              ema20 = closes[i] * k20 + ema20 * (1 - k20);
-              ema50 = closes[i] * k50 + ema50 * (1 - k50);
-            }
+        const ccrsEntry = ccrsRadar && ccrsRadar.pairs ? ccrsRadar.pairs[asset.symbol] : null;
+        let badge = "⏸", status = "", detail = "";
+
+        if (ccrsEntry && typeof ccrsEntry.d === "number") {
+          const d = ccrsEntry.d;
+          const thr = Number(ccrsEntry.threshold) || 1.75;
+          const absD = Math.abs(d);
+          const pct = Math.min(100, Math.round((absD / thr) * 100));
+          const gap = Math.max(0, thr - absD).toFixed(2);
+          const dirLabel = d >= 0 ? "LONG" : "SHORT";
+          const dStr = `${d >= 0 ? "+" : ""}${d.toFixed(2)}σ`;
+          const bar = buildProgressBar(pct, 10);
+
+          if (absD >= thr) {
+            hasImminentBreakout = true;
+            badge = "🔥";
+            status = `ARMED (${dirLabel} Bias Ready)`;
+            detail = `1H CCRS ${dStr} / ±${thr.toFixed(2)}σ [${bar}] ${pct}% · Awaiting 15M Entry`;
+          } else if (absD >= 1.35) {
+            if (absD >= 1.55) hasImminentBreakout = true;
+            badge = "👀";
+            status = `BUILDING (${pct}% · Needs ${gap}σ for ${dirLabel})`;
+            detail = `1H CCRS ${dStr} / ±${thr.toFixed(2)}σ [${bar}] · 15M ${posPct.toFixed(0)}% Band`;
           } else {
-            ema20 = price; ema50 = price;
+            badge = "⏸";
+            status = `NEUTRAL (${pct}% · Needs ${gap}σ)`;
+            detail = `1H CCRS ${dStr} / ±${thr.toFixed(2)}σ [${bar}] · Low Macro Edge`;
           }
-        }
-
-        const isBullish = ema20 > ema50 && price > ema50;
-        const isBearish = ema20 < ema50 && price < ema50;
-
-        let rsi = indicators?.rsi;
-        if (rsi === undefined || isNaN(rsi)) {
-          if (closes.length >= 15) {
-            let gains = 0, losses = 0;
-            for (let i = closes.length - 14; i < closes.length; i++) {
-              const diff = closes[i] - closes[i - 1];
-              if (diff >= 0) gains += diff;
-              else losses += Math.abs(diff);
-            }
-            const rs = (gains / 14) / ((losses / 14) || 1e-9);
-            rsi = 100 - (100 / (1 + rs));
-          } else {
-            rsi = 50.0;
-          }
-        }
-
-        // Calibrate channel minimum and break distance
-        const minChannelPips = isGold ? 50.0 : 12.0;
-        const isCompressing = channelPips < minChannelPips;
-        const breakDistance = isGold ? 15.0 : 3.0;
-
-        const formatDist = (valPips) => `${valPips.toFixed(1)}p`;
-        const formatChannel = (valPips) => `${valPips.toFixed(0)}p`;
-
-        let badge = "", status = "", detail = "";
-        if (rsi > 80.0) {
-          badge = "🛡";
-          status = "RSI Guard Active";
-          detail = `RSI ${rsi.toFixed(0)} Overbought (>80 Exhaustion)`;
-        } else if (rsi < 20.0) {
-          badge = "🛡";
-          status = "RSI Guard Active";
-          detail = `RSI ${rsi.toFixed(0)} Oversold (<20 Exhaustion)`;
-        } else if (isCompressing) {
-          badge = "💤";
-          status = "Tight Squeeze (Low Volatility)";
-          detail = `${formatChannel(channelPips)} Band · Awaiting Volume`;
-        } else if (distHigh <= 0.0 && isBullish && rsi >= 40.0 && rsi <= 80.0) {
-          hasImminentBreakout = true;
-          badge = "⚡";
-          status = "Testing Breakout (Live Bar at High)";
-          detail = `Awaiting Close · Trend Bullish`;
-        } else if (distHigh <= breakDistance && isBullish && rsi >= 40.0 && rsi <= 80.0) {
-          hasImminentBreakout = true;
-          badge = "⚡";
-          status = "Imminent Breakout Setup";
-          detail = `${formatDist(distHigh)} to Break · Trend Bullish`;
-        } else if (distLow <= 0.0 && isBearish && rsi >= 20.0 && rsi <= 60.0) {
-          hasImminentBreakout = true;
-          badge = "⚡";
-          status = "Testing Breakdown (Live Bar at Low)";
-          detail = `Awaiting Close · Trend Bearish`;
-        } else if (distLow <= breakDistance && isBearish && rsi >= 20.0 && rsi <= 60.0) {
-          hasImminentBreakout = true;
-          badge = "⚡";
-          status = "Imminent Breakdown Setup";
-          detail = `${formatDist(distLow)} to Break · Trend Bearish`;
-        } else if (posPct >= 80) {
-          badge = "👀";
-          status = "Testing Range High";
-          detail = `${formatDist(distHigh)} to High · ${posPct.toFixed(0)}% Band`;
-        } else if (posPct <= 20) {
-          badge = "👀";
-          status = "Testing Range Low";
-          detail = `${formatDist(distLow)} to Low · ${posPct.toFixed(0)}% Band`;
         } else {
-          badge = "⏸";
-          status = "Range Consolidation";
-          detail = `${formatChannel(channelPips)} Channel · Mid-Range (${posPct.toFixed(0)}%)`;
+          badge = "⏳";
+          status = `Surveillance Active (${posPct.toFixed(0)}% 15M Band)`;
+          detail = `Channel ${channelPips.toFixed(0)}p · Awaiting Next 1H CCRS Sync`;
         }
 
         return (
           `<b>${num}. ${asset.name}</b> · <code>${price.toFixed(asset.digits)}</code>\n` +
-          `• <b>Regime:</b> ${badge} <b>${status}</b>\n` +
-          `• <b>Surveillance:</b> <code>${detail}</code>`
+          `• <b>Readiness:</b> ${badge} <b>${status}</b>\n` +
+          `• <b>1H CCRS:</b> <code>${detail}</code>`
         );
       } catch (e) {
         return (
@@ -1948,14 +1907,27 @@ async function sendRadarMessage(chatId, env) {
     ? ""
     : "⚠️ <b>MARKETS CLOSED (Weekend)</b>\n<i>Surveillance paused · Reopens Sun 17:00 NY / 21:00 UTC</i>\n\n──────────────────\n\n";
 
+  const nowD = new Date();
+  const utcDay = nowD.getUTCDay();
+  const utcHr = nowD.getUTCHours();
+  let guardLine = `🟢 <b>Scanner:</b> <code>NORMAL (Trigger: |CCRS| ≥ 1.75σ)</code>`;
+  if (ccrsRadar && ccrsRadar.guard && ccrsRadar.guard !== "NORMAL") {
+    guardLine = `🛡 <b>Guard:</b> <code>${ccrsRadar.guard}</code>`;
+  } else if (utcDay === 1 && (utcHr < 6 || utcHr >= 12)) {
+    guardLine = `🛡 <b>Session Guard:</b> <code>Monday Window (06:00–12:00 UTC)</code>`;
+  } else if (utcDay === 5 && utcHr >= 12) {
+    guardLine = `🛡 <b>Session Guard:</b> <code>Friday Cutoff (No Weekend Holds)</code>`;
+  }
+
   const text = 
-    `📡 <b>MARKET SURVEILLANCE RADAR</b>\n` +
+    `📡 <b>CCRS TRADE READINESS RADAR</b>\n` +
     `━━━━━━━━━━━━━━━━━━\n\n` +
     marketStatusBanner +
     results.join("\n\n──────────────────\n\n") + "\n\n" +
     `━━━━━━━━━━━━━━━━━━\n` +
+    `${guardLine}\n` +
     `🟢 <b>Live Positions:</b> <code>${activeCount} Active</code>\n` +
-    `🕒 <code>${utcNow}</code> · <i>Real-time Engine</i>`;
+    `🕒 <code>${utcNow}</code>${ccrsRadar?.updated_utc ? ` · <i>CCRS ${ccrsRadar.updated_utc}</i>` : ""}`;
 
   const keyboard = {
     inline_keyboard: [
