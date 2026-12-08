@@ -628,6 +628,110 @@ def _clean_topic_for_speech(name: str) -> str:
     return re.sub(r"\s+", " ", clean).strip()
 
 
+def _infer_visual_focus(
+    strategy_topic: Optional[Dict[str, Any]],
+    style: str = "smc",
+    chart_mode: Optional[str] = None,
+) -> str:
+    """Maps a video topic to the primary visual feature that must appear at 00:00."""
+    cmode = (chart_mode or "").lower().strip()
+    if cmode in ("ind_ema", "ind_bb"):
+        return cmode
+    if not strategy_topic:
+        st = (style or "smc").lower().strip()
+        return "fvg" if st == "ict" else ("ob" if st == "smc" else "liquidity")
+
+    haystack = " ".join([
+        str(strategy_topic.get("topic_key") or strategy_topic.get("key") or ""),
+        str(strategy_topic.get("title") or strategy_topic.get("name") or ""),
+    ]).lower()
+
+    if any(k in haystack for k in ("fvg", "fair value gap", "fair_value_gap", "ifvg", "silver bullet", "silver_bullet", "imbalance", "liquidity_void", "balanced_price_range", "bpr", "displacement")):
+        return "fvg"
+    if any(k in haystack for k in ("order block", "order_block", "valid_ob", "breaker", "mitigation", "propulsion", "rejection_block", "_ob")):
+        return "ob"
+    if any(k in haystack for k in ("swing high", "swing_high", "market_structure", "bos_vs_choch", "market_structure_shift", "mss", "bos")):
+        return "swing"
+    if any(k in haystack for k in ("asian", "pdh", "pdl", "pwh", "pwl", "equal_highs", "equal highs", "midnight_ny")):
+        return "asian_pdh"
+    return "liquidity"
+
+
+def _concise_hook_headline(topic: Dict[str, Any], focus: str, display_pair: str) -> str:
+    """Builds a punchy 3-5 word uppercase mobile headline for 00:00-03:00 visibility."""
+    t_hook = str(topic.get("hook") or "").strip().upper()
+    custom = {
+        "fvg": f"DON'T ENTER UNCONFIRMED FVG",
+        "ob": f"VALID ORDER BLOCK RULES",
+        "swing": f"MARK REAL SWING HIGHS",
+        "asian_pdh": f"WAIT FOR RANGE SWEEP",
+        "ind_ema": f"20 EMA PULLBACK RULE",
+        "ind_bb": f"BOLLINGER SQUEEZE BREAK",
+    }
+    if "trap" in str(topic.get("topic_key") or "").lower() and focus == "fvg":
+        return "UNCONFIRMED FVG TRAP"
+    if len(t_hook.split()) <= 5 and t_hook and ":" not in t_hook:
+        return t_hook
+    return custom.get(focus, f"{display_pair} LIQUIDITY TRAP")
+
+
+def _strip_redundant_pair_suffix(text: str, spoken_pair: str) -> str:
+    """Removes trailing 'on <Pair>' from a topic name so pair names never double up in audio."""
+    if not text or not spoken_pair:
+        return text
+    cleaned = re.sub(rf"\s+on\s+{re.escape(spoken_pair)}\b", "", text, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s+on\s+(?:EURUSD|EUR/USD|XAUUSD|XAU/USD|USDJPY|USD/JPY|USDCAD|USDCHF|AUDUSD|Gold)\b", "", cleaned, flags=re.IGNORECASE)
+    return cleaned.strip(" ,.")
+
+
+def _pain_point_opener(
+    focus: str,
+    spoken_pair: str,
+    playlist: str,
+    episode_num: Optional[int],
+) -> str:
+    """Produces a direct <2s pain-point or rule hook without reading the title aloud."""
+    if "ICT Complete Course" in playlist:
+        ep_tag = f"Episode {episode_num}:" if episode_num else "Rule:"
+        openers = {
+            "fvg": f"Stop forcing unconfirmed Fair Value Gaps on {spoken_pair}. {ep_tag}",
+            "ob": f"Stop guessing Order Blocks on {spoken_pair}. {ep_tag}",
+            "swing": f"Stop marking fake swing highs on {spoken_pair}. {ep_tag}",
+            "asian_pdh": f"Stop chasing early breakouts on {spoken_pair}. {ep_tag}",
+        }
+        return openers.get(focus, f"Don't guess entries on {spoken_pair}. {ep_tag}")
+
+    if "How-To" in playlist:
+        openers = {
+            "fvg": f"Stop trading messy Fair Value Gaps on {spoken_pair}. Filter them like this.",
+            "ob": f"Stop buying weak Order Blocks on {spoken_pair}. Check these three rules first.",
+            "swing": f"Stop getting faked out on {spoken_pair}. Wait for a real candle body close.",
+            "asian_pdh": f"Stop chasing Asian range spikes on {spoken_pair}. Wait for this sweep first.",
+            "ind_ema": f"Stop fighting the trend on {spoken_pair}. Use the 200 EMA like this.",
+            "ind_bb": f"Stop trading flat chop on {spoken_pair}. Wait for the band squeeze first.",
+        }
+        return openers.get(focus, f"Tired of getting stopped out early on {spoken_pair}? Do this instead.")
+
+    if "Why 90% Lose" in playlist:
+        openers = {
+            "fvg": f"Stop buying unconfirmed Fair Value Gaps on {spoken_pair}. That's how you get trapped.",
+            "ob": f"Never buy a random Order Block on {spoken_pair} before stops get swept.",
+            "asian_pdh": f"Stop chasing obvious highs on {spoken_pair}. Price sweeps those stops first.",
+            "ind_ema": f"Stop buying oversold indicators alone on {spoken_pair}. Watch structure first.",
+        }
+        return openers.get(focus, f"Stop entering early on {spoken_pair} before liquidity clears.")
+
+    openers = {
+        "fvg": f"Wait for this Fair Value Gap shift on {spoken_pair} before entering.",
+        "ob": f"Never enter an Order Block on {spoken_pair} until liquidity sweeps first.",
+        "swing": f"Wait for a confirmed structure break on {spoken_pair} before you click buy or sell.",
+        "asian_pdh": f"Stop trading Asian breakouts on {spoken_pair} until one side sweeps cleanly.",
+        "ind_ema": f"Stay aligned with the 200 EMA on {spoken_pair} and enter only on pullbacks.",
+        "ind_bb": f"Wait for Bollinger Bands to squeeze on {spoken_pair} before catching the break.",
+    }
+    return openers.get(focus, f"Don't force trades on {spoken_pair} until this sweep confirms.")
+
+
 def get_live_journal_snapshot(
     pair: str = "EURUSD",
     trade: Optional[Dict[str, Any]] = None,
@@ -761,60 +865,66 @@ def apply_viral_format_to_script(
     t_key = topic.get("topic_key") or topic.get("key") or "custom_topic"
     t_name = topic.get("title") or topic.get("name") or "Market Setup"
     spoken_name = _clean_topic_for_speech(t_name)
+    spoken_rule_name = _strip_redundant_pair_suffix(spoken_name, spoken_pair)
     t_hook = topic.get("hook") or t_name.upper()
     t_core = (topic.get("core") or "").strip()
     playlist = topic.get("playlist", "")
     chart_mode = topic.get("chart_mode") or style.lower().strip()
+    focus_visual = _infer_visual_focus(topic, style=style, chart_mode=chart_mode)
+    ep_num_val = topic.get("episode_num")
+    opener_line = _pain_point_opener(focus_visual, spoken_pair, playlist, ep_num_val)
+    short_hook_pill = _concise_hook_headline(topic, focus_visual, display_pair)
+
+    # Avoid duplicating core pair if opener already named the asset
+    t_core_clean = re.sub(rf"\bon\s+{re.escape(spoken_pair)}\b", "here", t_core, flags=re.IGNORECASE).strip()
 
     if topic.get("badge"):
         out["badge"] = topic["badge"]
     if topic.get("steps") and len(topic["steps"]) == 5:
         out["points"] = list(topic["steps"])
 
-    # Structured Playlist-Aligned Scripts (natural conversational tone for YouTube & Instagram)
+    # Tight 20-24s scripts: punchy pain-point hook -> visual rule -> payoff -> quick CTA (seamless loop)
     if "ICT Complete Course" in playlist:
-        ep = topic.get("episode_num")
-        ep_label = f"Episode {ep}" if ep else "this lesson"
-        next_ep = (int(ep) + 1) if ep else 2
-        out["hook_banner"] = t_hook
+        next_ep = (int(ep_num_val) + 1) if ep_num_val else 2
+        out["hook_banner"] = short_hook_pill
         out["title"] = t_name
-        out["cta_banner"] = f"LIKE TO SAVE · SUBSCRIBE FOR EPISODE {next_ep}"
+        out["cta_banner"] = f"LIKE TO SAVE · EPISODE {next_ep} NEXT"
         out["voiceover"] = (
-            f"Don't guess entries on {spoken_pair}. {ep_label}, {spoken_name}. "
-            f"{t_core} "
-            f"Just wait for that shift, take the {action_word} with a safe stop, and ride it to one and a half R. "
-            f"Tap like to save this lesson, and subscribe so Episode {next_ep} hits your feed tomorrow."
+            f"{opener_line} "
+            f"{t_core_clean} "
+            f"Take the {action_word} cleanly to one point five R. "
+            f"Tap like to save, and follow for Episode {next_ep}."
         )
     elif "How-To" in playlist:
-        out["hook_banner"] = t_hook
+        out["hook_banner"] = short_hook_pill
         out["title"] = t_name
-        out["cta_banner"] = "SAVE THIS SETUP · LIKE & SUBSCRIBE FOR MORE"
+        out["cta_banner"] = "SAVE THIS RULE · LIKE & SUBSCRIBE"
         out["voiceover"] = (
-            f"Tired of getting stopped out early on {spoken_pair}? Here's {spoken_name}. "
-            f"{t_core} "
-            f"Wait for the close, protect your downside, and let price pay out one and a half R. "
-            f"Save this setup before your next session, and tap like to support more clean breakdowns."
+            f"{opener_line} "
+            f"{t_core_clean} "
+            f"Enter only after confirmation for a clean one point five R push. "
+            f"Save this setup and tap like for more."
         )
     elif "Why 90% Lose" in playlist:
-        out["hook_banner"] = t_hook
+        out["hook_banner"] = short_hook_pill
         out["title"] = t_name
-        out["cta_banner"] = "LIKE TO SUPPORT · SUBSCRIBE TO AVOID THIS TRAP"
+        out["cta_banner"] = "STOP BEING LIQUIDITY · LIKE & SUBSCRIBE"
         out["voiceover"] = (
-            f"Watch closely, here's {spoken_name} on {spoken_pair}. "
-            f"{t_core} "
-            f"Let impatient traders get swept out first, then catch the real {action_word} cleanly to one and a half R. "
-            f"Tap like if you've ever been caught in a move like this, and subscribe to stay ahead."
+            f"{opener_line} "
+            f"{t_core_clean} "
+            f"Wait for the sweep first, then ride the {action_word} cleanly to one point five R. "
+            f"Tap like and subscribe."
         )
     elif "Guess Buy or Sell" in playlist or fmt == "chart_quiz":
         chart_mode = "quiz"
-        out["hook_banner"] = t_hook if "BUY OR SELL" in t_hook else f"BUY OR SELL? ({t_name.upper()[:24]})"
+        out["hook_banner"] = "BUY OR SELL HERE?"
         out["title"] = t_name if "Buy or Sell" in t_name else f"Buy or Sell? {t_name} on {display_pair}"
-        out["cta_banner"] = "ENJOYED THIS BREAKDOWN? LIKE & SUBSCRIBE FOR MORE"
+        out["cta_banner"] = "LIKE & SUBSCRIBE FOR TOMORROW'S SETUP"
         out["voiceover"] = (
-            f"Quick chart look, watch how {spoken_pair} sets up right before the move. "
-            f"This setup uses {spoken_name}. {t_core} "
-            f"Once structure confirms, it's a clean {action_word} straight to one and a half R. "
-            f"Tap like if you enjoyed this breakdown, and subscribe for tomorrow's new setup."
+            f"Buy or sell on {spoken_pair} right here? "
+            f"Using {spoken_rule_name}, {t_core_clean} "
+            f"Once confirmed, it runs cleanly as a {action_word} to one point five R. "
+            f"Tap like and subscribe for more."
         )
     elif fmt == "instagram_5k_journal" or "Journal" in playlist or fmt == "challenge_diary":
         stats = get_live_journal_snapshot(norm_pair, trade=trade)
@@ -826,9 +936,9 @@ def apply_viral_format_to_script(
         if stats["total_trades"] > 0:
             perf_on_screen = f"Win Rate {stats['win_rate_pct']:.0f}% ({stats['wins']}W/{stats['losses']}L) · Net {stats['net_pct']:+.2f}%"
             perf_spoken = (
-                f"up {abs(stats['net_pct']):.1f} percent overall with a {stats['win_rate_pct']:.0f} percent win rate across {stats['total_trades']} trades"
+                f"up {abs(stats['net_pct']):.1f} percent overall with a {stats['win_rate_pct']:.0f} percent win rate"
                 if stats["net_pct"] >= 0
-                else f"with a {stats['win_rate_pct']:.0f} percent win rate across {stats['total_trades']} closed trades"
+                else f"with a {stats['win_rate_pct']:.0f} percent win rate"
             )
         else:
             perf_on_screen = f"Episode {ep} Net: +${pnl_usd:.2f} ({stats['net_pct']:+.2f}%)"
@@ -838,7 +948,7 @@ def apply_viral_format_to_script(
         out["badge"] = f"$5K ACCOUNT JOURNAL · EP {ep}"
         out["hook_banner"] = f"EP {ep}: {display_pair} -> {bal_str}"
         out["title"] = f"$5,000 Trading Journal Ep. {ep}: {display_pair} {action_word}"
-        out["cta_banner"] = f"TAP HEART TO SUPPORT · FOLLOW FOR EPISODE {ep + 1}"
+        out["cta_banner"] = f"TAP HEART · EPISODE {ep + 1} TOMORROW"
         out["journal_stats"] = stats
         out["points"] = [
             (f"EPISODE {ep} · {display_pair}", "Setup & Trading Plan", "Marked liquidity cleanly and waited on hands", (0, 229, 255)),
@@ -849,38 +959,40 @@ def apply_viral_format_to_script(
         ]
         if fmt == "instagram_5k_journal":
             out["voiceover"] = (
-                f"Episode {ep} on our five thousand dollar prop account, and today I caught a super clean {action_word} on {spoken_pair}. "
-                f"I sat on my hands until retail stops cleared out, took the confirmed close risking just twenty-five dollars, and closed out plus {pnl_usd:.0f} bucks. "
-                f"That brings our live balance up to {bal_words}, {perf_spoken}. "
-                f"Tap heart to support the journey, and follow so Episode {ep + 1} hits your feed tomorrow."
+                f"Episode {ep} on our five thousand dollar prop account, catching a clean {action_word} on {spoken_pair}. "
+                f"I waited until stops cleared, risked twenty-five dollars on confirmation, and closed plus {pnl_usd:.0f} bucks. "
+                f"Balance sits at {bal_words}, {perf_spoken}. "
+                f"Tap heart to follow Episode {ep + 1}."
             )
         else:
             out["voiceover"] = (
                 f"Episode {ep} of growing our five thousand dollar prop account steadily on {spoken_pair}. "
-                f"I waited out the sweep using {spoken_name}, risked just twenty-five dollars, and banked plus {pnl_usd:.0f} bucks cleanly. "
-                f"Live balance now sits at {bal_words}, {perf_spoken}. "
-                f"Tap heart to support this journey, and follow for tomorrow's episode."
+                f"Using {spoken_rule_name}, I risked twenty-five dollars and banked plus {pnl_usd:.0f} bucks cleanly. "
+                f"Balance sits at {bal_words}, {perf_spoken}. "
+                f"Tap heart for tomorrow's episode."
             )
     elif fmt == "quant_insight":
-        out["hook_banner"] = f"TRADING RULE: {t_hook[:24]}"
+        out["hook_banner"] = short_hook_pill
         out["title"] = f"{t_name} Rule on {display_pair}"
-        out["cta_banner"] = "SAVE THIS RULE · LIKE & SUBSCRIBE FOR MORE"
+        out["cta_banner"] = "SAVE THIS RULE · LIKE & SUBSCRIBE"
+        rule_intro = f"With {spoken_rule_name}, " if topic.get("name") else ""
         out["voiceover"] = (
-            f"Here's how to stop giving back profits on {spoken_pair} with {spoken_name}. "
-            f"{t_core} "
-            f"Give your stop room to breathe beyond swing noise, and let price run cleanly to one and a half R. "
-            f"Save this rule for your next session, and subscribe for more daily setups."
+            f"{opener_line} "
+            f"{rule_intro}{t_core_clean} "
+            f"Keep stops beyond swing noise and target one point five R. "
+            f"Tap like to save and subscribe."
         )
     else:
         # High-Probability Strategy / Clean Strategy Blueprint
-        out["hook_banner"] = t_hook
+        out["hook_banner"] = short_hook_pill
         out["title"] = t_name if display_pair in t_name or norm_pair in t_name else f"{t_name} on {display_pair} ({action_word})"
-        out["cta_banner"] = "LIKE FOR DAILY SETUPS · SUBSCRIBE TO SUPPORT"
+        out["cta_banner"] = "LIKE & SUBSCRIBE FOR DAILY SETUPS"
+        rule_intro = f"Using {spoken_rule_name}, " if topic.get("name") else ""
         out["voiceover"] = (
-            f"Look how cleanly {spoken_name} catches the turn on {spoken_pair}. "
-            f"{t_core} "
-            f"Just wait for confirmation, keep your stop safe, and target one and a half R. "
-            f"Tap like for more daily setups on {spoken_pair}, and subscribe to support the channel."
+            f"{opener_line} "
+            f"{rule_intro}{t_core_clean} "
+            f"Wait for confirmation and target one point five R cleanly. "
+            f"Tap like and subscribe for more."
         )
 
     out["format_mode"] = fmt
@@ -888,6 +1000,7 @@ def apply_viral_format_to_script(
     out["topic_name"] = t_name
     out["playlist"] = playlist
     out["chart_mode"] = chart_mode
+    out["focus_visual"] = focus_visual
     if fmt == "instagram_5k_journal" or "Journal" in playlist or fmt == "challenge_diary":
         st_j = out.get("journal_stats") or {}
         ep_n = int(st_j.get("episode") or 1)
@@ -1357,6 +1470,7 @@ def render_progressive_candle_charts(
     style: str = "smc",
     trade: Optional[Dict[str, Any]] = None,
     chart_mode: Optional[str] = None,
+    focus_visual: Optional[str] = None,
 ) -> Tuple[Dict[int, Image.Image], Tuple[int, int, int, int]]:
     """
     Renders progressive bar-by-bar replay candle frames tailored to the selected methodology:
@@ -1558,54 +1672,128 @@ def render_progressive_candle_charts(
     bb_lo_vals = bb_mid_vals - 2.0 * bb_std_vals
 
     progressive_charts: Dict[int, Image.Image] = {}
+    resolved_focus = (focus_visual or (cmode if cmode in ("ind_ema", "ind_bb") else None) or "liquidity").lower().strip()
 
     for k in range(start_bar, end_bar + 1):
         fig, ax = plt.subplots(figsize=(10.8, 16.5), dpi=80, facecolor="#0d1117")
         ax.set_facecolor("#0d1117")
 
-        # Step-by-step gradual analysis lifecycle: old overlays slowly fade out as the next step enters
-        x_left = max(0, sweep_idx - 16)
-        pool_x0 = max(x_left + 1, sweep_idx - 12)
-        stage0_alpha = _lifecycle_alpha(k, start_bar, fade_start_k=sweep_idx + 1, fade_len=2.5)
-        stage0_cue_alpha = _lifecycle_alpha(k, start_bar, fade_start_k=sweep_idx - 0.5, fade_len=1.2)
-        stage1_alpha = _lifecycle_alpha(k, sweep_idx + 1, fade_start_k=mid_sweep_bar + 1, fade_len=2.5)
-        stage2_alpha = _lifecycle_alpha(k, sweep_idx + 2, fade_start_k=entry_idx + 1, fade_len=2.5)
-        stage3_label_alpha = _lifecycle_alpha(k, entry_idx + 1, fade_start_k=entry_idx + 3, fade_len=2.5)
+        # Tighter zoomed-in window (~35% wider candlesticks for crisp mobile viewing)
+        x_left = max(0, sweep_idx - 10)
+        pool_x0 = max(x_left + 0.8, sweep_idx - 7.5)
+        stage0_alpha = _lifecycle_alpha(k, start_bar, fade_start_k=sweep_idx if resolved_focus in ("fvg", "ob") else sweep_idx + 0.5, fade_len=1.2 if resolved_focus in ("fvg", "ob") else 1.8)
+        stage0_cue_alpha = _lifecycle_alpha(k, start_bar, fade_start_k=sweep_idx - 0.5, fade_len=1.0)
+        # Strict temporal separation: red sweep exits before cyan shift/zone & blue entry label enter
+        stage1_alpha = _lifecycle_alpha(k, sweep_idx + 1, fade_start_k=sweep_idx + 1.5, fade_len=1.2)
+        stage2_alpha = _lifecycle_alpha(k, sweep_idx + 2, fade_start_k=entry_idx - 0.8, fade_len=1.2)
+        stage3_label_alpha = _lifecycle_alpha(k, entry_idx + 1, fade_start_k=entry_idx + 2.5, fade_len=1.8)
 
-        # Stage 0: Baseline Liquidity / Key Level (fades out gracefully after the Sweep)
+        # Stage 0 (00:00 opening frame): visual highlight strictly matches the spoken opening topic
         if stage0_alpha > 0.04:
-            if st == "pa":
-                pool_label = "Key Support Level" if is_long else "Key Resistance Level"
-            elif st == "ict":
-                pool_label = "Draw on Liquidity (SSL)" if is_long else "Draw on Liquidity (BSL)"
-            else:  # smc
-                pool_label = "Sell-Side Liquidity (SSL)" if is_long else "Buy-Side Liquidity (BSL)"
-            ax.plot([pool_x0, sweep_idx + 1.5], [eq_level, eq_level], color="#787b86", linestyle="--", linewidth=1.8, alpha=0.75 * stage0_alpha)
-            ax.text(pool_x0, eq_level + (risk_dist * 0.06 if is_long else -risk_dist * 0.06), pool_label,
-                    color="#b2b5be", fontsize=10.5, fontweight="bold", ha="left", va="bottom" if is_long else "top", alpha=stage0_alpha,
-                    bbox=dict(boxstyle="round,pad=0.18", facecolor="#0d1117", edgecolor="none", alpha=0.84 * stage0_alpha), zorder=6)
+            if resolved_focus == "fvg":
+                # Draw opening Fair Value Gap zone immediately at 00:00 so audio & visuals align
+                zone_mid = eq_level + (risk_dist * 0.14 if is_long else -risk_dist * 0.14)
+                zone_h = max(risk_dist * 0.22, min_risk * 0.20)
+                fvg_open = patches.Rectangle(
+                    (pool_x0, zone_mid - zone_h * 0.5),
+                    max(4.0, (sweep_idx - pool_x0) + 1.0),
+                    zone_h,
+                    facecolor="#ffb300", edgecolor="#ffb300", alpha=0.18 * stage0_alpha,
+                    linestyle="--", linewidth=1.6, zorder=2,
+                )
+                ax.add_patch(fvg_open)
+                ax.text(
+                    pool_x0 + 0.4, zone_mid, "Fair Value Gap (FVG)",
+                    color="#ffd54f", fontsize=13.5, fontweight="bold", ha="left", va="center", alpha=stage0_alpha,
+                    bbox=dict(boxstyle="round,pad=0.24", facecolor="#0d1117", edgecolor="#ffb300", linewidth=1.1, alpha=0.88 * stage0_alpha), zorder=6,
+                )
+            elif resolved_focus == "ob":
+                ob_h0 = max(risk_dist * 0.22, min_risk * 0.20)
+                ob_col0 = "#00e676" if is_long else "#ff5252"
+                ob_txt0 = "+Order Block Zone" if is_long else "-Order Block Zone"
+                ob_open = patches.Rectangle(
+                    (pool_x0, eq_level - ob_h0 * 0.5),
+                    max(4.0, (sweep_idx - pool_x0) + 1.0),
+                    ob_h0,
+                    facecolor=ob_col0, edgecolor=ob_col0, alpha=0.16 * stage0_alpha,
+                    linestyle="--", linewidth=1.5, zorder=2,
+                )
+                ax.add_patch(ob_open)
+                ax.text(
+                    pool_x0 + 0.4, eq_level, ob_txt0,
+                    color=ob_col0, fontsize=13.5, fontweight="bold", ha="left", va="center", alpha=stage0_alpha,
+                    bbox=dict(boxstyle="round,pad=0.24", facecolor="#0d1117", edgecolor=ob_col0, linewidth=1.1, alpha=0.88 * stage0_alpha), zorder=6,
+                )
+            elif resolved_focus == "swing":
+                swing_lbl = "Valid Swing Low" if is_long else "Valid Swing High"
+                opp_lbl = "Swing High" if is_long else "Swing Low"
+                ax.plot([pool_x0, sweep_idx + 1.2], [eq_level, eq_level], color="#00e5ff", linestyle="--", linewidth=2.0, alpha=0.82 * stage0_alpha)
+                ax.text(
+                    pool_x0, eq_level + (risk_dist * 0.06 if is_long else -risk_dist * 0.06), swing_lbl,
+                    color="#00e5ff", fontsize=13.5, fontweight="bold", ha="left", va="bottom" if is_long else "top", alpha=stage0_alpha,
+                    bbox=dict(boxstyle="round,pad=0.22", facecolor="#0d1117", edgecolor="none", alpha=0.86 * stage0_alpha), zorder=6,
+                )
+                ax.plot([max(x_left + 0.5, mss_idx - 3), mss_idx + 2], [mss_level, mss_level], color="#ffb300", linestyle=":", linewidth=1.8, alpha=0.72 * stage0_alpha)
+                ax.text(
+                    mss_idx, mss_level + (-risk_dist * 0.08 if is_long else risk_dist * 0.08), opp_lbl,
+                    color="#ffd54f", fontsize=12.5, fontweight="bold", ha="center", va="top" if is_long else "bottom", alpha=stage0_alpha,
+                    bbox=dict(boxstyle="round,pad=0.20", facecolor="#0d1117", edgecolor="none", alpha=0.84 * stage0_alpha), zorder=6,
+                )
+            elif resolved_focus == "asian_pdh":
+                ax.plot([pool_x0, sweep_idx + 1.2], [eq_level, eq_level], color="#ffb300", linestyle="--", linewidth=2.0, alpha=0.82 * stage0_alpha)
+                ax.text(
+                    pool_x0, eq_level + (risk_dist * 0.06 if is_long else -risk_dist * 0.06), "Range Low / SSL" if is_long else "Range High / BSL",
+                    color="#ffd54f", fontsize=13.5, fontweight="bold", ha="left", va="bottom" if is_long else "top", alpha=stage0_alpha,
+                    bbox=dict(boxstyle="round,pad=0.22", facecolor="#0d1117", edgecolor="none", alpha=0.86 * stage0_alpha), zorder=6,
+                )
+            elif resolved_focus in ("ind_ema", "ind_bb"):
+                lbl_ind = "20 EMA Pullback Zone" if resolved_focus == "ind_ema" else "Bollinger Squeeze Coil"
+                ax.text(
+                    pool_x0, eq_level + (risk_dist * 0.10 if is_long else -risk_dist * 0.10), lbl_ind,
+                    color="#00e5ff", fontsize=13.5, fontweight="bold", ha="left", va="bottom" if is_long else "top", alpha=stage0_alpha,
+                    bbox=dict(boxstyle="round,pad=0.22", facecolor="#0d1117", edgecolor="#00e5ff", linewidth=1.0, alpha=0.86 * stage0_alpha), zorder=6,
+                )
+            else:
+                if st == "pa":
+                    pool_label = "Key Support Level" if is_long else "Key Resistance Level"
+                elif st == "ict":
+                    pool_label = "Draw on Liquidity (SSL)" if is_long else "Draw on Liquidity (BSL)"
+                else:  # smc
+                    pool_label = "Sell-Side Liquidity (SSL)" if is_long else "Buy-Side Liquidity (BSL)"
+                ax.plot([pool_x0, sweep_idx + 1.5], [eq_level, eq_level], color="#787b86", linestyle="--", linewidth=2.0, alpha=0.80 * stage0_alpha)
+                ax.text(pool_x0, eq_level + (risk_dist * 0.06 if is_long else -risk_dist * 0.06), pool_label,
+                        color="#d1d4dc", fontsize=13.5, fontweight="bold", ha="left", va="bottom" if is_long else "top", alpha=stage0_alpha,
+                        bbox=dict(boxstyle="round,pad=0.22", facecolor="#0d1117", edgecolor="none", alpha=0.86 * stage0_alpha), zorder=6)
 
         if stage0_cue_alpha > 0.04:
             arrow_rad = -0.15 if is_long else 0.15
             arrow_ytext = eq_level - risk_dist * 0.42 if is_long else eq_level + risk_dist * 0.42
-            if st == "pa":
+            if resolved_focus == "fvg":
+                arrow_label, arrow_col = "Needs Reaction", "#ffb300"
+            elif resolved_focus == "ob":
+                arrow_label, arrow_col = "Wait for Sweep", "#00e5ff"
+            elif resolved_focus == "swing":
+                arrow_label, arrow_col = "Watch Pivot", "#00e5ff"
+            elif resolved_focus == "asian_pdh":
+                arrow_label, arrow_col = "Stop Pool Target", "#ffb300"
+            elif st == "pa":
                 arrow_label = "Support Test" if is_long else "Resistance Test"
                 arrow_col = "#2962ff"
             elif st == "ict":
-                arrow_label = "Targeting Internal SSL" if is_long else "Targeting Internal BSL"
+                arrow_label = "Targeting SSL" if is_long else "Targeting BSL"
                 arrow_col = "#ffb300"
             else:  # smc
-                arrow_label = "Engineered Liquidity Pool"
+                arrow_label = "Liquidity Pool"
                 arrow_col = "#ff5252"
             ax.annotate(
                 arrow_label,
-                xy=(max(1, sweep_idx - 3), eq_level),
-                xytext=(max(1, sweep_idx - 10), arrow_ytext),
-                arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color=arrow_col, lw=1.4, mutation_scale=12, alpha=stage0_cue_alpha, connectionstyle=f"arc3,rad={arrow_rad}"),
-                color=arrow_col, fontsize=10.5, fontweight="bold", va="center", alpha=stage0_cue_alpha
+                xy=(max(x_left + 1, sweep_idx - 2), eq_level),
+                xytext=(max(x_left + 0.5, sweep_idx - 7), arrow_ytext),
+                arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color=arrow_col, lw=1.6, mutation_scale=13, alpha=stage0_cue_alpha, connectionstyle=f"arc3,rad={arrow_rad}"),
+                color=arrow_col, fontsize=13.0, fontweight="bold", va="center", alpha=stage0_cue_alpha
             )
 
-        # Stage 1: Liquidity Sweep / Breakout (fades out smoothly once Structure Shift / Zone forms)
+        # Stage 1: Liquidity Sweep / Breakout (fades out cleanly before blue/cyan labels enter)
         if stage1_alpha > 0.04:
             sweep_offset = -risk_dist * 0.34 if is_long else risk_dist * 0.34
             if st == "pa":
@@ -1622,27 +1810,30 @@ def render_progressive_candle_charts(
                 sweep_txt,
                 xy=(sweep_idx, sweep_level),
                 xytext=(sweep_idx, sweep_level + sweep_offset),
-                arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color=sweep_col, lw=1.5, mutation_scale=12, alpha=stage1_alpha),
-                color=sweep_col, fontsize=11, fontweight="bold", ha="center", va="top" if is_long else "bottom", alpha=stage1_alpha, zorder=6
+                arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color=sweep_col, lw=1.8, mutation_scale=13, alpha=stage1_alpha),
+                color=sweep_col, fontsize=13.5, fontweight="bold", ha="center", va="top" if is_long else "bottom", alpha=stage1_alpha,
+                bbox=dict(boxstyle="round,pad=0.20", facecolor="#0d1117", edgecolor="none", alpha=0.84 * stage1_alpha), zorder=6
             )
 
-        # Stage 2: Structure Shift & Zone (MSS/BOS + FVG/OB -> slowly fades away as Entry & Projection expand)
+        # Stage 2: Structure Shift & Zone (shifted left and cleared before Entry label enters -> zero overlap)
         if stage2_alpha > 0.04:
             if st == "pa":
-                ax.plot([max(2, sweep_idx - 4), entry_idx], [sweep_level, sweep_level], color="#2962ff", linestyle=":", linewidth=2.0, alpha=0.85 * stage2_alpha)
-                ax.text(max(2, sweep_idx - 4), sweep_level, "  Key Break Level", color="#2962ff", fontsize=10.5, fontweight="bold", va="bottom" if is_long else "top", alpha=stage2_alpha)
+                ax.plot([max(x_left + 1, sweep_idx - 3), entry_idx], [sweep_level, sweep_level], color="#2962ff", linestyle=":", linewidth=2.2, alpha=0.85 * stage2_alpha)
+                ax.text(max(x_left + 1, sweep_idx - 3), sweep_level, "  Key Break Level", color="#5c8dff", fontsize=13.0, fontweight="bold", va="bottom" if is_long else "top", alpha=stage2_alpha,
+                        bbox=dict(boxstyle="round,pad=0.18", facecolor="#0d1117", edgecolor="none", alpha=0.82 * stage2_alpha))
             elif st == "ict":
                 mss_txt = "MSS ▴" if is_long else "MSS ▾"
                 mss_rad = -0.18 if is_long else 0.18
                 mss_ytext = mss_level + risk_dist * 0.28 if is_long else mss_level - risk_dist * 0.28
                 mss_x_anchor = min(entry_idx - 1, sweep_idx + 2)
-                ax.plot([max(0, mss_x_anchor - 5), entry_idx], [mss_level, mss_level], color="#00e5ff", linestyle=":", linewidth=1.8, alpha=0.85 * stage2_alpha)
+                ax.plot([max(x_left, mss_x_anchor - 5), entry_idx], [mss_level, mss_level], color="#00e5ff", linestyle=":", linewidth=2.0, alpha=0.85 * stage2_alpha)
                 ax.annotate(
                     mss_txt,
                     xy=(mss_x_anchor, mss_level),
-                    xytext=(max(1, sweep_idx - 1), mss_ytext),
-                    arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color="#00e5ff", lw=1.4, mutation_scale=12, alpha=stage2_alpha, connectionstyle=f"arc3,rad={mss_rad}"),
-                    color="#00e5ff", fontsize=10.5, fontweight="bold", ha="right", va="bottom" if is_long else "top", alpha=stage2_alpha
+                    xytext=(max(x_left + 1, sweep_idx - 1.5), mss_ytext),
+                    arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color="#00e5ff", lw=1.6, mutation_scale=13, alpha=stage2_alpha, connectionstyle=f"arc3,rad={mss_rad}"),
+                    color="#00e5ff", fontsize=13.5, fontweight="bold", ha="right", va="bottom" if is_long else "top", alpha=stage2_alpha,
+                    bbox=dict(boxstyle="round,pad=0.18", facecolor="#0d1117", edgecolor="none", alpha=0.84 * stage2_alpha)
                 )
 
                 if is_long:
@@ -1655,22 +1846,23 @@ def render_progressive_candle_charts(
                 fvg_x0 = min(float(entry_idx) - 1.5, sweep_idx + 0.5)
                 fvg_w = max(1.5, float(entry_idx) - fvg_x0)
                 fvg_rect = patches.Rectangle((fvg_x0, min(fvg_bot, fvg_top)), fvg_w, fvg_h,
-                                            facecolor="#ffb300", edgecolor="#ffb300", alpha=0.16 * stage2_alpha, linestyle=":", linewidth=1.2, zorder=2)
+                                            facecolor="#ffb300", edgecolor="#ffb300", alpha=0.18 * stage2_alpha, linestyle=":", linewidth=1.4, zorder=2)
                 ax.add_patch(fvg_rect)
-                ax.text(fvg_x0 + fvg_w / 2.0, (fvg_bot + fvg_top) / 2.0, "FVG", color="#ffb300", fontsize=10, fontweight="bold", ha="center", va="center", alpha=stage2_alpha,
-                        bbox=dict(boxstyle="round,pad=0.14", facecolor="#0d1117", edgecolor="none", alpha=0.78 * stage2_alpha), zorder=6)
+                ax.text(fvg_x0 + fvg_w / 2.0, (fvg_bot + fvg_top) / 2.0, "FVG", color="#ffd54f", fontsize=13.0, fontweight="bold", ha="center", va="center", alpha=stage2_alpha,
+                        bbox=dict(boxstyle="round,pad=0.18", facecolor="#0d1117", edgecolor="none", alpha=0.84 * stage2_alpha), zorder=6)
             else:  # smc
                 bos_txt = "BOS ▴" if is_long else "CHoCH ▾"
                 bos_rad = -0.18 if is_long else 0.18
                 bos_ytext = mss_level + risk_dist * 0.28 if is_long else mss_level - risk_dist * 0.28
                 bos_x_anchor = min(entry_idx - 1, sweep_idx + 2)
-                ax.plot([max(0, bos_x_anchor - 5), entry_idx], [mss_level, mss_level], color="#00e5ff", linestyle=":", linewidth=1.8, alpha=0.85 * stage2_alpha)
+                ax.plot([max(x_left, bos_x_anchor - 5), entry_idx], [mss_level, mss_level], color="#00e5ff", linestyle=":", linewidth=2.0, alpha=0.85 * stage2_alpha)
                 ax.annotate(
                     bos_txt,
                     xy=(bos_x_anchor, mss_level),
-                    xytext=(max(1, sweep_idx - 1), bos_ytext),
-                    arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color="#00e5ff", lw=1.4, mutation_scale=12, alpha=stage2_alpha, connectionstyle=f"arc3,rad={bos_rad}"),
-                    color="#00e5ff", fontsize=10.5, fontweight="bold", ha="right", va="bottom" if is_long else "top", alpha=stage2_alpha
+                    xytext=(max(x_left + 1, sweep_idx - 1.5), bos_ytext),
+                    arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color="#00e5ff", lw=1.6, mutation_scale=13, alpha=stage2_alpha, connectionstyle=f"arc3,rad={bos_rad}"),
+                    color="#00e5ff", fontsize=13.5, fontweight="bold", ha="right", va="bottom" if is_long else "top", alpha=stage2_alpha,
+                    bbox=dict(boxstyle="round,pad=0.18", facecolor="#0d1117", edgecolor="none", alpha=0.84 * stage2_alpha)
                 )
 
                 ob_col = "#00e676" if is_long else "#ff5252"
@@ -1679,10 +1871,10 @@ def render_progressive_candle_charts(
                 ob_w = max(1.5, float(entry_idx) - ob_x0)
                 ob_h = max(ob_top - ob_bottom, min_risk * 0.18)
                 ob_rect = patches.Rectangle((ob_x0, ob_bottom), ob_w, ob_h,
-                                            facecolor=ob_col, edgecolor=ob_col, alpha=0.16 * stage2_alpha, linestyle="--", linewidth=1.2, zorder=2)
+                                            facecolor=ob_col, edgecolor=ob_col, alpha=0.18 * stage2_alpha, linestyle="--", linewidth=1.4, zorder=2)
                 ax.add_patch(ob_rect)
-                ax.text(ob_x0 + ob_w / 2.0, ob_bottom + ob_h / 2.0, ob_label, color=ob_col, fontsize=10, fontweight="bold", ha="center", va="center", alpha=stage2_alpha,
-                        bbox=dict(boxstyle="round,pad=0.14", facecolor="#0d1117", edgecolor="none", alpha=0.78 * stage2_alpha), zorder=6)
+                ax.text(ob_x0 + ob_w / 2.0, ob_bottom + ob_h / 2.0, ob_label, color=ob_col, fontsize=13.0, fontweight="bold", ha="center", va="center", alpha=stage2_alpha,
+                        bbox=dict(boxstyle="round,pad=0.18", facecolor="#0d1117", edgecolor="none", alpha=0.84 * stage2_alpha), zorder=6)
 
         # Stage 3 & 4: Entry Hit, Progressive TradingView 1:1.50R Box & Accurate TP Hit Star
         proj_end = float(max(entry_idx + 4, exit_idx + 1 if tp_reached else (len(bars) - 1)))
@@ -1718,8 +1910,9 @@ def render_progressive_candle_charts(
                     retest_label,
                     xy=(entry_idx, entry_price),
                     xytext=(entry_idx + 1.4, retest_ytext),
-                    arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color="#2962ff", lw=1.6, mutation_scale=12, alpha=stage3_label_alpha, connectionstyle=f"arc3,rad={retest_rad}"),
-                    color="#2962ff", fontsize=10.5, fontweight="bold", ha="left", va="top" if is_long else "bottom", alpha=stage3_label_alpha, zorder=7
+                    arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.25", color="#2962ff", lw=1.8, mutation_scale=13, alpha=stage3_label_alpha, connectionstyle=f"arc3,rad={retest_rad}"),
+                    color="#5c8dff", fontsize=13.5, fontweight="bold", ha="left", va="top" if is_long else "bottom", alpha=stage3_label_alpha,
+                    bbox=dict(boxstyle="round,pad=0.20", facecolor="#0d1117", edgecolor="none", alpha=0.84 * stage3_label_alpha), zorder=7
                 )
 
             # Progressive TradingView 1:1.50R Position Tool expanding smoothly toward target
@@ -1785,20 +1978,20 @@ def render_progressive_candle_charts(
 
         vis_lo = float(np.min(lows[x_left:]))
         vis_hi = float(np.max(highs[x_left:]))
-        y_low = min(vis_lo, sl_price, tp_price) - risk_dist * 0.55
-        y_high = max(vis_hi, sl_price, tp_price) + risk_dist * 0.65
+        y_low = min(vis_lo, sl_price, tp_price) - risk_dist * (0.58 if is_long else 0.40)
+        y_high = max(vis_hi, sl_price, tp_price) + risk_dist * (0.44 if is_long else 0.54)
         shorts_min_body = max((y_high - y_low) * 0.003, 1e-5)
 
-        # Draw Candlesticks inside visible window up to k (scale-safe body height)
+        # Draw Candlesticks inside visible window up to k (zoomed chunky bodies)
         for idx in range(x_left, k):
             o, h, l, c = opens[idx], highs[idx], lows[idx], closes[idx]
             is_bull = c >= o
             body_color = "#2962ff" if is_bull else "#363a45"
             edge_color = "#2962ff" if is_bull else "#787b86"
-            ax.plot([idx, idx], [l, h], color=edge_color, linewidth=2.0, zorder=2)
+            ax.plot([idx, idx], [l, h], color=edge_color, linewidth=2.2, zorder=2)
             rect_y = min(o, c)
             rect_h = max(abs(c - o), shorts_min_body)
-            rect = patches.Rectangle((idx - 0.38, rect_y), 0.76, rect_h, facecolor=body_color, edgecolor=edge_color, linewidth=1.2, zorder=3)
+            rect = patches.Rectangle((idx - 0.40, rect_y), 0.80, rect_h, facecolor=body_color, edgecolor=edge_color, linewidth=1.2, zorder=3)
             ax.add_patch(rect)
 
         # Chart-mode indicator / quiz overlays aligned with visible window & topic
@@ -1861,14 +2054,14 @@ def render_progressive_candle_charts(
                 zorder=8,
             )
 
-        ax.set_xlim(x_left - 1, tag_x + 11.0)
+        ax.set_xlim(x_left - 0.6, tag_x + 8.5)
         ax.set_ylim(y_low, y_high)
         ax.grid(True, color="#1e222d", linestyle="-", linewidth=0.8, alpha=0.5)
         for spine in ax.spines.values():
             spine.set_color("#1e222d")
-        ax.tick_params(colors="#787b86", labelsize=11)
+        ax.tick_params(colors="#787b86", labelsize=12)
 
-        plt.tight_layout(pad=1.5)
+        plt.tight_layout(pad=0.6)
         buf = io.BytesIO()
         plt.savefig(buf, format="png", facecolor="#0d1117", edgecolor="none", dpi=80)
         plt.close(fig)
@@ -1905,8 +2098,14 @@ def _humanize_voiceover_text(script_text: str) -> str:
         "XAU/USD": "Gold",
         "+OB / -OB": "bullish and bearish Order Blocks",
         "HH/HL vs LH/LL": "higher highs and higher lows versus lower lows and lower highs",
+        "High/Low": "High and Low",
+        "high/low": "high and low",
+        "H/L": "High and Low",
+        "Buy/Sell": "buy or sell",
+        "BUY/SELL": "buy or sell",
         "00:00-06:00 UTC": "midnight to six A M UTC",
         "00:00 to 06:00 UTC": "midnight to six A M UTC",
+        "00 to 06 UTC": "midnight to six A M UTC",
         "08:30-11:00 EST": "eight thirty to eleven A M Eastern",
         "12:00 to 16:00 UTC": "noon to four P M UTC",
         "1:1.50R": "one to one point five R",
@@ -1976,6 +2175,7 @@ def _humanize_voiceover_text(script_text: str) -> str:
         (r"\bFX\b", "forex"),
         (r"\bBUY\b", "buy"),
         (r"\bSELL\b", "sell"),
+        (r"\b([A-Za-z0-9]{2,})\s*/\s*([A-Za-z0-9]{2,})\b", r"\1 and \2"),
         (r"\$([0-9][0-9,]*)", r"\1 dollars"),
         (r"(\d+(?:\.\d+)?)%", r"\1 percent"),
         (r"\b(\d{1,2}):00\b", r"\1 o'clock"),
@@ -2003,6 +2203,13 @@ def _humanize_voiceover_text(script_text: str) -> str:
     ]
     for pat, rep in contractions:
         text = re.sub(pat, rep, text)
+    # Collapse accidental back-to-back repeated pair clauses (e.g. "on Euro Dollar ... on Euro Dollar")
+    text = re.sub(
+        r"\b(on\s+(?:Gold|Euro Dollar|Dollar Cad|Dollar Swiss|Aussie Dollar|Dollar Yen|Pound Dollar))\b([^.?!]{0,40})\b\1\b",
+        r"\1\2",
+        text,
+        flags=re.IGNORECASE,
+    )
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -2093,17 +2300,19 @@ def _draw_kinetic_caption(
     word_widths = [draw.textlength(w, font=font) for w in words]
     total_w = sum(word_widths) + space_w * max(0, len(words) - 1)
 
-    pad_x, pad_y = 22, 12
+    pad_x, pad_y = 26, 14
+    f_size = getattr(font, "size", 44)
+    half_h = max(24, int(f_size * 0.62))
     box_left = (canvas_w - total_w) / 2 - pad_x
     box_right = (canvas_w + total_w) / 2 + pad_x
-    box_top = y_center - 28 - pad_y
-    box_bottom = y_center + 22 + pad_y
+    box_top = y_center - half_h - pad_y
+    box_bottom = y_center + half_h + pad_y - 4
     draw.rounded_rectangle(
         [box_left, box_top, box_right, box_bottom],
-        radius=12,
+        radius=14,
         fill=(13, 17, 23),
-        outline=(45, 52, 68),
-        width=1,
+        outline=(55, 64, 84),
+        width=2,
     )
 
     x_cursor = (canvas_w - total_w) / 2
@@ -2148,12 +2357,14 @@ def _draw_hook_banner(
     """Renders a clean, minimal pill near top or safe lower-third without clutter."""
     if not text:
         return
-    clean = _fit_text_to_width(draw, text.upper().strip(), font, canvas_w - 140)
+    clean = _fit_text_to_width(draw, text.upper().strip(), font, canvas_w - 110)
     tw = draw.textlength(clean, font=font)
-    pad_x, pad_y = 24, 12
+    f_size = getattr(font, "size", 30)
+    half_h = max(20, int(f_size * 0.64))
+    pad_x, pad_y = 28, 13
     draw.rounded_rectangle(
-        [(canvas_w - tw) / 2 - pad_x, y_center - 22 - pad_y, (canvas_w + tw) / 2 + pad_x, y_center + 20 + pad_y],
-        radius=14,
+        [(canvas_w - tw) / 2 - pad_x, y_center - half_h - pad_y, (canvas_w + tw) / 2 + pad_x, y_center + half_h + pad_y - 2],
+        radius=16,
         fill=(18, 22, 30),
         outline=color,
         width=2,
@@ -2437,7 +2648,13 @@ def generate_trading_short_video(
 
         # 3. Render Progressive Bar Replay Stages (1080x1620)
         progressive_charts, (start_bar, sweep_idx, entry_idx, end_bar) = render_progressive_candle_charts(
-            candle_df, norm_pair, direction=dir_to_use, style=st, trade=trade, chart_mode=config.get("chart_mode")
+            candle_df,
+            norm_pair,
+            direction=dir_to_use,
+            style=st,
+            trade=trade,
+            chart_mode=config.get("chart_mode"),
+            focus_visual=config.get("focus_visual"),
         )
 
         # 4. Stream 1080x1920 Frames into ffmpeg with Continuous Live Candle Replay
@@ -2445,12 +2662,12 @@ def generate_trading_short_video(
         fps = 24
         total_frames = int(np.ceil(duration * fps))
 
-        font_bold_xl = _get_system_font(44, bold=True)
-        font_bold_hook = _get_system_font(30, bold=True)
-        font_bold_lg = _get_system_font(30, bold=True)
-        font_bold_md = _get_system_font(24, bold=True)
-        font_bold_sm = _get_system_font(20, bold=True)
-        font_reg_md = _get_system_font(22, bold=False)
+        font_bold_xl = _get_system_font(56, bold=True)
+        font_bold_hook = _get_system_font(38, bold=True)
+        font_bold_lg = _get_system_font(34, bold=True)
+        font_bold_md = _get_system_font(26, bold=True)
+        font_bold_sm = _get_system_font(22, bold=True)
+        font_reg_md = _get_system_font(24, bold=False)
 
         ffmpeg_cmd = [
             "ffmpeg", "-y",
@@ -2495,15 +2712,15 @@ def generate_trading_short_video(
                     points[2][3]
                 )
 
-            # Strictly monotonic timeline mapping across Sweep -> MSS/OB -> Entry Hit -> 1.50R Projection -> TP Hit
+            # Strictly monotonic timeline mapping tightened for 0:00-0:03 hook, 0:03-0:14 rules, 0:14-0:22 payoff
             mid_sweep_bar = min(entry_idx, sweep_idx + max(1, (entry_idx - sweep_idx) // 2))
             proj_mid_bar = min(end_bar, max(entry_idx + 2, entry_idx + max(2, (end_bar - entry_idx) // 2)))
             phase_ranges = [
-                (0.00, 0.08, start_bar, min(end_bar, sweep_idx + 1)),
-                (0.08, 0.28, min(end_bar, sweep_idx + 1), min(end_bar, mid_sweep_bar + 1)),
-                (0.28, 0.52, min(end_bar, mid_sweep_bar + 1), min(end_bar, entry_idx + 1)),
-                (0.52, 0.76, min(end_bar, entry_idx + 1), proj_mid_bar),
-                (0.76, 1.00, proj_mid_bar, end_bar),
+                (0.00, 0.10, start_bar, min(end_bar, sweep_idx + 1)),
+                (0.10, 0.34, min(end_bar, sweep_idx + 1), min(end_bar, mid_sweep_bar + 1)),
+                (0.34, 0.56, min(end_bar, mid_sweep_bar + 1), min(end_bar, entry_idx + 1)),
+                (0.56, 0.78, min(end_bar, entry_idx + 1), proj_mid_bar),
+                (0.78, 1.00, proj_mid_bar, end_bar),
             ]
 
             if st in ("pa", "priceaction", "price_action"):
@@ -2545,22 +2762,22 @@ def generate_trading_short_video(
                 # Paste Full-Screen Unobstructed Chart (y: 120 to 1740)
                 canvas.paste(active_chart, (0, 120))
 
-                # Phase 1: Clean 0-2.2s Hook Pill (fades cleanly after opening seconds)
-                if t_sec <= 2.2:
-                    _draw_hook_banner(draw, hook_banner, w, 175, font_bold_hook)
+                # Phase 1: Bold 0-3.0s Mobile Hook Headline (upper-middle above candles)
+                if t_sec <= 3.0:
+                    _draw_hook_banner(draw, hook_banner, w, 215, font_bold_hook)
 
-                # Final 3.2s Value & Support Trigger inside mobile safe zone (synced to payoff, never interrogative)
-                if t_sec >= max(0.0, duration - 3.2):
-                    cta_pill = config.get("cta_banner") or "LIKE FOR DAILY SETUPS · SUBSCRIBE TO SUPPORT"
-                    _draw_hook_banner(draw, cta_pill, w, 1465, font_bold_sm, color=(0, 230, 118))
+                # Final 2.4s Value & Support Trigger inside mobile safe zone (snappy, no slow outro drag)
+                if t_sec >= max(0.0, duration - 2.4):
+                    cta_pill = config.get("cta_banner") or "LIKE & SUBSCRIBE FOR DAILY SETUPS"
+                    _draw_hook_banner(draw, cta_pill, w, 1485, font_bold_sm, color=(0, 230, 118))
 
-                # Phase 1: Clean 2-3 Word Kinetic Captions (lower-safe-zone above divider)
+                # Phase 1: Large Kinetic Captions below sweep labels & safely above bottom UI bar
                 while chunk_idx < len(caption_chunks) - 1 and t_sec > caption_chunks[chunk_idx][1]:
                     chunk_idx += 1
                 if caption_chunks:
                     c_start, c_end, c_text = caption_chunks[chunk_idx]
                     if c_start <= t_sec <= c_end + 0.25:
-                        _draw_kinetic_caption(draw, c_text, w, 1590, font_bold_xl)
+                        _draw_kinetic_caption(draw, c_text, w, 1600, font_bold_xl)
 
                 # Bottom Lower-Third Points (NO BOXES! Clean, hyper-professional open typography)
                 tag_text, main_text, sub_text, tag_color = points[cur_phase]

@@ -573,7 +573,7 @@ class TestShortsGenerator(unittest.TestCase):
         )
 
         src = inspect.getsource(generate_trading_short_video)
-        self.assertIn("(0.00, 0.08, start_bar, min(end_bar, sweep_idx + 1))", src)
+        self.assertIn("(0.00, 0.10, start_bar, min(end_bar, sweep_idx + 1))", src)
 
         for playlist in ALL_PLAYLISTS:
             topic = get_next_unposted_topic_for_playlist(playlist, [])
@@ -780,6 +780,71 @@ class TestShortsGenerator(unittest.TestCase):
         for prev_arr, next_arr in zip(arrays, arrays[1:]):
             diff_pixels = np.count_nonzero(np.abs(next_arr - prev_arr).sum(axis=2) > 15)
             self.assertGreater(diff_pixels, 500)
+
+    def test_youtube_retention_fixes_pain_point_hooks_slashes_and_focus_visuals(self):
+        import pandas as pd
+        from core.marketing.content_curriculum import CURRICULUM_BY_KEY
+        from core.marketing.shorts_generator import (
+            _humanize_voiceover_text,
+            _infer_visual_focus,
+            apply_viral_format_to_script,
+            get_script_for_pair_and_style,
+            render_progressive_candle_charts,
+        )
+
+        # 1. Verify Asian High/Low slash expands cleanly without stumble & never repeats pair twice
+        asian_topic = CURRICULUM_BY_KEY["strat_asian_sweep_reversal_eurusd"]
+        base_ict = get_script_for_pair_and_style("EURUSD", style="ict", direction="LONG")
+        asian_adapted = apply_viral_format_to_script(base_ict, "EURUSD", style="ict", strategy_topic=asian_topic)
+        asian_spoken = _humanize_voiceover_text(asian_adapted["voiceover"])
+        self.assertNotIn("/", asian_spoken)
+        self.assertEqual(asian_spoken.lower().count("euro dollar"), 1)
+        self.assertNotIn("asian high and low sweep strategy", asian_spoken.lower())
+
+        # 2. Verify FVG trap, swing highs/lows, and OB filter open with pain-point hooks & map matching visuals at 00:00
+        fvg_topic = CURRICULUM_BY_KEY["trap_trap_unconfirmed_fvg_xauusd"]
+        swing_topic = CURRICULUM_BY_KEY["ict_course_02_swing_highs_lows"]
+        ob_topic = CURRICULUM_BY_KEY["howto_01_find_valid_ob"]
+
+        self.assertEqual(_infer_visual_focus(fvg_topic), "fvg")
+        self.assertEqual(_infer_visual_focus(swing_topic), "swing")
+        self.assertEqual(_infer_visual_focus(ob_topic), "ob")
+        self.assertEqual(_infer_visual_focus(asian_topic), "asian_pdh")
+
+        fvg_script = apply_viral_format_to_script(
+            get_script_for_pair_and_style("XAUUSD", style="ict"), "XAUUSD", style="ict", strategy_topic=fvg_topic
+        )
+        swing_script = apply_viral_format_to_script(
+            get_script_for_pair_and_style("XAUUSD", style="pa"), "XAUUSD", style="pa", strategy_topic=swing_topic
+        )
+        self.assertTrue(fvg_script["voiceover"].startswith(("Stop ", "Never ", "Don't ")))
+        self.assertLessEqual(len(fvg_script["voiceover"].split()), 65)
+        self.assertTrue(swing_script["voiceover"].startswith(("Stop ", "Never ", "Don't ")))
+
+        # 3. Verify topic-matched focus_visual renders cleanly at 00:00 (start_bar)
+        n = 45
+        idx = pd.date_range("2026-01-05 00:00", periods=n, freq="1h", tz="UTC")
+        opens, highs, lows, closes = [], [], [], []
+        for i in range(n):
+            if i < 22:
+                o, h, l, c = 1.1012, 1.1024, 1.1000, 1.1010
+            elif i == 22:
+                o, h, l, c = 1.1010, 1.1012, 1.0996, 1.0998
+            elif i == 23:
+                o, h, l, c = 1.0998, 1.1009, 1.0972, 1.1006
+            elif i <= 27:
+                o = 1.1006 + (i - 24) * 0.0005
+                c = o + 0.0005
+                h, l = c + 0.0004, o - 0.0003
+            else:
+                o = 1.1011 + (i - 28) * 0.0006
+                c = o + 0.0005
+                h, l = c + 0.0004, o - 0.0002
+            opens.append(o); highs.append(h); lows.append(l); closes.append(c)
+
+        df = pd.DataFrame({"open": opens, "high": highs, "low": lows, "close": closes}, index=idx)
+        fvg_charts, idxs = render_progressive_candle_charts(df, "XAUUSD", direction="LONG", style="ict", focus_visual="fvg")
+        self.assertIn(idxs[0], fvg_charts)
 
 
 if __name__ == "__main__":
