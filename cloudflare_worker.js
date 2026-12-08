@@ -1739,12 +1739,6 @@ async function fetchAssetCandles(asset) {
  * Real-time 20/50 EMA, Donchian Channels (Forex=20, Gold=10), RSI, and ADX
  * Read-only surveillance: Never mutates or closes trades on read queries!
  */
-function buildProgressBar(pct, width = 10) {
-  const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
-  const filled = Math.round((clamped / 100) * width);
-  return "█".repeat(filled) + "░".repeat(Math.max(0, width - filled));
-}
-
 async function sendRadarMessage(chatId, env) {
   const utcNow = new Date().toISOString().replace("T", " ").substring(0, 16) + " UTC";
   const radarLedger = await getLedger(env);
@@ -1837,59 +1831,47 @@ async function sendRadarMessage(chatId, env) {
           }
         }
 
-        // 2. CCRS TRADE-READINESS SURVEILLANCE (NO ACTIVE TRADE)
-        const donchLen = asset.donchian_len || 20;
-        let donchHigh = price, donchLow = price;
-        if (highs.length >= donchLen && lows.length >= donchLen) {
-          donchHigh = Math.max(...highs.slice(-(donchLen + 1), -1));
-          donchLow = Math.min(...lows.slice(-(donchLen + 1), -1));
-        } else if (indicators) {
-          donchHigh = Math.max(price, indicators.high);
-          donchLow = Math.min(price, indicators.low);
+        // 2. CLEAN CCRS TRADE-READINESS SURVEILLANCE (NO ACTIVE TRADE)
+        let ema20 = indicators?.ema20;
+        if ((ema20 === undefined || isNaN(ema20)) && closes.length >= 20) {
+          ema20 = closes[0];
+          const k20 = 2 / 21;
+          for (let i = 1; i < closes.length; i++) {
+            ema20 = closes[i] * k20 + ema20 * (1 - k20);
+          }
         }
-
-        const channelPips = (donchHigh - donchLow) / asset.pip;
-        const posPct = channelPips > 0 ? ((price - donchLow) / (donchHigh - donchLow)) * 100 : 50;
+        const emaDistPips = (ema20 !== undefined && !isNaN(ema20)) ? Math.abs(price - ema20) / asset.pip : null;
 
         const ccrsEntry = ccrsRadar && ccrsRadar.pairs ? ccrsRadar.pairs[asset.symbol] : null;
-        let badge = "⏸", status = "", detail = "";
+        let line2 = "";
 
         if (ccrsEntry && typeof ccrsEntry.d === "number") {
           const d = ccrsEntry.d;
           const thr = Number(ccrsEntry.threshold) || 1.75;
           const absD = Math.abs(d);
           const pct = Math.min(100, Math.round((absD / thr) * 100));
-          const gap = Math.max(0, thr - absD).toFixed(2);
           const dirLabel = d >= 0 ? "LONG" : "SHORT";
           const dStr = `${d >= 0 ? "+" : ""}${d.toFixed(2)}σ`;
-          const bar = buildProgressBar(pct, 10);
 
           if (absD >= thr) {
             hasImminentBreakout = true;
-            badge = "🔥";
-            status = `ARMED (${dirLabel} Bias Ready)`;
-            detail = `1H CCRS ${dStr} / ±${thr.toFixed(2)}σ [${bar}] ${pct}% · Awaiting 15M Entry`;
+            if (emaDistPips !== null && emaDistPips <= 4.0) {
+              line2 = `⚡ <b>Setup Close</b> · <code>${dirLabel} ${dStr}</code> · <i>${emaDistPips.toFixed(1)}p to 15M EMA</i>`;
+            } else {
+              const distTxt = emaDistPips !== null ? `${emaDistPips.toFixed(1)}p from 15M EMA` : "Waiting 15M Pullback";
+              line2 = `🟢 <b>${dirLabel} Bias Ready</b> · <code>${dStr}</code> · <i>${distTxt}</i>`;
+            }
           } else if (absD >= 1.35) {
             if (absD >= 1.55) hasImminentBreakout = true;
-            badge = "👀";
-            status = `BUILDING (${pct}% · Needs ${gap}σ for ${dirLabel})`;
-            detail = `1H CCRS ${dStr} / ±${thr.toFixed(2)}σ [${bar}] · 15M ${posPct.toFixed(0)}% Band`;
+            line2 = `🟡 <b>Building (${pct}%)</b> · <code>${dStr} / ±${thr.toFixed(2)}σ</code>`;
           } else {
-            badge = "⏸";
-            status = `NEUTRAL (${pct}% · Needs ${gap}σ)`;
-            detail = `1H CCRS ${dStr} / ±${thr.toFixed(2)}σ [${bar}] · Low Macro Edge`;
+            line2 = `⏸ <b>Neutral (${pct}%)</b> · <code>${dStr} / ±${thr.toFixed(2)}σ</code>`;
           }
         } else {
-          badge = "⏳";
-          status = `Surveillance Active (${posPct.toFixed(0)}% 15M Band)`;
-          detail = `Channel ${channelPips.toFixed(0)}p · Awaiting Next 1H CCRS Sync`;
+          line2 = `⏳ <b>Syncing</b> · <i>Awaiting 1H CCRS</i>`;
         }
 
-        return (
-          `<b>${num}. ${asset.name}</b> · <code>${price.toFixed(asset.digits)}</code>\n` +
-          `• <b>Readiness:</b> ${badge} <b>${status}</b>\n` +
-          `• <b>1H CCRS:</b> <code>${detail}</code>`
-        );
+        return `<b>${num}. ${asset.name}</b> · <code>${price.toFixed(asset.digits)}</code>\n${line2}`;
       } catch (e) {
         return (
           `<b>${num}. ${asset.name}</b> · <i>Feed Offline</i>\n` +
@@ -1920,14 +1902,13 @@ async function sendRadarMessage(chatId, env) {
   }
 
   const text = 
-    `📡 <b>CCRS TRADE READINESS RADAR</b>\n` +
-    `━━━━━━━━━━━━━━━━━━\n\n` +
+    `📡 <b>CCRS TRADE RADAR</b>\n` +
+    `━━━━━━━━━━━━━━\n\n` +
     marketStatusBanner +
-    results.join("\n\n──────────────────\n\n") + "\n\n" +
-    `━━━━━━━━━━━━━━━━━━\n` +
+    results.join("\n\n") + "\n\n" +
+    `━━━━━━━━━━━━━━\n` +
     `${guardLine}\n` +
-    `🟢 <b>Live Positions:</b> <code>${activeCount} Active</code>\n` +
-    `🕒 <code>${utcNow}</code>${ccrsRadar?.updated_utc ? ` · <i>CCRS ${ccrsRadar.updated_utc}</i>` : ""}`;
+    `🟢 <b>Active:</b> <code>${activeCount}</code> · 🕒 <code>${utcNow}</code>`;
 
   const keyboard = {
     inline_keyboard: [
