@@ -1855,17 +1855,17 @@ async function sendRadarMessage(chatId, env) {
 
           if (absD >= thr) {
             hasImminentBreakout = true;
+            const actionTxt = dirLabel === "LONG" ? "Buy" : "Sell";
             if (emaDistPips !== null && emaDistPips <= 4.0) {
-              line2 = `⚡ <b>Setup Close</b> · <code>${dirLabel} ${dStr}</code> · <i>${emaDistPips.toFixed(1)}p to 15M EMA</i>`;
+              line2 = `⚡ <b>Very Close</b> · Watching ${actionTxt}`;
             } else {
-              const distTxt = emaDistPips !== null ? `${emaDistPips.toFixed(1)}p from 15M EMA` : "Waiting 15M Pullback";
-              line2 = `🟢 <b>${dirLabel} Bias Ready</b> · <code>${dStr}</code> · <i>${distTxt}</i>`;
+              line2 = `🟢 <b>Ready</b> · Waiting ${actionTxt}`;
             }
           } else if (absD >= 1.35) {
             if (absD >= 1.55) hasImminentBreakout = true;
-            line2 = `🟡 <b>Building (${pct}%)</b> · <code>${dStr} / ±${thr.toFixed(2)}σ</code>`;
+            line2 = `🟡 <b>Building</b> (${pct}%)`;
           } else {
-            line2 = `⏸ <b>Neutral (${pct}%)</b> · <code>${dStr} / ±${thr.toFixed(2)}σ</code>`;
+            line2 = `⏸ <b>Quiet</b> (${pct}%)`;
           }
         } else {
           line2 = `⏳ <b>Syncing</b> · <i>Awaiting 1H CCRS</i>`;
@@ -1892,22 +1892,22 @@ async function sendRadarMessage(chatId, env) {
   const nowD = new Date();
   const utcDay = nowD.getUTCDay();
   const utcHr = nowD.getUTCHours();
-  let guardLine = `🟢 <b>Scanner:</b> <code>NORMAL (Trigger: |CCRS| ≥ 1.75σ)</code>`;
+  let guardLine = "";
   if (ccrsRadar && ccrsRadar.guard && ccrsRadar.guard !== "NORMAL") {
-    guardLine = `🛡 <b>Guard:</b> <code>${ccrsRadar.guard}</code>`;
+    guardLine = `🛡 <b>Paused:</b> ${ccrsRadar.guard}\n`;
   } else if (utcDay === 1 && (utcHr < 6 || utcHr >= 12)) {
-    guardLine = `🛡 <b>Session Guard:</b> <code>Monday Window (06:00–12:00 UTC)</code>`;
+    guardLine = `🛡 <b>Paused:</b> Monday Hours (06:00–12:00 UTC)\n`;
   } else if (utcDay === 5 && utcHr >= 12) {
-    guardLine = `🛡 <b>Session Guard:</b> <code>Friday Cutoff (No Weekend Holds)</code>`;
+    guardLine = `🛡 <b>Paused:</b> Weekend Cutoff\n`;
   }
 
   const text = 
-    `📡 <b>CCRS TRADE RADAR</b>\n` +
+    `📡 <b>MARKET RADAR</b>\n` +
     `━━━━━━━━━━━━━━\n\n` +
     marketStatusBanner +
     results.join("\n\n") + "\n\n" +
     `━━━━━━━━━━━━━━\n` +
-    `${guardLine}\n` +
+    `${guardLine}` +
     `🟢 <b>Active:</b> <code>${activeCount}</code> · 🕒 <code>${utcNow}</code>`;
 
   const keyboard = {
