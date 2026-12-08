@@ -173,20 +173,34 @@ def is_institutional_holiday(
             return True, prev_holidays[d]
 
     # 2. Live Economic Calendar Feed Check (Forex Factory)
+    # Single-country EU regional holidays (e.g. Italian/Spanish/French Bank Holiday)
+    # do NOT close London, Frankfurt/ECB, or New York interbank FX liquidity.
+    _REGIONAL_EU_KEYWORDS = (
+        "italian", "italy", "spanish", "spain", "french", "france",
+        "german", "germany", "austrian", "austria", "portuguese", "portugal",
+        "belgian", "belgium", "dutch", "netherlands", "irish", "ireland",
+        "finnish", "finland", "greek", "greece",
+    )
     try:
         from core.news_filter import fetch_economic_calendar, parse_event_time
         cal = fetch_economic_calendar()
-        target_currencies = {"USD", "EUR", "GBP", "ALL"}
+        target_currencies = {"USD", "GBP", "ALL"}
         if pair:
             clean = pair.replace("=X", "").upper()
             if len(clean) >= 6:
                 target_currencies.update({clean[:3], clean[3:6]})
+        else:
+            # Global scanner freeze applies to USD, GBP, ALL, or Eurozone-wide EUR holidays
+            target_currencies.add("EUR")
 
         for ev in cal:
             impact = str(ev.get("impact") or "")
             title = str(ev.get("title") or "")
+            title_lower = title.lower()
             country = str(ev.get("country") or "").upper()
-            if impact.lower() == "holiday" or "bank holiday" in title.lower():
+            if impact.lower() == "holiday" or "bank holiday" in title_lower:
+                if country == "EUR" and any(kw in title_lower for kw in _REGIONAL_EU_KEYWORDS):
+                    continue
                 if country in target_currencies:
                     date_raw = ev.get("date")
                     if date_raw:

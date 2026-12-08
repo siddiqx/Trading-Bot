@@ -77,3 +77,22 @@ def test_allow_holiday_trading_override():
         is_h, reason = is_institutional_holiday(dt_thanksgiving)
         assert is_h is False
         assert reason == ""
+
+
+def test_regional_eu_holiday_does_not_freeze_scanner():
+    """Single-country EU holidays (e.g. Italian Bank Holiday) must NOT pause global FX scanning."""
+    fake_cal = [
+        {
+            "title": "Italian Bank Holiday",
+            "country": "EUR",
+            "date": "2026-12-08T00:00:00-05:00",
+            "impact": "Holiday",
+        }
+    ]
+    dt_dec8 = datetime.datetime(2026, 12, 8, 8, 0, tzinfo=datetime.timezone.utc)
+    with patch("core.holiday_filter.HOLIDAY_FILTER_ENABLED", True), \
+         patch("core.holiday_filter.ALLOW_HOLIDAY_TRADING", False), \
+         patch("core.news_filter.fetch_economic_calendar", return_value=fake_cal):
+        is_h, reason = is_institutional_holiday(dt_dec8)
+        assert is_h is False
+        assert reason == ""
