@@ -724,6 +724,21 @@ def test_content_autopost_workflow_wires_kv_secrets_and_explicit_schedule_slots(
     assert 'TARGET_SLOT="weekend"' in wf_text
 
 
+def test_setup_youtube_oauth_upsert_env_var(tmp_path):
+    from scripts.setup_youtube_oauth import upsert_env_var
+
+    env_file = tmp_path / ".env"
+    env_file.write_text("FOO=bar\nYOUTUBE_REFRESH_TOKEN=old_tok\nBAZ=1\n", encoding="utf-8")
+    upsert_env_var(str(env_file), "YOUTUBE_REFRESH_TOKEN", "new_tok_123")
+    content = env_file.read_text(encoding="utf-8")
+    assert "YOUTUBE_REFRESH_TOKEN=new_tok_123" in content
+    assert "old_tok" not in content
+    assert "FOO=bar" in content
+
+    upsert_env_var(str(env_file), "NEW_KEY", "val_x")
+    assert "NEW_KEY=val_x" in env_file.read_text(encoding="utf-8")
+
+
 
 
 

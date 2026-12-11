@@ -89,6 +89,10 @@ def _wait_for_callback_code(port: int = 8765) -> Optional[str]:
     class _Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             parsed = urllib.parse.urlparse(self.path)
+            if parsed.path != "/callback":
+                self.send_response(204)
+                self.end_headers()
+                return
             qs = urllib.parse.parse_qs(parsed.query)
             captured["code"] = qs.get("code", [None])[0]
             captured["error"] = qs.get("error", [None])[0]
@@ -96,7 +100,7 @@ def _wait_for_callback_code(port: int = 8765) -> Optional[str]:
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
             msg = (
-                "<h2>Authorization received. You can close this tab and return to the terminal.</h2>"
+                "<h2>Authorization received. You can close this tab and return to Antigravity/terminal.</h2>"
                 if captured["code"]
                 else f"<h2>Authorization failed: {captured['error']}</h2>"
             )
@@ -106,16 +110,67 @@ def _wait_for_callback_code(port: int = 8765) -> Optional[str]:
             return
 
     server = HTTPServer(("127.0.0.1", port), _Handler)
-    server.handle_request()
+    for _ in range(10):
+        server.handle_request()
+        if captured["code"] or captured["error"]:
+            break
     server.server_close()
     if captured["error"]:
         raise RuntimeError(f"OAuth authorization error: {captured['error']}")
     return captured["code"]
 
 
+def upsert_env_var(env_path: str, key: str, value: str) -> None:
+    """Safely updates or appends `key=value` inside `env_path` without echoing secrets."""
+    import re
+    from pathlib import Path
+
+    path = Path(env_path)
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    pattern = re.compile(rf"^{re.escape(key)}\s*=")
+    replaced = False
+    new_lines = []
+    for line in lines:
+        if pattern.match(line):
+            new_lines.append(f"{key}={value}")
+            replaced = True
+        else:
+            new_lines.append(line)
+    if not replaced:
+        new_lines.append(f"{key}={value}")
+    path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+
+
+def _persist_refresh_token(refresh_token: str) -> None:
+    """Stores YOUTUBE_REFRESH_TOKEN into local .env and GitHub Secrets without printing the token."""
+    import shutil
+    import subprocess
+
+    env_file = os.path.join(PROJECT_ROOT, ".env")
+    upsert_env_var(env_file, "YOUTUBE_REFRESH_TOKEN", refresh_token)
+    print("OK: Updated YOUTUBE_REFRESH_TOKEN in .env (value hidden for security).")
+
+    if shutil.which("gh"):
+        res = subprocess.run(
+            ["gh", "secret", "set", "YOUTUBE_REFRESH_TOKEN"],
+            input=refresh_token,
+            text=True,
+            capture_output=True,
+            timeout=20,
+            cwd=PROJECT_ROOT,
+        )
+        if res.returncode == 0:
+            print("OK: Updated GitHub Repository Secret YOUTUBE_REFRESH_TOKEN (value hidden).")
+        else:
+            print(f"WARN: Failed to update GitHub Secret YOUTUBE_REFRESH_TOKEN ({res.stderr.strip()}).")
+    else:
+        print("INFO: gh CLI not found; update GitHub Secret YOUTUBE_REFRESH_TOKEN manually.")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="YouTube Data API v3 OAuth2 Setup Helper")
     parser.add_argument("--verify", action="store_true", help="Verify existing YOUTUBE_REFRESH_TOKEN")
+    parser.add_argument("--save", action="store_true", help="Save new YOUTUBE_REFRESH_TOKEN cleanly to .env and GitHub Secrets without printing it")
     parser.add_argument("--code", type=str, default=None, help="Manual OAuth code (headless fallback)")
     parser.add_argument("--port", type=int, default=8765, help="Local callback port (default: 8765)")
     args = parser.parse_args()
@@ -162,11 +217,14 @@ def main() -> int:
         print("ERROR: Google did not return a refresh_token. Ensure prompt=consent and a Desktop/Web OAuth client.")
         return 1
 
-    print("SUCCESS! Add these to your .env and GitHub Repository Secrets:")
-    print("  YOUTUBE_REFRESH_TOKEN=<printed below — keep secret!>")
-    print(f"\n{refresh_token}\n")
-    print("Then test with:")
-    print("  .venv_linux/bin/python scripts/setup_youtube_oauth.py --verify")
+    if args.save:
+        _persist_refresh_token(refresh_token)
+        from core.marketing.social_autopublisher import _refresh_youtube_access_token
+        if _refresh_youtube_access_token(client_id, client_secret, refresh_token):
+            print("OK: Verified live YouTube access token exchange succeeded.")
+        return 0
+
+    print("SUCCESS! Add this refresh token to your .env and GitHub Repository Secrets (re-run with --save to write automatically without printing).")
     return 0
 
 
