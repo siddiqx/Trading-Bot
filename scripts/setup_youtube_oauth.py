@@ -25,6 +25,12 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv(os.path.join(PROJECT_ROOT, ".env"))
+except Exception:
+    pass
+
 YOUTUBE_UPLOAD_SCOPE = (
     "https://www.googleapis.com/auth/youtube.upload "
     "https://www.googleapis.com/auth/youtube.force-ssl "
@@ -128,7 +134,11 @@ def main() -> int:
             return 1
         from core.marketing.social_autopublisher import _refresh_youtube_access_token
 
-        token = _refresh_youtube_access_token(client_id, client_secret, refresh_token)
+        try:
+            token = _refresh_youtube_access_token(client_id, client_secret, refresh_token)
+        except Exception as exc:
+            print(f"ERROR: Token refresh failed ({exc}). Re-authorize using scripts/setup_youtube_oauth.py.")
+            return 1
         if token:
             print("OK: YouTube OAuth refresh token verified successfully.")
             return 0

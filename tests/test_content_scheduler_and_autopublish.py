@@ -199,8 +199,9 @@ def test_youtube_first_comment_unique_and_subtle(monkeypatch):
 
     c1 = build_unique_youtube_first_comment("EURUSD", "smc", salt="2026-12-01-12")
     c2 = build_unique_youtube_first_comment("USDCAD", "ict", salt="2026-12-01-16")
-    assert "https://t.me/ccrs_forex_signals" in c1
-    assert "https://t.me/ccrs_forex_signals" in c2
+    # External URLs must stay out of first comment so YouTube does not hold it as spam
+    assert "http" not in c1.lower()
+    assert "http" not in c2.lower()
     assert c1 != c2
 
     class _FakeResp:
@@ -709,6 +710,18 @@ def test_instagram_webhook_and_direct_include_cover_thumbnail_and_offset(monkeyp
     assert ("20261206_AUDUSD_5k_journal_cover.jpg", "image/jpeg", 12) in uploaded
     assert captured_payloads[0]["cover_url"] == "https://cdn.example.com/reels/20261206_AUDUSD_5k_journal_cover.jpg"
     assert captured_payloads[0]["thumb_offset"] == 26500
+
+
+def test_content_autopost_workflow_wires_kv_secrets_and_explicit_schedule_slots():
+    from pathlib import Path
+
+    wf_path = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "content_autopost.yml"
+    wf_text = wf_path.read_text(encoding="utf-8")
+    assert "WEBHOOK_SECRET:" in wf_text
+    assert "WORKER_ADMIN_SECRET:" in wf_text
+    assert 'TARGET_SLOT="morning"' in wf_text
+    assert 'TARGET_SLOT="evening"' in wf_text
+    assert 'TARGET_SLOT="weekend"' in wf_text
 
 
 

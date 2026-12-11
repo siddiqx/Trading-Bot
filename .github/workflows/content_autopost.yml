@@ -16,6 +16,11 @@ on:
         required: false
         default: 'false'
         type: boolean
+      slot:
+        description: 'Target slot override (auto, morning, evening, weekend)'
+        required: false
+        default: 'auto'
+        type: string
 
 concurrency:
   group: content-autopost
@@ -64,9 +69,19 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           SUPABASE_REELS_BUCKET: ${{ secrets.SUPABASE_REELS_BUCKET || 'reels' }}
+          WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
+          WORKER_ADMIN_SECRET: ${{ secrets.WORKER_ADMIN_SECRET }}
         run: |
+          TARGET_SLOT="${{ inputs.slot || 'auto' }}"
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            case "${{ github.event.schedule }}" in
+              "15 12 * * 1-5") TARGET_SLOT="morning" ;;
+              "15 22 * * 1-5") TARGET_SLOT="evening" ;;
+              "15 14 * * 6,0") TARGET_SLOT="weekend" ;;
+            esac
+          fi
           EXTRA_ARGS=""
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             EXTRA_ARGS="--dry-run"
           fi
-          python -m core.marketing.content_scheduler --slot auto $EXTRA_ARGS
+          python -m core.marketing.content_scheduler --slot "$TARGET_SLOT" $EXTRA_ARGS

@@ -493,8 +493,10 @@ def run_automated_content_schedule(
             else:
                 ig_res = {"ok": False, "skipped": True, "reason": "instagram_1_per_day_cap"}
 
-            yt_ok = bool(yt_res.get("ok"))
-            ig_ok = bool(ig_res.get("ok"))
+            yt_ok = bool(yt_res.get("ok") and not yt_res.get("simulated"))
+            ig_ok = bool(ig_res.get("ok") and not ig_res.get("simulated"))
+            logged_pair = topic_pair
+            logged_meth = topic_meth
             if yt_ok and ig_ok and not dry_run:
                 # Both platforms published distinct content: log YouTube topic on DAILY_ANALYSIS and IG topic separately
                 record_content_publication(
@@ -513,6 +515,8 @@ def run_automated_content_schedule(
                 logged_ext = yt_res.get("video_id")
             elif ig_ok and not yt_ok:
                 logged_platform = "instagram_reels"
+                logged_pair = ig_res.get("pair") or topic_pair
+                logged_meth = ig_res.get("methodology") or topic_meth
                 logged_topic_key = ig_res.get("topic_key") or (topic or {}).get("topic_key")
                 logged_ext = ig_res.get("media_id")
             elif yt_ok:
@@ -529,8 +533,8 @@ def run_automated_content_schedule(
                 if dry_run
                 else record_content_publication(
                     post_kind="DAILY_ANALYSIS",
-                    pair=pair,
-                    methodology=methodology,
+                    pair=logged_pair,
+                    methodology=logged_meth,
                     topic_key=logged_topic_key,
                     platform=logged_platform,
                     caption_preview=caption,
@@ -541,8 +545,8 @@ def run_automated_content_schedule(
             )
             summary["daily_published"].append(
                 {
-                    "pair": pair,
-                    "methodology": methodology,
+                    "pair": logged_pair,
+                    "methodology": logged_meth,
                     "playlist": target_playlist,
                     "topic_key": (topic or {}).get("topic_key"),
                     "content_hash": c_hash,

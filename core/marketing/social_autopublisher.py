@@ -172,8 +172,9 @@ def build_unique_youtube_first_comment(
     salt: str = "",
 ) -> str:
     """
-    Generates a relaxed, natural trader comment with a single clean chart-notes link
-    so every YouTube Short gets a varied first comment without promotional bloat.
+    Generates a link-free trader engagement question for the Short's pinned comment
+    (external URLs in first comments trigger YouTube spam holds on new channels;
+    chart notes link remains cleanly in the Short description).
     """
     import hashlib
     from datetime import datetime, timezone
@@ -187,17 +188,17 @@ def build_unique_youtube_first_comment(
 
     if is_educational:
         templates = [
-            f"What part of this {st_name} setup takes the most patience for you on live charts? Chart notes: {channel_url}",
-            f"Clean {st_name} setups always feel obvious in hindsight — sitting through the wait beforehand is the real work. Notes: {channel_url}",
-            f"Do you trade this {st_name} idea on the 15M or stick to higher timeframes? Daily chart notes: {channel_url}",
-            f"Skipping the noisy candles and waiting for real confirmation makes all the difference. Chart archive: {channel_url}",
+            f"Which part of this {st_name} rule takes the most discipline for you live — waiting for the sweep or waiting for the close?",
+            f"Do you mark {st_name} levels on the 15M chart or start from the 1H first?",
+            f"Drop a 1 if you've been caught by this trap before, or a 2 if you usually wait for confirmation.",
+            f"How wide do you keep your stop on {display_pair} — fixed pips or beyond the sweep wick?",
         ]
     else:
         templates = [
-            f"Would you take {display_pair} on the first retest here or wait for another 15M close? Chart notes: {channel_url}",
-            f"Waiting for {display_pair} to sweep the obvious highs/lows first saves so many unnecessary stops. Notes: {channel_url}",
-            f"Small fixed risk and clean {display_pair} structure makes holding to target much easier. Daily notes: {channel_url}",
-            f"How are you reading {display_pair} this week — sticking to 15M or zooming out to 1H? Chart notes: {channel_url}",
+            f"Would you enter {display_pair} right on the retest tap or wait for a full 15M body close?",
+            f"What's your bias on {display_pair} for the next session — bullish or bearish?",
+            f"Do you take profits early at 1R on {display_pair} or let it run to 1.50R?",
+            f"How are you trading {display_pair} this week — 15M setups or 1H swings?",
         ]
 
     day_salt = salt or datetime.now(timezone.utc).strftime("%Y-%m-%d-%H")
