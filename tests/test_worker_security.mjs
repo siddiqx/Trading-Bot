@@ -12,6 +12,9 @@ function makeMockKV(initial = {}) {
     async put(key, val) {
       store.set(key, typeof val === "string" ? val : JSON.stringify(val));
     },
+    async delete(key) {
+      store.delete(key);
+    },
   };
 }
 
@@ -37,6 +40,13 @@ try {
 
     const r2 = await worker.fetch(new Request("https://worker.example.com/cron"), env);
     assert.equal(r2.status, 401);
+
+    const rPriv = await worker.fetch(new Request("https://worker.example.com/privacy"), env);
+    assert.equal(rPriv.status, 200);
+    assert.ok((await rPriv.text()).includes("QuantFlow FX Privacy Policy"));
+
+    const rHome = await worker.fetch(new Request("https://worker.example.com/home"), env);
+    assert.equal(rHome.status, 200);
 
     const rOk = await worker.fetch(
       new Request("https://worker.example.com/", { headers: { Authorization: "Bearer sec-123" } }),
@@ -280,6 +290,159 @@ try {
     assert.equal(activeAfterIso.CHAN_1, undefined);
     assert.equal(activeAfterIso.CHAN_2, undefined);
     assert.ok(activeAfterIso.PERS_1);
+
+    // Public Channel Isolation & GitHub HTTP 500 Retry Hardening:
+    // 1. Transient HTTP 500 -> 500 -> 204 recovers on retry without sending any Telegram alert & clears streak
+    const kvRetry = makeMockKV({ gh_dispatch_5xx_failures: "1" });
+    const retrySent = [];
+    let ghCalls = 0;
+    const origFetchRetry = globalThis.fetch;
+    globalThis.fetch = async (url, opts = {}) => {
+      const u = String(url);
+      if (u.includes("api.github.com")) {
+        ghCalls++;
+        return ghCalls < 3
+          ? new Response("Internal Server Error", { status: 500 })
+          : new Response(null, { status: 204 });
+      }
+      if (u.includes("sendMessage") && opts.body) {
+        retrySent.push(JSON.parse(opts.body));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return origFetchRetry(url, opts);
+    };
+    const OrigDate2 = globalThis.Date;
+    const tueNoon = Date.UTC(2026, 5, 2, 12, 17, 0);
+    globalThis.Date = class extends OrigDate2 {
+      constructor(...a) { super(a.length ? a[0] : tueNoon); }
+      static now() { return tueNoon; }
+    };
+    try {
+      const waits = [];
+      await worker.scheduled(
+        {},
+        {
+          TRADE_LEDGER: kvRetry,
+          TELEGRAM_BOT_TOKEN: "tok",
+          TELEGRAM_CHAT_ID: "8142877259,@ccrs_forex_signals",
+          TELEGRAM_PUBLIC_CHAT_ID: "@ccrs_forex_signals",
+          GITHUB_TOKEN: "pat",
+          _GH_RETRY_DELAYS_MS: [0, 0],
+        },
+        { waitUntil: (p) => waits.push(Promise.resolve(p)) }
+      );
+      await Promise.all(waits);
+      assert.equal(ghCalls, 3);
+      assert.equal(retrySent.length, 0);
+      assert.equal(await kvRetry.get("gh_dispatch_5xx_failures"), null);
+    } finally {
+      globalThis.Date = OrigDate2;
+      globalThis.fetch = origFetchRetry;
+    }
+
+    // 2. Single-cycle 500 suppresses false alarm; 2nd consecutive 500 cycle alerts ONLY admin ID (never public channel)
+    const kv500 = makeMockKV();
+    const sent500 = [];
+    let gh500Calls = 0;
+    const origFetch500 = globalThis.fetch;
+    globalThis.fetch = async (url, opts = {}) => {
+      const u = String(url);
+      if (u.includes("api.github.com")) {
+        gh500Calls++;
+        return new Response("Internal Server Error", { status: 500 });
+      }
+      if (u.includes("sendMessage") && opts.body) {
+        sent500.push(JSON.parse(opts.body));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return origFetch500(url, opts);
+    };
+    const OrigDate3 = globalThis.Date;
+    const wedNoon = Date.UTC(2026, 5, 3, 12, 17, 0);
+    globalThis.Date = class extends OrigDate3 {
+      constructor(...a) { super(a.length ? a[0] : wedNoon); }
+      static now() { return wedNoon; }
+    };
+    try {
+      const env500 = {
+        TRADE_LEDGER: kv500,
+        TELEGRAM_BOT_TOKEN: "tok",
+        TELEGRAM_CHAT_ID: "8142877259,@ccrs_forex_signals",
+        TELEGRAM_PUBLIC_CHAT_ID: "@ccrs_forex_signals",
+        GITHUB_TOKEN: "pat",
+        _GH_RETRY_DELAYS_MS: [0, 0],
+      };
+      // Cycle 1: 3x 500 -> suppressed, streak=1
+      let waits = [];
+      await worker.scheduled({}, env500, { waitUntil: (p) => waits.push(Promise.resolve(p)) });
+      await Promise.all(waits);
+      assert.equal(gh500Calls, 3);
+      assert.equal(await kv500.get("gh_dispatch_5xx_failures"), "1");
+      assert.equal(sent500.length, 0);
+
+      // Cycle 2: 3x 500 -> streak=2, admin-only notice (never @ccrs_forex_signals, no false GITHUB_TOKEN hint)
+      waits = [];
+      await worker.scheduled({}, env500, { waitUntil: (p) => waits.push(Promise.resolve(p)) });
+      await Promise.all(waits);
+      assert.equal(gh500Calls, 6);
+      assert.equal(await kv500.get("gh_dispatch_5xx_failures"), "2");
+      assert.equal(sent500.length, 1);
+      assert.equal(String(sent500[0].chat_id), "8142877259");
+      assert.equal(sent500.some(m => String(m.chat_id).includes("@ccrs_forex_signals")), false);
+      assert.equal(sent500[0].text.includes("Check <code>GITHUB_TOKEN</code> permissions"), false);
+      assert.equal(sent500[0].text.includes("TRANSIENT GITHUB API ERROR"), true);
+    } finally {
+      globalThis.Date = OrigDate3;
+      globalThis.fetch = origFetch500;
+    }
+
+    // 3. Non-retriable HTTP 422 alerts immediately ONLY to private admin DM (never @ccrs_forex_signals)
+    const kv422 = makeMockKV();
+    const sent422 = [];
+    let gh422Calls = 0;
+    const origFetch422 = globalThis.fetch;
+    globalThis.fetch = async (url, opts = {}) => {
+      const u = String(url);
+      if (u.includes("api.github.com")) {
+        gh422Calls++;
+        return new Response("disabled", { status: 422 });
+      }
+      if (u.includes("sendMessage") && opts.body) {
+        sent422.push(JSON.parse(opts.body));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return origFetch422(url, opts);
+    };
+    const OrigDate4 = globalThis.Date;
+    const thuNoon = Date.UTC(2026, 5, 4, 12, 17, 0);
+    globalThis.Date = class extends OrigDate4 {
+      constructor(...a) { super(a.length ? a[0] : thuNoon); }
+      static now() { return thuNoon; }
+    };
+    try {
+      const waits = [];
+      await worker.scheduled(
+        {},
+        {
+          TRADE_LEDGER: kv422,
+          TELEGRAM_BOT_TOKEN: "tok",
+          TELEGRAM_CHAT_ID: "8142877259,@ccrs_forex_signals,-1005701371238",
+          TELEGRAM_PUBLIC_CHAT_ID: "@ccrs_forex_signals",
+          TELEGRAM_VIP_CHAT_ID: "-1005701371238",
+          GITHUB_TOKEN: "pat",
+          _GH_RETRY_DELAYS_MS: [0, 0],
+        },
+        { waitUntil: (p) => waits.push(Promise.resolve(p)) }
+      );
+      await Promise.all(waits);
+      assert.equal(gh422Calls, 1);
+      assert.equal(sent422.length, 1);
+      assert.equal(String(sent422[0].chat_id), "8142877259");
+      assert.equal(sent422[0].text.includes("CLOUD RECONCILIATION ALERT"), true);
+    } finally {
+      globalThis.Date = OrigDate4;
+      globalThis.fetch = origFetch422;
+    }
   }
   console.log("WORKER_SECURITY_CHECKS_OK");
 } finally {

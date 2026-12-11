@@ -87,6 +87,37 @@ function getTelegramChatId(env = null) {
   return (activeEnv && (activeEnv.TELEGRAM_CHAT_ID || activeEnv.CHAT_ID)) || "";
 }
 
+/**
+ * Resolves private operator/admin chat ID(s) strictly excluding public/VIP broadcast channels.
+ * Prevents internal errors, reconciliation notices, and broker alerts from ever leaking into
+ * public channels when TELEGRAM_CHAT_ID contains a comma-separated list (e.g. "<id>,@ccrs_forex_signals").
+ */
+function getAdminTelegramChatId(env = null) {
+  const activeEnv = env || CURRENT_ENV;
+  const explicitAdmin = String((activeEnv && activeEnv.TELEGRAM_ADMIN_CHAT_ID) || "").trim();
+  if (explicitAdmin && !explicitAdmin.startsWith("@")) {
+    return explicitAdmin;
+  }
+  const raw = String(getTelegramChatId(activeEnv) || "").trim();
+  if (!raw) return "";
+  const pubCfg = String((activeEnv && activeEnv.TELEGRAM_PUBLIC_CHAT_ID) || "@ccrs_forex_signals").trim().toLowerCase();
+  const vipCfg = String((activeEnv && activeEnv.TELEGRAM_VIP_CHAT_ID) || "").trim().toLowerCase();
+  const candidates = raw
+    .split(",")
+    .map(c => c.trim())
+    .filter(Boolean)
+    .filter(c => {
+      const low = c.toLowerCase();
+      if (c.startsWith("@")) return false;
+      if (pubCfg && low === pubCfg) return false;
+      if (vipCfg && low === vipCfg) return false;
+      return true;
+    });
+  if (candidates.length === 0) return "";
+  const privateDmIds = candidates.filter(c => !c.startsWith("-"));
+  return (privateDmIds.length > 0 ? privateDmIds : candidates).join(",");
+}
+
 const BOT_TOKEN = ""; // Resolved dynamically via getBotToken(env)
 const TELEGRAM_API = ""; // Dynamic URL resolved via getTelegramApi(env)
 const WORKER_PUBLIC_URL = "https://tradingview-telegram-relay.siddiqsiddiq00012.workers.dev/";
@@ -576,7 +607,7 @@ async function autoResolveTrade(symbol, t, outcome, exitPrice, env, prefetchedLe
 let LAST_GITHUB_DISPATCH_TIME = 0;
 
 /**
- * Dispatches GitHub Actions scanner workflow via REST API
+ * Dispatches GitHub Actions scanner workflow via REST API with retry on transient 5xx/network failures.
  */
 async function triggerGitHubScanner(env) {
   if (!isMarketOpen()) {
@@ -591,63 +622,122 @@ async function triggerGitHubScanner(env) {
 
   const now = Date.now();
   // Prevent duplicate concurrent dispatches within 60 seconds
-  if (now - LAST_GITHUB_DISPATCH_TIME < 60000) {
+  if (LAST_GITHUB_DISPATCH_TIME > 0 && now >= LAST_GITHUB_DISPATCH_TIME && (now - LAST_GITHUB_DISPATCH_TIME) < 60000) {
     console.log("[GitHub Dispatch] Debounce active: Dispatch already sent in the last 60s. Skipping duplicate.");
     return true;
   }
 
-  try {
-    const res = await fetch("https://api.github.com/repos/siddiqx/Trading-Bot/actions/workflows/scanner.yml/dispatches", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${token}`,
-        "Accept": "application/vnd.github.v3+json",
-        "User-Agent": "Cloudflare-Worker-Scheduler"
-      },
-      body: JSON.stringify({ ref: "main" })
-    });
-    if (res.status === 204) {
-      LAST_GITHUB_DISPATCH_TIME = now;
-      console.log("[GitHub Dispatch] Successfully triggered scanner.yml workflow on siddiqx/Trading-Bot (HTTP 204).");
-      return true;
-    } else {
-      const errBody = await res.text().catch(() => "");
-      console.error(`[GitHub Dispatch] Workflow dispatch rejected (HTTP ${res.status}): ${errBody}`);
-      try {
-        const kv = resolveKv(env);
-        const notifyChatId = getTelegramChatId(env);
-        if (notifyChatId) {
-          let alertedRecently = false;
-          if (kv) {
-            alertedRecently = !!(await kv.get("gh_dispatch_error_alert"));
-          }
-          if (!alertedRecently) {
-            if (kv) {
-              await kv.put("gh_dispatch_error_alert", "1", { expirationTtl: 3600 });
-            }
-            const hint = res.status === 422
-              ? "GitHub Actions workflow <code>scanner.yml</code> appears disabled or un-dispatchable. Re-enable it in GitHub -> Actions -> <b>24/7 Cloud Market Scanner</b>."
-              : "Check <code>GITHUB_TOKEN</code> permissions or workflow status in GitHub Actions.";
-            await sendTelegramMessage(
-              notifyChatId,
-              `⚠️ <b>[CLOUD RECONCILIATION ALERT]</b>\n\n` +
-              `• <b>Dispatch Status:</b> HTTP ${res.status}\n` +
-              `• <b>Impact:</b> Automated Python scan & cTrader broker position reconciliation cannot run until re-enabled.\n` +
-              `• <b>Action:</b> ${hint}`,
-              null,
-              env
-            );
-          }
+  const dispatchUrl = "https://api.github.com/repos/siddiqx/Trading-Bot/actions/workflows/scanner.yml/dispatches";
+  const retryDelays = (env && Array.isArray(env._GH_RETRY_DELAYS_MS)) ? env._GH_RETRY_DELAYS_MS : [500, 1500];
+  const maxAttempts = retryDelays.length + 1;
+  const kv = resolveKv(env);
+
+  let lastStatus = 0;
+  let lastErrBody = "";
+  let lastErrMsg = "";
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await fetchWithTimeout(dispatchUrl, {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${token}`,
+          "Accept": "application/vnd.github.v3+json",
+          "User-Agent": "Cloudflare-Worker-Scheduler"
+        },
+        body: JSON.stringify({ ref: "main" })
+      }, 8000);
+
+      if (res.status === 204) {
+        LAST_GITHUB_DISPATCH_TIME = Date.now();
+        if (kv) {
+          try {
+            await kv.delete("gh_dispatch_5xx_failures");
+          } catch (_) {}
         }
-      } catch (notifyErr) {
-        console.error("Failed to send workflow dispatch alert:", notifyErr);
+        console.log(`[GitHub Dispatch] Successfully triggered scanner.yml workflow on siddiqx/Trading-Bot (HTTP 204, attempt ${attempt}/${maxAttempts}).`);
+        return true;
       }
-      return false;
+
+      lastStatus = res.status;
+      lastErrBody = await res.text().catch(() => "");
+      console.error(`[GitHub Dispatch] Workflow dispatch rejected (HTTP ${lastStatus}, attempt ${attempt}/${maxAttempts}): ${lastErrBody}`);
+
+      // Retry only transient server errors (5xx) or rate limiting (429)
+      const isRetriable = lastStatus >= 500 || lastStatus === 429;
+      if (!isRetriable || attempt === maxAttempts) {
+        break;
+      }
+    } catch (e) {
+      lastStatus = 0;
+      lastErrMsg = e && e.message ? e.message : String(e);
+      console.error(`[GitHub Dispatch] Network/timeout error (attempt ${attempt}/${maxAttempts}):`, lastErrMsg);
+      if (attempt === maxAttempts) {
+        break;
+      }
     }
-  } catch (e) {
-    console.error("Workflow dispatch error:", e);
-    return false;
+
+    const delayMs = retryDelays[attempt - 1] || 0;
+    if (delayMs > 0) {
+      await new Promise(resolve => setTimeout(resolve, delayMs));
+    }
   }
+
+  const isTransientOutage = lastStatus === 0 || lastStatus >= 500 || lastStatus === 429;
+  try {
+    // For transient GitHub 5xx / network blips, suppress single-cycle noise and only alert admin if >= 2 consecutive cycles fail
+    let shouldNotify = true;
+    if (isTransientOutage && kv) {
+      let streak = 1;
+      try {
+        const prev = await kv.get("gh_dispatch_5xx_failures");
+        streak = (parseInt(prev || "0", 10) || 0) + 1;
+        await kv.put("gh_dispatch_5xx_failures", String(streak), { expirationTtl: 2700 });
+      } catch (_) {}
+      if (streak < 2) {
+        console.warn(`[GitHub Dispatch] Single transient failure (${lastStatus || "NETWORK"}); suppressing alert unless streak continues.`);
+        shouldNotify = false;
+      }
+    }
+
+    const notifyChatId = getAdminTelegramChatId(env);
+    if (shouldNotify && notifyChatId) {
+      let alertedRecently = false;
+      if (kv) {
+        alertedRecently = !!(await kv.get("gh_dispatch_error_alert"));
+      }
+      if (!alertedRecently) {
+        if (kv) {
+          await kv.put("gh_dispatch_error_alert", "1", { expirationTtl: 3600 });
+        }
+        let alertText = "";
+        if (lastStatus === 422 || lastStatus === 404) {
+          alertText =
+            `⚠️ <b>[CLOUD RECONCILIATION ALERT]</b>\n\n` +
+            `• <b>Dispatch Status:</b> HTTP ${lastStatus}\n` +
+            `• <b>Impact:</b> Automated Python scan &amp; cTrader broker position reconciliation cannot run via Cloudflare dispatch until re-enabled.\n` +
+            `• <b>Action:</b> GitHub Actions workflow <code>scanner.yml</code> appears disabled or un-dispatchable. Re-enable it in GitHub -&gt; Actions -&gt; <b>24/7 Cloud Market Scanner</b>.`;
+        } else if (lastStatus === 401 || lastStatus === 403) {
+          alertText =
+            `⚠️ <b>[CLOUD RECONCILIATION ALERT]</b>\n\n` +
+            `• <b>Dispatch Status:</b> HTTP ${lastStatus}\n` +
+            `• <b>Impact:</b> Automated Python scan &amp; cTrader broker position reconciliation cannot run via Cloudflare dispatch until credentials are fixed.\n` +
+            `• <b>Action:</b> GitHub API rejected <code>GITHUB_TOKEN</code>. Verify token validity and <b>Actions: Read &amp; write</b> permission on <code>siddiqx/Trading-Bot</code>.`;
+        } else {
+          const statusLabel = lastStatus > 0 ? `HTTP ${lastStatus}` : `Network/Timeout (${lastErrMsg || "fetch failed"})`;
+          alertText =
+            `⚠️ <b>[CLOUD DISPATCH NOTICE · TRANSIENT GITHUB API ERROR]</b>\n\n` +
+            `• <b>Dispatch Status:</b> ${statusLabel} (failed after ${maxAttempts} attempts)\n` +
+            `• <b>Impact:</b> Cloudflare-triggered scan dispatch experienced a temporary GitHub API error. Workflow &amp; token remain intact; GitHub native backup cron remains active.\n` +
+            `• <b>Action:</b> No manual token fix needed unless persistent (check <code>githubstatus.com</code>). Next 15M cycle will automatically retry.`;
+        }
+        await sendTelegramMessage(notifyChatId, alertText, null, env);
+      }
+    }
+  } catch (notifyErr) {
+    console.error("Failed to send workflow dispatch alert:", notifyErr);
+  }
+  return false;
 }
 
 /**
@@ -754,11 +844,11 @@ async function runActiveTradeChecks(env) {
             `━━━━━━━━━━━━━━━━━━\n` +
             `🕒 <code>${new Date().toISOString().replace("T", " ").substring(0, 16)} UTC</code>\n` +
             `🔓 <i>Pair unlocked. Surveillance resumed.</i>`;
-          const notifyChatId = getTelegramChatId(env);
+          const notifyChatId = getAdminTelegramChatId(env);
           if (notifyChatId) {
             await sendTelegramMessage(notifyChatId, text, null, env);
           } else {
-            console.error("TELEGRAM_CHAT_ID missing in environment. Cannot dispatch exit alert.");
+            console.error("Admin TELEGRAM_CHAT_ID missing or public-only in environment. Cannot dispatch exit alert.");
           }
         }
       }
@@ -825,10 +915,23 @@ export default {
   async fetch(request, env) {
     CURRENT_ENV = env;
     if (request.method === "GET") {
+      const url = new URL(request.url);
+      if (url.pathname === "/privacy" || url.pathname === "/privacy-policy" || url.pathname === "/terms" || url.pathname === "/home") {
+        const isPrivacy = url.pathname === "/privacy" || url.pathname === "/privacy-policy";
+        const isTerms = url.pathname === "/terms";
+        const title = isPrivacy ? "QuantFlow FX — Privacy Policy" : (isTerms ? "QuantFlow FX — Terms of Service" : "QuantFlow FX");
+        const bodyHtml = isPrivacy
+          ? `<h1>QuantFlow FX Privacy Policy</h1><p>QuantFlow FX accesses Google/YouTube API scopes strictly on behalf of the channel owner to publish educational market analysis Shorts and retrieve channel performance metrics for internal reporting.</p><p>No viewer or third-party personal data is collected, sold, or shared with external parties. Access tokens are stored strictly in encrypted owner-controlled credentials.</p><p>Contact: <a href="mailto:siddiqsiddiq00012@gmail.com">siddiqsiddiq00012@gmail.com</a></p>`
+          : (isTerms
+            ? `<h1>QuantFlow FX Terms of Service</h1><p>QuantFlow FX content is strictly educational market commentary and does not constitute personalized financial advice.</p><p><a href="/privacy">Privacy Policy</a></p>`
+            : `<h1>QuantFlow FX</h1><p>Automated market analysis studio &amp; educational publishing utility for the QuantFlow FX YouTube channel.</p><p><a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Service</a></p>`);
+        return new Response(
+          `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head><body style="font-family:system-ui,sans-serif;max-width:720px;margin:48px auto;padding:0 16px;line-height:1.6;color:#111">${bodyHtml}</body></html>`,
+          { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } }
+        );
+      }
       const authErr = verifyAdminAuth(request, env, false);
       if (authErr) return authErr;
-
-      const url = new URL(request.url);
       if (url.pathname === "/cron" || url.pathname === "/tick" || url.pathname === "/check" || url.pathname === "/dispatch_scan") {
         await ensureWebhookRegistered(env);
         const result = await runActiveTradeChecks(env);
@@ -1080,7 +1183,7 @@ export default {
 };
 
 function isAuthorizedOperator(chatId, userId, env) {
-  const rawAuth = String(getTelegramChatId(env) || "").trim();
+  const rawAuth = String(getAdminTelegramChatId(env) || "").trim();
   if (!rawAuth) return false;
   const authList = rawAuth.split(",").map(c => c.trim()).filter(Boolean);
   const sChat = String(chatId || "").trim();
@@ -1193,13 +1296,13 @@ async function handleTelegramUpdate(update, env) {
       await sendRadarMessage(chatId, env);
     }
     else if (action === "cmd_active") await sendActiveMessage(chatId, env);
-    else if (action === "cmd_prices") await sendPricesMessage(chatId);
+    else if (action === "cmd_prices") await sendPricesMessage(chatId, env);
     else if (action === "cmd_gold") await sendRadarMessage(chatId, env);
     else if (action === "cmd_history") await sendHistoryMessage(chatId, "ALL", "recent", env, 1);
     else if (action === "cmd_performance") await sendPerformanceMessage(chatId, "ALL", env);
     else if (action === "cmd_patterns") await sendPatternsMessage(chatId, env);
     else if (action === "cmd_status") await sendStatusMessage(chatId, env);
-    else if (action === "cmd_strategy") await sendStrategyMessage(chatId);
+    else if (action === "cmd_strategy") await sendStrategyMessage(chatId, env);
     else if (action === "cmd_menu") await sendMenuMessage(chatId, env);
     else if (action.startsWith("hist_page_")) {
       const segs = action.split("_"); // hist_page_<PAIR>_<RANGE>_<PAGE>
@@ -1342,7 +1445,7 @@ async function handleTelegramUpdate(update, env) {
       triggerGitHubScanner(env).catch(() => {});
       await sendRadarMessage(chatId, env);
     } else if (cmd === "/prices" || cmd === "/quotes") {
-      await sendPricesMessage(chatId);
+      await sendPricesMessage(chatId, env);
     } else if (cmd === "/gold" || cmd === "/xauusd") {
       await sendRadarMessage(chatId, env);
     } else if (cmd === "/history") {
@@ -1367,7 +1470,7 @@ async function handleTelegramUpdate(update, env) {
     } else if (cmd === "/status") {
       await sendStatusMessage(chatId, env);
     } else if (cmd === "/strategy" || cmd === "/rules") {
-      await sendStrategyMessage(chatId);
+      await sendStrategyMessage(chatId, env);
     } else if (cmd === "/clear" || cmd === "/clean" || cmd === "/reset") {
       if (!isAuthorizedOperator(chatId, senderUserId, env)) {
         await sendTelegramMessage(chatId, "⛔ <b>Access Denied:</b> This administrative command is restricted to the bot owner.", null, env);
@@ -1382,7 +1485,7 @@ async function handleTelegramUpdate(update, env) {
       }
       STORED_ACTIVE_TRADES = {};
       STORED_COMPLETED_TRADES = [];
-      await sendClearInstructions(chatId);
+      await sendClearInstructions(chatId, env);
     } else if (cmd === "/close" || cmd === "/resolve" || cmd === "/exit") {
       if (!isAuthorizedOperator(chatId, senderUserId, env)) {
         await sendTelegramMessage(chatId, "⛔ <b>Access Denied:</b> This administrative command is restricted to the bot owner.", null, env);
@@ -1635,7 +1738,9 @@ async function handleTelegramUpdate(update, env) {
         `• <b>Outcome:</b> <b>CANCELLED</b>\n` +
         `• <b>Net Realized:</b> <b>0.0 pips / 0.00 R (PnL Excluded)</b>\n` +
         `━━━━━━━━━━━━━━━━━━\n` +
-        brokerNote
+        brokerNote,
+        null,
+        env
       );
       return new Response("OK", { status: 200 });
     } else {
@@ -2422,7 +2527,7 @@ async function sendPatternsMessage(chatId, env) {
     ]
   };
 
-  await sendTelegramMessage(chatId, text, keyboard);
+  await sendTelegramMessage(chatId, text, keyboard, env);
 }
 
 /**
@@ -2553,7 +2658,7 @@ async function sendStatusMessage(chatId, env) {
 /**
  * /strategy - ICT Killzone Liquidity Sweep Engine Specifications
  */
-async function sendStrategyMessage(chatId) {
+async function sendStrategyMessage(chatId, env = null) {
   const text = 
     `🎯 <b>INSTITUTIONAL STRATEGY SPECIFICATION</b>
 ` +
@@ -2616,13 +2721,13 @@ async function sendStrategyMessage(chatId) {
     ]
   };
 
-  await sendTelegramMessage(chatId, text, keyboard);
+  await sendTelegramMessage(chatId, text, keyboard, env);
 }
 
 /**
  * /clear - Clean bot chat & reset instructions
  */
-async function sendClearInstructions(chatId) {
+async function sendClearInstructions(chatId, env = null) {
   const text =
     `🧹 <b>LEDGER RESET COMPLETE</b>
 ` +
@@ -2657,7 +2762,7 @@ async function sendClearInstructions(chatId) {
     ]
   };
 
-  await sendTelegramMessage(chatId, text, keyboard);
+  await sendTelegramMessage(chatId, text, keyboard, env);
 }
 
 /**
@@ -2784,9 +2889,9 @@ async function handleIncomingSignal(payload, env) {
       }
     }
 
-    const tgChatId = payload.chat_id || getTelegramChatId(env);
+    const tgChatId = payload.chat_id || getAdminTelegramChatId(env);
     if (alertMessage && tgChatId) {
-      await sendTelegramMessage(tgChatId, alertMessage);
+      await sendTelegramMessage(tgChatId, alertMessage, null, env);
     }
     return new Response(JSON.stringify({ status: "SUCCESS", message: "Gold signal processed and dispatched" }), {
       status: 200,
@@ -2876,11 +2981,11 @@ async function handleIncomingSignal(payload, env) {
     alertMessage = payload.text || JSON.stringify(payload);
   }
 
-  const targetChatId = getTelegramChatId(env);
+  const targetChatId = payload.chat_id || getAdminTelegramChatId(env);
   if (targetChatId) {
     await sendTelegramMessage(targetChatId, alertMessage, null, env);
   } else {
-    console.error("Configuration Error: TELEGRAM_CHAT_ID missing in environment. Cannot dispatch signal alert.");
+    console.error("Configuration Error: Admin TELEGRAM_CHAT_ID missing or public-only in environment. Cannot dispatch signal alert.");
   }
   return new Response("OK", { status: 200 });
 }
