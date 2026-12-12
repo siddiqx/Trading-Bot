@@ -116,19 +116,25 @@ def run():
     refresh_token = res_data.get("refreshToken", "")
     print(f"SUCCESS: Access Token received! (length: {len(access_token)})", flush=True)
     
-    # Save token into .env for local persistence
-    env_line = f"CTRADER_ACCESS_TOKEN={access_token}\n"
+    # Save token(s) into .env for local persistence
+    env_lines = [f"CTRADER_ACCESS_TOKEN={access_token}\n"]
+    if refresh_token:
+        env_lines.append(f"CTRADER_REFRESH_TOKEN={refresh_token}\n")
     if os.path.exists(".env"):
         with open(".env", "r") as f:
             lines = f.readlines()
-        lines = [l for l in lines if not l.startswith("CTRADER_ACCESS_TOKEN=")]
-        lines.append(env_line)
+        lines = [
+            l for l in lines
+            if not l.startswith("CTRADER_ACCESS_TOKEN=")
+            and not (refresh_token and l.startswith("CTRADER_REFRESH_TOKEN="))
+        ]
+        lines.extend(env_lines)
         with open(".env", "w") as f:
             f.writelines(lines)
     else:
         with open(".env", "w") as f:
-            f.write(env_line)
-    print("Saved CTRADER_ACCESS_TOKEN to local .env.")
+            f.writelines(env_lines)
+    print("Saved CTRADER_ACCESS_TOKEN" + (" and CTRADER_REFRESH_TOKEN" if refresh_token else "") + " to local .env.")
 
     # Upload CTRADER_ACCESS_TOKEN into GitHub Actions Secrets via API
     proc = subprocess.Popen(['git', 'credential', 'fill'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -153,13 +159,17 @@ def run():
             public_key_obj = public.PublicKey(public_key_bytes)
             sealed_box = public.SealedBox(public_key_obj)
             
-            enc_val = base64.b64encode(sealed_box.encrypt(access_token.encode('utf-8'))).decode('utf-8')
-            payload = {'encrypted_value': enc_val, 'key_id': key_id}
-            r_put = httpx.put('https://api.github.com/repos/siddiqx/Trading-Bot/actions/secrets/CTRADER_ACCESS_TOKEN', headers=headers, json=payload)
-            if r_put.status_code in (201, 204):
-                print("SUCCESS: CTRADER_ACCESS_TOKEN uploaded to GitHub Actions Secrets!")
-            else:
-                print(f"Failed to upload secret to GitHub: {r_put.status_code} {r_put.text}")
+            secrets_to_upload = [("CTRADER_ACCESS_TOKEN", access_token)]
+            if refresh_token:
+                secrets_to_upload.append(("CTRADER_REFRESH_TOKEN", refresh_token))
+            for secret_name, secret_val in secrets_to_upload:
+                enc_val = base64.b64encode(sealed_box.encrypt(secret_val.encode('utf-8'))).decode('utf-8')
+                payload = {'encrypted_value': enc_val, 'key_id': key_id}
+                r_put = httpx.put(f'https://api.github.com/repos/siddiqx/Trading-Bot/actions/secrets/{secret_name}', headers=headers, json=payload)
+                if r_put.status_code in (201, 204):
+                    print(f"SUCCESS: {secret_name} uploaded to GitHub Actions Secrets!")
+                else:
+                    print(f"Failed to upload {secret_name} to GitHub: {r_put.status_code} {r_put.text}")
     
     # Trigger test workflow run
     if gh_token:

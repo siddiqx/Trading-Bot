@@ -554,6 +554,23 @@ This document tracks verified defects, architectural discrepancies, and security
   5. **Atomic Persistence, Risk Accounting & Marketing Reliability (`AUD-10`, `AUD-13`, `AUD-14`, `AUD-16..AUD-19`, `Gap-3`):** Enforced atomic temp-write + `fsync` + `os.replace`, single-snapshot ledger reads, conditional SQL lock leases, fail-closed Forex Factory news guard (`NEWS_FILTER_FAIL_CLOSED=true`), chronological cooldown sorting, strict `public_signals_count` dispatch gating, Reddit HTTP-200 JSON error rejection, FFmpeg timeouts & zombie reaping, rolling 7-day weekly digests with dynamic risk display, dependency pinning (`six`, `Pillow`, `PySocks`, `mplfinance`, `cryptography`), VIP expiry sweeper wiring, dead-code removal, and template/script secret hygiene.
 * **Operator Post-Deployment Action Required:** Ensure `WORKER_ADMIN_SECRET`, `TELEGRAM_WEBHOOK_SECRET`, and `WEBHOOK_SECRET` are provisioned in Cloudflare Worker secrets & GitHub Actions Secrets, and rotate any historical credentials previously present in Git history or local `.env`.
 
+---
+
+### ISSUE-OPS-03: Public Channel Leakage & Unretried Transient HTTP 500 in Cloud Dispatch Alerting
+
+* **Severity:** **High** (Channel Confidentiality / Operational Noise)
+* **Status:** **REMEDIATED IN CODE & DEPLOYED TO EDGE (2026-12-10)** — Verified with Worker security checks and Python unit tests.
+* **Affected Files:** `cloudflare_worker.js`, `market_scanner.py`, `satellite/market_scanner_gold.py`, `tests/test_worker_security.mjs`, `tests/test_commercial_broadcast.py`
+* **Root Cause:**
+  1. *Transient GitHub API HTTP 500 Without Retry:* On 2026-12-10 at `03:02 UTC`, GitHub's `workflow_dispatch` endpoint returned a transient HTTP `500` (`03:17 UTC` and all subsequent dispatches succeeded). `triggerGitHubScanner(env)` had no retry logic for `5xx` errors and misclassified `500` with `"Check GITHUB_TOKEN permissions or workflow status in GitHub Actions"` / `"cannot run until re-enabled"`.
+  2. *Public Channel Leak on Multi-Chat `TELEGRAM_CHAT_ID`:* `triggerGitHubScanner`, `runActiveTradeChecks`, and `handleIncomingSignal` routed internal/admin alerts via raw `getTelegramChatId(env)`. When `TELEGRAM_CHAT_ID` contained a comma-separated list including `@ccrs_forex_signals`, `sendTelegramMessage` broadcast internal `[CLOUD RECONCILIATION ALERT]` messages directly into the public channel alongside the personal bot chat. Similarly, `send_telegram_alert` / `send_telegram_photo` / `send_telegram_poll` in `market_scanner.py` (when called without `specific_chat_id`) and `satellite/market_scanner_gold.py` did not strip public/VIP channel targets.
+* **Remediation Implemented:**
+  - Added `getAdminTelegramChatId(env)` in `cloudflare_worker.js` (and `_resolve_admin_chat_ids()` in `market_scanner.py` and `satellite/market_scanner_gold.py`) to strictly exclude `@...` handles, `TELEGRAM_PUBLIC_CHAT_ID`, `TELEGRAM_VIP_CHAT_ID`, and channel `-100...` IDs from default/admin notifications and `isAuthorizedOperator()`.
+  - Updated `triggerGitHubScanner(env)` with `fetchWithTimeout(..., 8000)`, up to 3 attempts with backoff (`500ms`, `1500ms`) on retriable `5xx`/`429`/network errors, KV streak tracking (`gh_dispatch_5xx_failures`) so single-cycle transient blips do not spam false alarms, and accurate status-specific admin-only guidance (`401`/`403` vs `404`/`422` vs transient `5xx`).
+  - Passed `env` consistently to all `sendTelegramMessage` calls in `cloudflare_worker.js`.
+  - Added regression coverage in `tests/test_worker_security.mjs` and `tests/test_commercial_broadcast.py`.
+
+
 
 
 

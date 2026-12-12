@@ -91,6 +91,8 @@ EXPANDED_TAKE_PROFIT_RR: float = float(os.environ.get("EXPANDED_TAKE_PROFIT_RR",
 HTF_CONFLUENCE_ENABLED: bool = os.environ.get("HTF_CONFLUENCE_ENABLED", "true").lower() in ("true", "1", "yes")
 
 # Commercial Telegram Dual-Channel & VIP Monetization Parameters
+ENABLE_COMMERCIAL_BROADCASTS: bool = os.environ.get("ENABLE_COMMERCIAL_BROADCASTS", "true").strip().lower() in ("true", "1", "yes")
+PRIVATE_PROP_ISOLATION_MODE: bool = os.environ.get("PRIVATE_PROP_ISOLATION_MODE", "false").strip().lower() in ("true", "1", "yes")
 TELEGRAM_PUBLIC_CHAT_ID: str = os.environ.get("TELEGRAM_PUBLIC_CHAT_ID", "@ccrs_forex_signals").strip()
 TELEGRAM_VIP_CHAT_ID: str = os.environ.get("TELEGRAM_VIP_CHAT_ID", "-1005701371238").strip()
 TELEGRAM_MAX_PUBLIC_SIGNALS_PER_WEEK: int = int(os.environ.get("TELEGRAM_MAX_PUBLIC_SIGNALS_PER_WEEK", "10"))
@@ -111,6 +113,8 @@ VOLATILITY_CUSHION_RUNNER_TP_PIPS: float = 44.0 # Extended runner TP (+2.0R)
 NEWS_FILTER_ENABLED: bool = True
 NEWS_FILTER_BUFFER_MINUTES: int = 30
 FLASH_PMI_BUFFER_MINUTES: int = 45  # Extended buffer for preliminary Flash PMIs (protects 07:30 UTC London open setups)
+NEWS_EXIT_BUFFER_MINUTES: int = 5  # Active close/modify buffer (>= 2m The5ers High Stakes news restriction + drift margin)
+NEWS_CACHE_MAX_AGE_HOURS: float = 24.0  # Reject stale calendar caches older than 24h so fail-closed triggers properly
 NEWS_CALENDAR_URL: str = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
 
 # Institutional Bank Holiday & Liquidity Freeze Defense
@@ -139,6 +143,8 @@ REFERENCE_RISK_PCT: float = 1.0           # 1.0% per trade reference ceiling
 PROP_FIRM_RISK_PCT: float = 0.75          # 0.75% per trade prop firm calibrated risk
 REFERENCE_RISK_BUDGET_USD: float = 50.0   # $5,000.00 * 0.01 = $50.00 max nominal ceiling
 PROP_FIRM_RISK_BUDGET_USD: float = 37.5   # $5,000.00 * 0.0075 = $37.50 prop budget
+MANUAL_ACCOUNT_EQUITY: float = float(os.getenv("MANUAL_ACCOUNT_EQUITY", "0.0") or "0.0")  # Optional manual prop account equity overlay (e.g. 2500.0)
+MANUAL_RISK_PCT: float = float(os.getenv("MANUAL_RISK_PCT", "0.50") or "0.50")  # Preferred risk % for manual prop account lot sizing
 
 STANDARD_LOT_SIZE: float = 100_000.0      # 1 Standard Lot = 100,000 Base Currency units
 DEFAULT_MIN_LOT: float = 0.01             # Broker minimum lot constraint (micro-lot)
@@ -247,8 +253,11 @@ MONDAY_ENTRY_CUTOFF_HOUR_UTC: int = 12 # Prohibits fresh entries after 12:00 UTC
 
 # Prop Firm Multi-Tier Risk Guardrails (ROP-03)
 FIRM_DAILY_LOSS_LIMIT_PCT: float = float(os.getenv("FIRM_DAILY_LOSS_LIMIT_PCT", "5.0"))
-BOT_HALT_DAILY_LOSS_PCT: float = float(os.getenv("BOT_HALT_DAILY_LOSS_PCT", "3.0"))  # Internal circuit-breaker below firm limit
-DAILY_RESET_HOUR_UTC: int = int(os.getenv("DAILY_RESET_HOUR_UTC", "0"))  # Daily rollover reset hour in UTC (0 for UTC, or broker rollover)
+BOT_HALT_DAILY_LOSS_PCT: float = float(os.getenv("BOT_HALT_DAILY_LOSS_PCT", "2.5"))  # Internal half-limit circuit breaker (2.5% < 5.0% High Stakes limit)
+FIRM_TOTAL_DD_LIMIT_PCT: float = float(os.getenv("FIRM_TOTAL_DD_LIMIT_PCT", "10.0"))  # Static overall max drawdown (The5ers High Stakes: 10.0%)
+BOT_HALT_TOTAL_DD_PCT: float = float(os.getenv("BOT_HALT_TOTAL_DD_PCT", "8.0"))  # Stand down at 8.0% total DD (leaves 2.0% buffer above 10% hard breach)
+DAILY_RESET_HOUR_UTC: int = int(os.getenv("DAILY_RESET_HOUR_UTC", "0"))  # Explicit UTC rollover override (only when DAILY_RESET_TIMEZONE is blank/UTC)
+DAILY_RESET_TIMEZONE: str = os.getenv("DAILY_RESET_TIMEZONE", "Europe/Athens").strip()  # The5ers server midnight (00:00 EET GMT+2 winter / EEST GMT+3 summer)
 
 # Weekend Holding Safeguards (Prop Firm Anti-Ban)
 FRIDAY_MARKET_FLAT_HOUR_UTC: int = int(os.getenv("FRIDAY_MARKET_FLAT_HOUR_UTC", "20"))  # Auto-close open positions Friday 20:00 UTC

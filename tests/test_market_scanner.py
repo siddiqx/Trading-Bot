@@ -826,10 +826,11 @@ def test_stage_1_breakeven_lock_at_75_r(monkeypatch):
     assert len(records["completed_trades"]) == 0
 
 
-def test_check_daily_circuit_breaker_profit_unlimited():
+def test_check_daily_circuit_breaker_profit_unlimited(monkeypatch):
     """Ensure 5K account does NOT artificially cap winning days, allowing profits to compound."""
     from market_scanner import check_daily_circuit_breaker
     from datetime import datetime, timezone
+    monkeypatch.setattr("market_scanner.DAILY_RESET_TIMEZONE", "UTC")
     today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
     records = {
@@ -842,10 +843,11 @@ def test_check_daily_circuit_breaker_profit_unlimited():
     assert reason == ""
 
 
-def test_check_daily_circuit_breaker_loss_limit():
+def test_check_daily_circuit_breaker_loss_limit(monkeypatch):
     """Ensure circuit breaker trips if daily loss hits <= -2.50R or >= 3 losses."""
     from market_scanner import check_daily_circuit_breaker
     from datetime import datetime, timezone
+    monkeypatch.setattr("market_scanner.DAILY_RESET_TIMEZONE", "UTC")
     today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
     records = {
@@ -860,9 +862,10 @@ def test_check_daily_circuit_breaker_loss_limit():
     assert "Daily Loss Circuit Breaker" in reason
 
 
-def test_check_daily_circuit_breaker_neutral():
+def test_check_daily_circuit_breaker_neutral(monkeypatch):
     from market_scanner import check_daily_circuit_breaker
     from datetime import datetime, timezone
+    monkeypatch.setattr("market_scanner.DAILY_RESET_TIMEZONE", "UTC")
     today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
     records = {
@@ -2256,10 +2259,11 @@ def test_v330_alert_message_volatility_cushion():
     assert "CONFLUENCE MODEL" not in msg
 
 
-def test_v330_daily_circuit_breaker_lockout():
+def test_v330_daily_circuit_breaker_lockout(monkeypatch):
     """Verify daily circuit breaker trips on 2 losses (or -2.0R) to protect 4% daily DD."""
     from market_scanner import check_daily_circuit_breaker
 
+    monkeypatch.setattr("market_scanner.DAILY_RESET_TIMEZONE", "UTC")
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     records = {
         "completed_trades": [
@@ -2739,6 +2743,249 @@ def test_vip_expiry_sweeper_hook_runs_only_when_postgres_configured(monkeypatch)
     monkeypatch.setattr(persistence, "is_postgres_configured", lambda: True)
     assert market_scanner._run_vip_expiry_sweep_if_configured(now_utc=now) == 2
     assert called == [now]
+
+
+def test_high_stakes_news_window_defers_active_broker_closes_and_watchdog(monkeypatch):
+    """Verify active broker closes, orphan watchdog closes, and SL/TP modifications defer inside prop news blackouts."""
+    from datetime import datetime, timedelta, timezone
+    import pandas as pd
+    import market_scanner
+
+    now_utc = datetime.now(timezone.utc)
+    t_entry = now_utc - timedelta(hours=14)
+    # 5m bars with EMA20 invalidation (close < ema20 after 12h), without touching SL/TP
+    bar_times = [t_entry + timedelta(minutes=5 * i) for i in range(1, 30)]
+    bar_times.append(now_utc - timedelta(minutes=5))
+    closes = [1.08600] * (len(bar_times) - 1) + [1.08420]
+    mock_df = pd.DataFrame({
+        "time": bar_times,
+        "open": [1.08580] * len(bar_times),
+        "high": [1.08620] * len(bar_times),
+        "low": [1.08410] * len(bar_times),
+        "close": closes,
+        "volume": [100] * len(bar_times),
+    })
+
+    close_calls = []
+    mod_calls = []
+    news_state = {"blocked": True, "reason": "High-Impact News 'NFP' (USD) releasing right now"}
+
+    monkeypatch.setattr("market_scanner.ENABLE_CTRADER_EXECUTION", True)
+    monkeypatch.setattr("market_scanner.NEWS_FILTER_ENABLED", True)
+    monkeypatch.setattr("market_scanner.is_ctrader_test_env", lambda: False)
+    monkeypatch.setattr("market_scanner.is_forex_market_open", lambda *a, **kw: True)
+    monkeypatch.setattr("market_scanner.is_forex_weekend_flat_cutoff", lambda *a, **kw: False)
+    monkeypatch.setattr("market_scanner.fetch_candles", lambda *a, **kw: mock_df.copy())
+    monkeypatch.setattr("market_scanner.send_telegram_alert", lambda *a, **kw: True)
+    monkeypatch.setattr("market_scanner.sync_worker", lambda *a, **kw: None)
+    monkeypatch.setattr("market_scanner.save_trade_records", lambda *a, **kw: None)
+    monkeypatch.setattr("market_scanner.record_trade_post_mortem", lambda *a, **kw: None)
+    monkeypatch.setattr("market_scanner.get_open_ctrader_positions", lambda **kw: [{"position_id": 888001}])
+    monkeypatch.setattr("market_scanner.close_ctrader_position", lambda **kw: close_calls.append(kw) or {"status": "CLOSED"})
+    monkeypatch.setattr("market_scanner.modify_ctrader_position", lambda **kw: mod_calls.append(kw) or {"status": "MODIFIED"})
+    monkeypatch.setattr(
+        "market_scanner.is_news_exit_blocked",
+        lambda pair, *a, **kw: (news_state["blocked"], news_state["reason"] if news_state["blocked"] else ""),
+    )
+
+    # 1. During active news window: EMA20 invalidation must NOT dispatch close order or freeze pending_close
+    recs = {
+        "active_trades": {
+            "EURUSD_15M": {
+                "trade_id": "EURUSD_NEWS_1",
+                "pair": "EURUSD",
+                "symbol": "EURUSD",
+                "ticker": "EURUSD=X",
+                "direction": "LONG",
+                "timeframe": "15M",
+                "entry": 1.08500,
+                "stop_loss": 1.08300,
+                "take_profit": 1.08800,
+                "sl_pips": 20.0,
+                "tp_pips": 30.0,
+                "pip": 0.0001,
+                "ctrader_position_id": 888001,
+                "status": "OPEN",
+                "opened_at": t_entry.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            }
+        },
+        "completed_trades": [],
+        "alerted_exits": [],
+    }
+    market_scanner.check_active_trades(recs)
+    assert close_calls == []
+    assert "EURUSD_15M" in recs["active_trades"]
+    assert "pending_close" not in recs["active_trades"]["EURUSD_15M"]
+    assert recs["active_trades"]["EURUSD_15M"]["ctrader_close_receipt"]["status"] == "DEFERRED_NEWS_WINDOW"
+    assert len(recs["completed_trades"]) == 0
+
+    # 2. Modification inside news window also defers cleanly
+    mod_res = market_scanner._safe_modify_ctrader_position(888001, sl=1.0840, tp=1.0880, pair="EURUSD")
+    assert mod_res["status"] == "DEFERRED_NEWS_WINDOW"
+    assert mod_calls == []
+
+    # 3. Orphan watchdog inside news window defers instead of firing ProtoOAClosePositionReq
+    orphan_recs = {
+        "completed_trades": [{
+            "trade_id": "EURUSD_ORPHAN_NEWS",
+            "pair": "EURUSD",
+            "symbol": "EURUSD",
+            "outcome": "WIN",
+            "closed_at": now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "ctrader_position_id": 888002,
+        }],
+        "alerted_exits": ["EURUSD_ORPHAN_NEWS"],
+    }
+    market_scanner.reconcile_and_close_orphaned_ctrader_positions(orphan_recs)
+    assert close_calls == []
+    assert orphan_recs["completed_trades"][0]["ctrader_close_receipt"]["status"] == "DEFERRED_NEWS_WINDOW"
+
+    # 4. Once news window clears: active invalidation and watchdog close execute cleanly
+    news_state["blocked"] = False
+    market_scanner.check_active_trades(recs)
+    assert len(close_calls) == 1
+    assert "EURUSD_15M" not in recs["active_trades"]
+    assert len(recs["completed_trades"]) == 1
+    assert recs["completed_trades"][0]["exit_reason"] == "EMA20_INVALIDATION"
+
+    market_scanner.reconcile_and_close_orphaned_ctrader_positions(orphan_recs)
+    assert len(close_calls) == 2
+    assert orphan_recs["completed_trades"][0]["ctrader_close_receipt"]["status"] == "CLOSED"
+
+
+def test_the5ers_server_midnight_reset_winter_and_summer_dst(monkeypatch):
+    """Verify DAILY_RESET_TIMEZONE='Europe/Athens' tracks 00:00 server rollover across GMT+2/GMT+3 DST."""
+    from datetime import datetime, timezone
+    import market_scanner as ms
+
+    assert ms.DAILY_RESET_TIMEZONE == "Europe/Athens"
+    assert ms.BOT_HALT_DAILY_LOSS_PCT == 2.5
+    assert ms.BOT_HALT_TOTAL_DD_PCT == 8.0
+
+    # Winter EET (GMT+2): rollover happens at 22:00 UTC
+    d_pre_winter, start_pre_winter = ms.get_daily_reset_window(datetime(2026, 12, 11, 21, 45, tzinfo=timezone.utc))
+    assert d_pre_winter == "2026-12-11"
+    assert start_pre_winter == datetime(2026, 12, 10, 22, 0, tzinfo=timezone.utc)
+
+    d_post_winter, start_post_winter = ms.get_daily_reset_window(datetime(2026, 12, 11, 22, 15, tzinfo=timezone.utc))
+    assert d_post_winter == "2026-12-12"
+    assert start_post_winter == datetime(2026, 12, 11, 22, 0, tzinfo=timezone.utc)
+
+    # 2 losses closed at 20:00 UTC trip before 22:00 UTC rollover, then clear immediately at 22:15 UTC
+    recs = {
+        "completed_trades": [
+            {"closed_at": "2026-12-11T14:00:00Z", "outcome": "LOSS", "realized_r": -1.0},
+            {"closed_at": "2026-12-11T20:00:00Z", "outcome": "LOSS", "realized_r": -1.0},
+        ]
+    }
+    eq_info = {"status": "OK", "balance": 5100.0, "equity": 5120.0}
+    tripped_before, _ = ms.check_daily_circuit_breaker(
+        recs, live_equity_info=eq_info, now_utc=datetime(2026, 12, 11, 21, 45, tzinfo=timezone.utc)
+    )
+    assert tripped_before is True
+
+    tripped_after, reason_after = ms.check_daily_circuit_breaker(
+        recs, live_equity_info=eq_info, now_utc=datetime(2026, 12, 11, 22, 15, tzinfo=timezone.utc)
+    )
+    assert tripped_after is False
+    assert reason_after == ""
+    assert recs["daily_equity_baseline"]["date"] == "2026-12-12"
+    assert recs["daily_equity_baseline"]["starting_equity"] == 5120.0  # max(balance, equity) per The5ers
+
+    # Summer EEST (GMT+3): rollover shifts cleanly to 21:00 UTC without manual env changes
+    d_pre_summer, start_pre_summer = ms.get_daily_reset_window(datetime(2026, 7, 15, 20, 45, tzinfo=timezone.utc))
+    assert d_pre_summer == "2026-07-15"
+    assert start_pre_summer == datetime(2026, 7, 14, 21, 0, tzinfo=timezone.utc)
+
+    d_post_summer, start_post_summer = ms.get_daily_reset_window(datetime(2026, 7, 15, 21, 15, tzinfo=timezone.utc))
+    assert d_post_summer == "2026-07-16"
+    assert start_post_summer == datetime(2026, 7, 15, 21, 0, tzinfo=timezone.utc)
+
+
+def test_high_stakes_static_total_drawdown_halt(monkeypatch):
+    """Verify BOT_HALT_TOTAL_DD_PCT (8.0%) halts trading before The5ers 10% static termination even when daily DD < 2.5%."""
+    from datetime import datetime, timezone
+    import market_scanner as ms
+
+    monkeypatch.setenv("INITIAL_BALANCE", "5000.0")
+    now_ref = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
+    server_date, _ = ms.get_daily_reset_window(now_ref)
+
+    # Account gradually drew down across previous days to $4,650 starting equity today;
+    # today loses -$60 (-1.29% daily DD < 2.5%), pushing total DD to -8.20% ($4,590 vs $5,000).
+    recs = {
+        "daily_equity_baseline": {
+            "date": server_date,
+            "starting_equity": 4650.0,
+            "starting_balance": 4650.0,
+        },
+        "completed_trades": [],
+    }
+    tripped, reason = ms.check_daily_circuit_breaker(
+        recs,
+        live_equity_info={"status": "OK", "balance": 4620.0, "equity": 4590.0},
+        now_utc=now_ref,
+    )
+    assert tripped is True
+    assert "Total Drawdown Guardrail Triggered" in reason
+    assert "8.20%" in reason
+
+    # Account in profit ($5,500) losing 1.0% today ($5,445) MUST NOT trip total drawdown
+    recs_profit = {
+        "daily_equity_baseline": {
+            "date": server_date,
+            "starting_equity": 5500.0,
+            "starting_balance": 5500.0,
+        },
+        "completed_trades": [],
+    }
+    tripped_profit, _ = ms.check_daily_circuit_breaker(
+        recs_profit,
+        live_equity_info={"status": "OK", "balance": 5500.0, "equity": 5445.0},
+        now_utc=now_ref,
+    )
+    assert tripped_profit is False
+
+
+def test_format_alert_message_manual_2500_overlay_and_clean_prices(monkeypatch):
+    """Verify clean price formatting, computed fallback lots, and MANUAL_ACCOUNT_EQUITY ($2,500) lot overlay."""
+    import market_scanner as ms
+
+    monkeypatch.setenv("MANUAL_ACCOUNT_EQUITY", "2500.0")
+    monkeypatch.setenv("MANUAL_RISK_PCT", "0.50")
+
+    sig = {
+        "id": "EURUSD_15M_MANUAL_2500",
+        "pair": "EURUSD",
+        "timeframe": "15M",
+        "direction": "LONG",
+        "time": "2026-12-12T10:00:00Z",
+        "entry": 1.0854999999999999,
+        "stop_loss": 1.0833000000000002,
+        "take_profit": 1.0890000000000002,
+        "sl_pips": 22.0,
+        "tp_pips": 35.0,
+        "rr": 1.59,
+        "account_equity": 5000.0,
+        "risk_pct": 0.50,
+    }
+    msg = ms.format_alert_message(sig)
+    assert "1.08550" in msg
+    assert "1.08330" in msg
+    assert "1.08900" in msg
+    assert "1.0854999999999999" not in msg
+    # $2,500 * 0.50% = $12.50 -> 0.05 lots ($11.00 actual risk on 22p EURUSD)
+    assert "Manual Lot ($2,500):</b> <b>0.05 Lots</b> (<code>$11.00 USD</code> · 0.50% Risk)" in msg
+    # Fallback bot lot size computed cleanly for $5,000 @ 0.50% = 0.11 lots (not hardcoded 0.50 Lots)
+    assert "Bot Position Size:</b> <b>0.11 Lots</b>" in msg
+
+    # Signal-level manual_account_equity (synced from Cloudflare KV /update command) overrides env fallback
+    sig_kv = dict(sig, manual_account_equity=2650.0)
+    msg_kv = ms.format_alert_message(sig_kv)
+    assert "Manual Lot ($2,650):</b> <b>0.06 Lots</b>" in msg_kv
+
+
+
 
 
 

@@ -100,60 +100,90 @@ TELEGRAM_CHAT_ID = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
 WORKER_SYNC_URL = "https://tradingview-telegram-relay.siddiqsiddiq00012.workers.dev/"
 
 
+def _resolve_admin_chat_ids(raw_chat_id: str | None = None) -> list[str]:
+    """Resolve private admin chat ID(s), excluding public/VIP channels."""
+    raw = (raw_chat_id if raw_chat_id is not None else TELEGRAM_CHAT_ID) or ""
+    if not raw:
+        return []
+    pub_low = (os.environ.get("TELEGRAM_PUBLIC_CHAT_ID") or "@ccrs_forex_signals").strip().lower()
+    vip_low = (os.environ.get("TELEGRAM_VIP_CHAT_ID") or "").strip().lower()
+    candidates = []
+    for part in raw.split(","):
+        c = part.strip()
+        if not c or c.startswith("@"):
+            continue
+        low = c.lower()
+        if (pub_low and low == pub_low) or (vip_low and low == vip_low):
+            continue
+        candidates.append(c)
+    if not candidates:
+        return []
+    private_dm_ids = [c for c in candidates if not c.startswith("-")]
+    return private_dm_ids if private_dm_ids else candidates
+
+
 def send_telegram_alert(text: str, max_retries: int = 3) -> bool:
     """Dispatches Telegram notifications for Gold signals and exits with 429 backoff."""
     if os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules:
         logger.info(f"[TELEGRAM SUPPRESSED — test mode] {text[:120]}")
         return True
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+    target_chats = _resolve_admin_chat_ids()
+    if not TELEGRAM_BOT_TOKEN or not target_chats:
         if not os.environ.get("PYTEST_CURRENT_TEST"):
             logger.warning("Telegram credentials not configured in environment. Outbound alert suppressed.")
         return False
 
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
-    payload = {
-        "chat_id": TELEGRAM_CHAT_ID,
-        "text": text,
-        "parse_mode": "HTML",
-        "disable_web_page_preview": True,
-    }
+    overall_success = True
+    for chat in target_chats:
+        payload = {
+            "chat_id": chat,
+            "text": text,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": True,
+        }
 
-    for attempt in range(max_retries):
-        try:
-            with httpx.Client(timeout=10.0) as client:
-                resp = client.post(url, json=payload)
-                if resp.status_code == 200:
-                    logger.info("Telegram alert delivered successfully.")
-                    return True
-                elif resp.status_code == 429:
-                    retry_after = int(resp.headers.get("Retry-After", 5))
-                    logger.warning(f"Telegram rate limited. Waiting {retry_after}s (attempt {attempt+1}/{max_retries})")
-                    time.sleep(retry_after)
-                elif resp.status_code == 400 and ("can't parse entities" in resp.text or "entity" in resp.text.lower()):
-                    logger.warning("Telegram HTML entity parse error for Gold alert. Retrying with plain text fallback.")
-                    import re
-                    plain_text = re.sub(r"<[^>]*>", "", text)
-                    plain_payload = {
-                        "chat_id": TELEGRAM_CHAT_ID,
-                        "text": plain_text,
-                        "disable_web_page_preview": True,
-                    }
-                    fb_resp = client.post(url, json=plain_payload)
-                    if fb_resp.status_code == 200:
-                        logger.info("Gold Telegram alert sent as plain text fallback.")
-                        return True
+        sent = False
+        for attempt in range(max_retries):
+            try:
+                with httpx.Client(timeout=10.0) as client:
+                    resp = client.post(url, json=payload)
+                    if resp.status_code == 200:
+                        logger.info("Telegram alert delivered successfully.")
+                        sent = True
+                        break
+                    elif resp.status_code == 429:
+                        retry_after = int(resp.headers.get("Retry-After", 5))
+                        logger.warning(f"Telegram rate limited. Waiting {retry_after}s (attempt {attempt+1}/{max_retries})")
+                        time.sleep(retry_after)
+                    elif resp.status_code == 400 and ("can't parse entities" in resp.text or "entity" in resp.text.lower()):
+                        logger.warning("Telegram HTML entity parse error for Gold alert. Retrying with plain text fallback.")
+                        import re
+                        plain_text = re.sub(r"<[^>]*>", "", text)
+                        plain_payload = {
+                            "chat_id": chat,
+                            "text": plain_text,
+                            "disable_web_page_preview": True,
+                        }
+                        fb_resp = client.post(url, json=plain_payload)
+                        if fb_resp.status_code == 200:
+                            logger.info("Gold Telegram alert sent as plain text fallback.")
+                            sent = True
+                            break
+                        else:
+                            logger.error(f"Plain text fallback also failed: {fb_resp.status_code} {fb_resp.text[:200]}")
+                            break
                     else:
-                        logger.error(f"Plain text fallback also failed: {fb_resp.status_code} {fb_resp.text[:200]}")
-                        return False
-                else:
-                    logger.error(f"Failed to send Telegram alert: HTTP {resp.status_code} {resp.text[:200]}")
-                    return False  # Non-retriable client error
-        except Exception as e:
-            logger.error(f"Telegram dispatch error (attempt {attempt+1}): {e}")
-            if attempt < max_retries - 1:
-                time.sleep(2 ** attempt)
+                        logger.error(f"Failed to send Telegram alert: HTTP {resp.status_code} {resp.text[:200]}")
+                        break  # Non-retriable client error
+            except Exception as e:
+                logger.error(f"Telegram dispatch error (attempt {attempt+1}): {e}")
+                if attempt < max_retries - 1:
+                    time.sleep(2 ** attempt)
+        if not sent:
+            overall_success = False
 
-    return False
+    return overall_success
 
 
 def load_gold_records() -> Dict[str, Any]:

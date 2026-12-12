@@ -881,6 +881,7 @@ def test_rop03_daily_circuit_breaker_floating_equity(monkeypatch):
     from datetime import datetime, timezone
     from market_scanner import check_daily_circuit_breaker
     import market_scanner as ms
+    monkeypatch.setattr(ms, "DAILY_RESET_TIMEZONE", "UTC")
     monkeypatch.setattr(ms, "BOT_HALT_DAILY_LOSS_PCT", 3.0)
     monkeypatch.setattr(ms, "FIRM_DAILY_LOSS_LIMIT_PCT", 5.0)
 
@@ -922,6 +923,7 @@ def test_check_daily_circuit_breaker_account_switch_reset(monkeypatch):
     from datetime import datetime, timezone
     from market_scanner import check_daily_circuit_breaker
     import market_scanner as ms
+    monkeypatch.setattr(ms, "DAILY_RESET_TIMEZONE", "UTC")
     monkeypatch.setattr(ms, "BOT_HALT_DAILY_LOSS_PCT", 3.0)
 
     # Simulated state from retiring a 25k account and activating a 10k account on the same day
@@ -955,6 +957,7 @@ def test_check_daily_circuit_breaker_legacy_baseline_discrepancy_reset(monkeypat
     from datetime import datetime, timezone
     from market_scanner import check_daily_circuit_breaker
     import market_scanner as ms
+    monkeypatch.setattr(ms, "DAILY_RESET_TIMEZONE", "UTC")
     monkeypatch.setattr(ms, "BOT_HALT_DAILY_LOSS_PCT", 3.0)
 
     # Legacy baseline without account_id
@@ -1783,6 +1786,218 @@ def test_read_tls_frame_rejects_oversized_and_zero_frames(monkeypatch):
     monkeypatch.setattr(ce, "_read_exact", lambda _s, _n: struct.pack(">I", 0))
     with pytest.raises(ValueError, match="frame size limit exceeded"):
         ce._read_tls_frame(MagicMock())
+
+
+def test_account_pinning_overrides_auto_discovery_and_fails_closed(monkeypatch):
+    """Verify pinned CTRADER_ACCOUNT_ID skips auto-discovery and unpinned/invalid inputs fail closed."""
+    import core.ctrader_executor as ce
+
+    monkeypatch.setattr(ce, "CTRADER_CLIENT_ID", "real_cid")
+    monkeypatch.setattr(ce, "CTRADER_CLIENT_SECRET", "real_csec")
+    monkeypatch.setattr(ce, "CTRADER_ACCESS_TOKEN", "real_tok")
+    monkeypatch.setattr(ce, "CTRADER_ACCOUNT_IDS", "")
+    monkeypatch.setattr(ce, "CTRADER_ACCOUNT_ID", "")
+    monkeypatch.delenv("ENABLE_CTRADER_AUTO_DISCOVERY", raising=False)
+
+    discovery_called = []
+    monkeypatch.setattr(
+        ce,
+        "query_authorized_accounts",
+        lambda *a, **kw: discovery_called.append(True) or [{"account_id": 111}, {"account_id": 222}],
+    )
+
+    # 1. Pinned single CTRADER_ACCOUNT_ID must NOT trigger query_authorized_accounts even when auto_discover=True
+    monkeypatch.delenv("CTRADER_ACCOUNT_IDS", raising=False)
+    monkeypatch.setenv("CTRADER_ACCOUNT_ID", "55512345")
+    assert ce.get_target_account_ids(auto_discover=True, force_refresh=True) == [55512345]
+    assert discovery_called == []
+
+    # 2. Invalid CTRADER_ACCOUNT_IDS fails closed instead of falling back to auto-discovery
+    monkeypatch.setenv("CTRADER_ACCOUNT_IDS", "not_a_number")
+    assert ce.get_target_account_ids(auto_discover=True, force_refresh=True) == []
+    assert discovery_called == []
+
+    # 3. Unset account IDs with auto-discovery disabled fail closed on live execute_multi_account_orders
+    monkeypatch.delenv("CTRADER_ACCOUNT_IDS", raising=False)
+    monkeypatch.delenv("CTRADER_ACCOUNT_ID", raising=False)
+    assert ce.get_target_account_ids(auto_discover=True, force_refresh=True) == []
+
+    monkeypatch.setattr(ce, "ENABLE_CTRADER_EXECUTION", True)
+    receipts = ce.execute_multi_account_orders({"pair": "EURUSD", "direction": "LONG"})
+    assert len(receipts) == 1
+    assert receipts[0]["status"] == "REJECTED_NO_ACCOUNT"
+
+
+def test_dynamic_broker_symbol_resolution_and_fail_closed_unknown_symbol(monkeypatch):
+    """Verify ProtoOASymbolsListReq parsing, live symbol override, price digits inference, and fail-closed on missing symbols."""
+    from ctrader_open_api.messages.OpenApiMessages_pb2 import ProtoOASymbolsListRes
+    from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOAPayloadType
+    import core.ctrader_executor as ce
+
+    sym_res = ProtoOASymbolsListRes()
+    sym_res.ctidTraderAccountId = 111
+
+    disabled = sym_res.symbol.add()
+    disabled.symbolId = 999
+    disabled.symbolName = "EURUSD"
+    disabled.enabled = False
+
+    exact_eur = sym_res.symbol.add()
+    exact_eur.symbolId = 101
+    exact_eur.symbolName = "EURUSD"
+    exact_eur.enabled = True
+
+    suffixed_cad = sym_res.symbol.add()
+    suffixed_cad.symbolId = 208
+    suffixed_cad.symbolName = "USDCAD.pro"
+    suffixed_cad.enabled = True
+
+    # Test socket query parsing over _FakeSocket
+    responses = _build_test_auth_responses()
+    responses.append((ProtoOAPayloadType.PROTO_OA_SYMBOLS_LIST_RES, sym_res))
+    sock = _FakeSocket(responses)
+    parsed_map = ce._query_symbols_over_socket(sock, "cid", "csec", "tok", 111)
+    assert parsed_map["EURUSD"] == 101
+    assert parsed_map["USDCAD"] == 208
+
+    # Verify live execute_ctrader_order uses broker symbol ID (208, not Spotware default 8)
+    monkeypatch.setattr(ce, "ENABLE_CTRADER_EXECUTION", True)
+    monkeypatch.setattr(ce, "CTRADER_CLIENT_ID", "real_cid")
+    monkeypatch.setattr(ce, "CTRADER_CLIENT_SECRET", "real_csec")
+    monkeypatch.setattr(ce, "CTRADER_ACCESS_TOKEN", "real_tok")
+    monkeypatch.setattr(ce, "CTRADER_ACCOUNT_ID", "111")
+    monkeypatch.setattr(ce, "is_test_environment", lambda: False)
+    monkeypatch.delenv("CTRADER_SYMBOL_MAP", raising=False)
+    monkeypatch.setattr(
+        ce,
+        "get_ctrader_account_equity",
+        lambda *a, **kw: {"status": "OK", "balance": 5000.0, "equity": 5000.0, "is_trading_allowed": True},
+    )
+    monkeypatch.setattr(ce, "fetch_broker_symbol_map", lambda *a, **kw: {"EURUSD": 101, "USDCAD": 208})
+
+    captured_reqs = []
+
+    def fake_dispatch(**kwargs):
+        captured_reqs.append(kwargs["order_req"])
+        return {"status": "EXECUTED", "position_id": 777001, "order_id": 777001}
+
+    monkeypatch.setattr(ce, "dispatch_ctrader_tls_order", fake_dispatch)
+
+    sig_cad = {
+        "id": "USDCAD_15M_LIVE_TEST",
+        "pair": "USDCAD",
+        "direction": "SHORT",
+        "entry": 1.41000,
+        "stop_loss": 1.41220,
+        "take_profit": 1.40670,
+        "sl_pips": 22.0,
+        "time": "2026-12-11T12:00:00Z",
+    }
+    res_ok = ce.execute_ctrader_order(sig_cad, account_id=111)
+    assert res_ok["status"] == "EXECUTED"
+    assert captured_reqs[0].symbolId == 208
+
+    # Fail closed if broker lookup fails or lacks the requested symbol (must NOT default to symbolId=1)
+    sig_chf = dict(sig_cad, id="USDCHF_15M_LIVE_TEST", pair="USDCHF", entry=0.88000, stop_loss=0.87780, take_profit=0.88330, direction="LONG")
+    res_fail = ce.execute_ctrader_order(sig_chf, account_id=111)
+    assert res_fail["status"] == "REJECTED_UNKNOWN_SYMBOL"
+    assert len(captured_reqs) == 1
+
+    # Verify _infer_price_digits avoids rounding non-JPY pairs to 3 decimals when broker symbolId == 4
+    from ctrader_open_api.messages.OpenApiMessages_pb2 import ProtoOANewOrderReq
+    req_fx = ProtoOANewOrderReq()
+    req_fx.symbolId = 4
+    assert ce._infer_price_digits(req_fx, fill_price=1.08543) == 5
+    assert ce._infer_price_digits(req_fx, fill_price=152.345) == 3
+
+
+def test_require_static_proxy_fails_closed_without_proxy(monkeypatch):
+    """Verify live TLS connections fail closed when REQUIRE_STATIC_PROXY or GITHUB_ACTIONS lacks CTRADER_PROXY."""
+    import socket
+    import core.ctrader_executor as ce
+
+    monkeypatch.delenv("CTRADER_PROXY", raising=False)
+    monkeypatch.delenv("ALL_PROXY", raising=False)
+    monkeypatch.setenv("REQUIRE_STATIC_PROXY", "true")
+
+    direct_attempts = []
+    monkeypatch.setattr(socket, "socket", lambda *a, **kw: direct_attempts.append(a) or (_ for _ in ()).throw(AssertionError("Direct socket must not be opened")))
+
+    with pytest.raises(ConnectionError, match="REQUIRE_STATIC_PROXY=true"):
+        ce.create_connected_tls_socket("demo.ctraderapi.com", 5035, timeout=1.0)
+    assert direct_attempts == []
+
+    # Default on GitHub Actions also enforces static proxy fail-closed when REQUIRE_STATIC_PROXY is unset
+    monkeypatch.delenv("REQUIRE_STATIC_PROXY", raising=False)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert ce.is_static_proxy_required() is True
+    with pytest.raises(ConnectionError, match="Static proxy required"):
+        ce.create_connected_tls_socket("demo.ctraderapi.com", 5035, timeout=1.0)
+
+
+def test_refresh_ctrader_access_token_and_auto_retry_on_expired_token(monkeypatch, caplog):
+    """Verify ProtoOARefreshTokenReq rotates tokens in memory and retries expired equity auth once."""
+    from unittest.mock import MagicMock
+    from ctrader_open_api.messages.OpenApiMessages_pb2 import ProtoOARefreshTokenRes
+    from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOAPayloadType
+    import core.ctrader_executor as ce
+
+    monkeypatch.setattr(ce, "ENABLE_CTRADER_EXECUTION", True)
+    monkeypatch.setattr(ce, "CTRADER_ENV", "demo")
+    monkeypatch.setattr(ce, "CTRADER_CLIENT_ID", "cid_real")
+    monkeypatch.setattr(ce, "CTRADER_CLIENT_SECRET", "csec_real")
+    monkeypatch.setattr(ce, "CTRADER_ACCESS_TOKEN", "old_expired_tok")
+    monkeypatch.setattr(ce, "CTRADER_REFRESH_TOKEN", "refresh_tok_123")
+    monkeypatch.setenv("CTRADER_ACCESS_TOKEN", "old_expired_tok")
+    monkeypatch.setenv("CTRADER_REFRESH_TOKEN", "refresh_tok_123")
+    monkeypatch.setenv("TEST_REAL_SOCKET", "1")
+
+    ref_res = ProtoOARefreshTokenRes()
+    ref_res.accessToken = "fresh_access_tok_999"
+    ref_res.refreshToken = "fresh_refresh_tok_888"
+    ref_res.tokenType = "bearer"
+    ref_res.expiresIn = 2628000
+
+    mock_sock = MagicMock()
+    mock_sock.__enter__.return_value = mock_sock
+    monkeypatch.setattr(ce, "create_connected_tls_socket", lambda *a, **kw: mock_sock)
+
+    def fake_send(_s, pt, _req):
+        if pt == ProtoOAPayloadType.PROTO_OA_APPLICATION_AUTH_REQ:
+            return ProtoOAPayloadType.PROTO_OA_APPLICATION_AUTH_RES, b""
+        if pt == ProtoOAPayloadType.PROTO_OA_REFRESH_TOKEN_REQ:
+            return ProtoOAPayloadType.PROTO_OA_REFRESH_TOKEN_RES, ref_res.SerializeToString()
+        return None
+
+    monkeypatch.setattr(ce, "_send_tls_frame", fake_send)
+
+    with caplog.at_level("INFO"):
+        out = ce.refresh_ctrader_access_token()
+    assert out["status"] == "REFRESHED"
+    assert out["expires_in"] == 2628000
+    assert ce._get_access_token() == "fresh_access_tok_999"
+    assert ce._get_refresh_token() == "fresh_refresh_tok_888"
+    assert "fresh_access_tok_999" not in caplog.text
+    assert "fresh_refresh_tok_888" not in caplog.text
+
+    # Test get_ctrader_account_equity auto-refresh retry on expired token
+    monkeypatch.setattr(ce, "CTRADER_ACCESS_TOKEN", "expired_tok")
+    monkeypatch.setenv("CTRADER_ACCESS_TOKEN", "expired_tok")
+    seen_tokens = []
+
+    def fake_query(s, client_id, client_secret, access_token, account_id):
+        seen_tokens.append(access_token)
+        if access_token == "expired_tok":
+            return {"status": "AUTH_FAILED", "error": "Account auth failed: CH_ACCESS_TOKEN_INVALID"}
+        return {"status": "OK", "balance": 5000.0, "equity": 5000.0, "is_trading_allowed": True}
+
+    monkeypatch.setattr(ce, "_query_equity_over_socket", fake_query)
+    eq = ce.get_ctrader_account_equity(account_id=12345)
+    assert eq["status"] == "OK"
+    assert seen_tokens == ["expired_tok", "fresh_access_tok_999"]
+
+
+
 
 
 

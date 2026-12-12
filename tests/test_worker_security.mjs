@@ -443,6 +443,90 @@ try {
       globalThis.Date = OrigDate4;
       globalThis.fetch = origFetch422;
     }
+
+    // /update command: owner-only balance update -> KV -> /export_trades + all menu commands smoke check
+    const kvCmds = makeMockKV({
+      active_trades: JSON.stringify({}),
+      completed_trades: JSON.stringify([]),
+    });
+    const cmdMessages = [];
+    const origFetchCmds = globalThis.fetch;
+    globalThis.fetch = async (url, opts = {}) => {
+      const u = String(url);
+      if (u.includes("sendMessage") && opts.body) {
+        cmdMessages.push(JSON.parse(opts.body));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (u.includes("query1.finance.yahoo.com") || u.includes("tradingview.com")) {
+        return new Response(JSON.stringify({ chart: { result: [] }, data: [] }), { status: 200 });
+      }
+      return origFetchCmds(url, opts);
+    };
+    const cmdEnv = {
+      TRADE_LEDGER: kvCmds,
+      TELEGRAM_BOT_TOKEN: "tok",
+      TELEGRAM_CHAT_ID: "8142877259",
+      TELEGRAM_WEBHOOK_SECRET: "tg-sec",
+      WORKER_ADMIN_SECRET: "adm-sec",
+      MANUAL_RISK_PCT: "0.50",
+    };
+    const sendTgCmd = async (text, userId = 8142877259) => {
+      return worker.fetch(
+        new Request("https://worker.example.com/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "tg-sec" },
+          body: JSON.stringify({
+            update_id: 1,
+            message: { chat: { id: userId, type: "private" }, from: { id: userId }, text },
+          }),
+        }),
+        cmdEnv
+      );
+    };
+    try {
+      // Non-owner cannot run /update
+      const rUnauthUpd = await sendTgCmd("/update 9999", 999999);
+      assert.equal(rUnauthUpd.status, 200);
+      assert.equal(await kvCmds.get("manual_account_equity"), null);
+
+      // Owner /update 2650 persists to KV & replies with updated balance + 0.06 lots estimate
+      cmdMessages.length = 0;
+      const rUpd = await sendTgCmd("/update 2650");
+      assert.equal(rUpd.status, 200);
+      assert.equal(await kvCmds.get("manual_account_equity"), "2650");
+      assert.ok(cmdMessages.some((m) => m.text.includes("$2,650.00") && m.text.includes("0.06 Lots")));
+
+      // Owner /update with no args shows current balance
+      cmdMessages.length = 0;
+      await sendTgCmd("/update");
+      assert.ok(cmdMessages.some((m) => m.text.includes("$2,650.00")));
+
+      // Owner /update with invalid arg rejects cleanly without overwriting KV
+      cmdMessages.length = 0;
+      await sendTgCmd("/update -50");
+      assert.equal(await kvCmds.get("manual_account_equity"), "2650");
+      assert.ok(cmdMessages.some((m) => m.text.includes("Invalid Balance")));
+
+      // /export_trades exposes manual_account_equity
+      const rExpBal = await worker.fetch(
+        new Request("https://worker.example.com/export_trades", { headers: { Authorization: "Bearer adm-sec" } }),
+        cmdEnv
+      );
+      assert.equal(rExpBal.status, 200);
+      const expBalJson = await rExpBal.json();
+      assert.equal(expBalJson.manual_account_equity, 2650);
+
+      // Smoke check every Telegram menu command responds cleanly
+      for (const c of ["/active", "/radar", "/prices", "/history", "/performance", "/patterns", "/strategy", "/status", "/close", "/cancel", "/menu"]) {
+        cmdMessages.length = 0;
+        const rc = await sendTgCmd(c);
+        assert.equal(rc.status, 200, `Command ${c} failed`);
+        assert.ok(cmdMessages.length >= 1, `Command ${c} sent no reply`);
+      }
+      assert.ok(cmdMessages[cmdMessages.length - 1].text.includes("/update"));
+    } finally {
+      globalThis.fetch = origFetchCmds;
+    }
   }
   console.log("WORKER_SECURITY_CHECKS_OK");
 } finally {

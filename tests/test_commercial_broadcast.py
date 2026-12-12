@@ -434,4 +434,116 @@ def test_send_telegram_alert_html_parse_error_fallback(monkeypatch):
     assert "Unclosed bold text" in calls[1]["text"]
 
 
+def test_default_admin_alerts_exclude_public_and_vip_channels(monkeypatch):
+    """Internal/default Telegram alerts without specific_chat_id must never leak to public/VIP channels."""
+    import httpx
+    from market_scanner import send_telegram_alert, _resolve_admin_chat_ids
+    from satellite.market_scanner_gold import _resolve_admin_chat_ids as resolve_gold_admin_ids
+
+    sent_targets = []
+
+    class MockResponse:
+        status_code = 200
+        text = '{"ok":true}'
+        headers = {}
+
+    class MockClient:
+        def __init__(self, *args, **kwargs):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            pass
+        def post(self, url, json=None):
+            sent_targets.append(json.get("chat_id"))
+            return MockResponse()
+
+    monkeypatch.setattr(httpx, "Client", MockClient)
+    monkeypatch.setattr("market_scanner.TELEGRAM_BOT_TOKEN", "mock_token")
+    monkeypatch.setattr("market_scanner.TELEGRAM_CHAT_ID", "8142877259,@ccrs_forex_signals,-1005701371238")
+    monkeypatch.setattr("market_scanner.TELEGRAM_PUBLIC_CHAT_ID", "@ccrs_forex_signals")
+    monkeypatch.setattr("market_scanner.TELEGRAM_VIP_CHAT_ID", "-1005701371238")
+
+    assert _resolve_admin_chat_ids() == ["8142877259"]
+    assert _resolve_admin_chat_ids("@ccrs_forex_signals") == []
+    assert resolve_gold_admin_ids("8142877259,@ccrs_forex_signals") == ["8142877259"]
+
+    ok = send_telegram_alert("Internal broker alert", max_retries=1, bypass_test_mode=True)
+    assert ok is True
+    assert sent_targets == ["8142877259"]
+
+
+def test_prop_isolation_suppresses_public_vip_discord_and_social_broadcasts(monkeypatch):
+    """Verify personal prop-firm trades alert ONLY private admin chat when isolated."""
+    import market_scanner as ms
+
+    sent_targets = []
+    discord_calls = []
+    social_calls = []
+    reddit_calls = []
+
+    monkeypatch.setattr(ms, "PRIVATE_PROP_ISOLATION_MODE", True)
+    monkeypatch.setattr(ms, "ENABLE_COMMERCIAL_BROADCASTS", False)
+    monkeypatch.setattr(ms, "TELEGRAM_CHAT_ID", "8142877259")
+    monkeypatch.setattr(ms, "TELEGRAM_PUBLIC_CHAT_ID", "@ccrs_forex_signals")
+    monkeypatch.setattr(ms, "TELEGRAM_VIP_CHAT_ID", "-1005701371238")
+    monkeypatch.setattr(ms, "save_state", lambda s: None)
+    monkeypatch.setattr(
+        ms,
+        "_safe_send_telegram_photo",
+        lambda chart, text, specific_chat_id=None, **kw: sent_targets.append(specific_chat_id) or True,
+    )
+    monkeypatch.setattr(
+        ms,
+        "_safe_send_telegram_alert",
+        lambda text, specific_chat_id=None, **kw: sent_targets.append(specific_chat_id) or True,
+    )
+    monkeypatch.setattr(ms, "dispatch_social_media_pack", lambda *a, **kw: social_calls.append(a))
+    monkeypatch.setattr("core.marketing.send_discord_signal", lambda *a, **kw: discord_calls.append(a))
+    monkeypatch.setattr("core.marketing.send_discord_tp_celebration", lambda *a, **kw: discord_calls.append(a))
+    monkeypatch.setattr("core.marketing.publish_reddit_case_study", lambda *a, **kw: reddit_calls.append(a) or {})
+
+    state = {"alerted_signals": []}
+    sig = {
+        "pair": "EURUSD",
+        "direction": "LONG",
+        "strategy": "CCRS_DUAL_TF",
+        "strategy_type": "CCRS_DUAL_TF",
+        "timeframe": "15M",
+        "entry": 1.0850,
+        "stop_loss": 1.0828,
+        "take_profit": 1.0885,
+        "sl_pips": 22.0,
+        "tp_pips": 35.0,
+        "rr": 1.59,
+    }
+
+    res_open = ms.broadcast_commercial_signal(sig, state)
+    assert res_open == {"admin_sent": True, "vip_sent": False, "public_sent": False}
+    assert sent_targets == ["8142877259"]
+
+    res_upd = ms.broadcast_trade_update("Trailing SL updated")
+    assert res_upd == {"admin_sent": True, "vip_sent": False}
+    assert sent_targets == ["8142877259", "8142877259"]
+
+    res_exit = ms.broadcast_trade_exit(
+        {**sig, "trade_id": "T1"}, "WIN", 1.0885, 35.0, 1.59, records={"completed_trades": []}
+    )
+    assert res_exit == {"admin_sent": True, "vip_sent": False, "public_sent": False}
+    assert sent_targets == ["8142877259", "8142877259", "8142877259"]
+    assert discord_calls == []
+    assert social_calls == []
+    assert reddit_calls == []
+
+    # Verify fail-safe live-broker guard even if PRIVATE_PROP_ISOLATION_MODE is accidentally False
+    monkeypatch.setattr(ms, "PRIVATE_PROP_ISOLATION_MODE", False)
+    monkeypatch.setattr(ms, "ENABLE_COMMERCIAL_BROADCASTS", True)
+    monkeypatch.setattr(ms, "ENABLE_CTRADER_EXECUTION", True)
+    monkeypatch.setattr(ms, "is_ctrader_test_env", lambda: False)
+    monkeypatch.delenv("ENABLE_COMMERCIAL_BROADCASTS", raising=False)
+    assert ms._is_personal_trade_broadcast_isolated() is True
+
+
+
+
 

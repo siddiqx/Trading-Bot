@@ -37,7 +37,10 @@ from core.ctrader_executor import (
     CTRADER_CLIENT_SECRET,
     CTRADER_ACCESS_TOKEN,
     CTRADER_ACCOUNT_ID,
+    DEFAULT_SYMBOL_MAP,
     ENABLE_CTRADER_EXECUTION,
+    create_connected_tls_socket,
+    _parse_symbols_list_response,
     _read_exact,
     _read_tls_frame,
     _send_tls_frame
@@ -57,6 +60,9 @@ def run_diagnostics() -> Dict[str, Any]:
     print(f"  • CTRADER_CLIENT_ID:        {'Present (' + CTRADER_CLIENT_ID[:12] + '...)' if CTRADER_CLIENT_ID else '<NOT SET>'}")
     print(f"  • CTRADER_CLIENT_SECRET:    {'Present (hidden)' if CTRADER_CLIENT_SECRET else '<NOT SET>'}")
     print(f"  • CTRADER_ACCESS_TOKEN:     {'Present (' + CTRADER_ACCESS_TOKEN[:8] + '...)' if CTRADER_ACCESS_TOKEN else '<NOT SET>'}")
+    print(f"  • CTRADER_REFRESH_TOKEN:    {'Present (hidden)' if os.environ.get('CTRADER_REFRESH_TOKEN') else '<NOT SET>'}")
+    print(f"  • CTRADER_PROXY:            {'Configured (hidden)' if (os.environ.get('CTRADER_PROXY') or os.environ.get('ALL_PROXY')) else '<DIRECT>'}")
+    print(f"  • REQUIRE_STATIC_PROXY:     {os.environ.get('REQUIRE_STATIC_PROXY', '<auto: true on CI>')}")
 
     if not (CTRADER_CLIENT_ID and CTRADER_CLIENT_SECRET and CTRADER_ACCESS_TOKEN):
         print("\n❌ FAILED: Missing required cTrader credentials in environment (.env or secrets).")
@@ -72,15 +78,10 @@ def run_diagnostics() -> Dict[str, Any]:
 
     host = CTRADER_HOSTS.get(CTRADER_ENV, "demo.ctraderapi.com")
 
-    # 2. Establish TLS Connection
+    # 2. Establish TLS Connection (honors CTRADER_PROXY when configured)
     print(f"\n[2/5] Establishing TLS connection to {host}:{CTRADER_PORT}...")
-    ctx = ssl.create_default_context()
-    raw_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    raw_sock.settimeout(12.0)
-
     try:
-        s = ctx.wrap_socket(raw_sock, server_hostname=host)
-        s.connect((host, CTRADER_PORT))
+        s = create_connected_tls_socket(host, CTRADER_PORT, timeout=12.0)
         print("  ✓ TLS socket connected successfully.")
     except Exception as ex:
         print(f"\n❌ FAILED to connect to {host}:{CTRADER_PORT}: {ex}")
@@ -103,6 +104,8 @@ def run_diagnostics() -> Dict[str, Any]:
         ProtoOAGetAccountListByAccessTokenRes,
         ProtoOAGetPositionUnrealizedPnLReq,
         ProtoOAGetPositionUnrealizedPnLRes,
+        ProtoOASymbolsListReq,
+        ProtoOASymbolsListRes,
         ProtoOAErrorRes
     )
 
@@ -205,6 +208,28 @@ def run_diagnostics() -> Dict[str, Any]:
         print(f"  • Account Balance:     ${balance:,.2f}")
         print(f"  • Leverage:            1:{int(trader.leverageInCents / 100) if trader.HasField('leverageInCents') else 'N/A'}")
 
+        # Verify Broker Symbol IDs via ProtoOASymbolsListReq
+        resolved_symbols = {}
+        try:
+            sym_req = ProtoOASymbolsListReq(ctidTraderAccountId=acc_id, includeArchivedSymbols=False)
+            sym_res = _send_tls_frame(s, ProtoOAPayloadType.PROTO_OA_SYMBOLS_LIST_REQ, sym_req)
+            if sym_res and sym_res[0] == ProtoOAPayloadType.PROTO_OA_SYMBOLS_LIST_RES:
+                s_msg = ProtoOASymbolsListRes()
+                s_msg.ParseFromString(sym_res[1])
+                resolved_symbols = _parse_symbols_list_response(s_msg.symbol)
+                print("  • Verified Broker Symbol IDs (Active Universe):")
+                for pair_name in ("EURUSD", "USDCAD", "USDCHF", "AUDUSD", "GBPUSD", "USDJPY"):
+                    bid = resolved_symbols.get(pair_name)
+                    def_id = DEFAULT_SYMBOL_MAP.get(pair_name)
+                    if bid is None:
+                        print(f"      ⚠️ {pair_name}: NOT FOUND on broker")
+                    elif bid != def_id:
+                        print(f"      ✓ {pair_name}: {bid} (differs from Spotware default {def_id})")
+                    else:
+                        print(f"      ✓ {pair_name}: {bid}")
+        except Exception as sym_ex:
+            print(f"  ⚠️ Symbol ID verification notice: {sym_ex}")
+
         # Check Access Rights
         print("\n" + "=" * 70)
         print("                       VERIFICATION SUMMARY                        ")
@@ -255,7 +280,8 @@ def run_diagnostics() -> Dict[str, Any]:
             "access_rights": rights_name,
             "access_rights_code": access_rights,
             "token_scope": scope_name,
-            "trading_allowed": trading_allowed
+            "trading_allowed": trading_allowed,
+            "symbol_map": {k: resolved_symbols[k] for k in ("EURUSD", "USDCAD", "USDCHF", "AUDUSD") if k in resolved_symbols}
         }
 
     finally:

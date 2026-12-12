@@ -94,6 +94,8 @@ from core.config import (
     CCRS_EXTREME_DIVERGENCE_THRESHOLD,
     EXPANDED_TAKE_PROFIT_RR,
     HTF_CONFLUENCE_ENABLED,
+    ENABLE_COMMERCIAL_BROADCASTS,
+    PRIVATE_PROP_ISOLATION_MODE,
     TELEGRAM_PUBLIC_CHAT_ID,
     TELEGRAM_VIP_CHAT_ID,
     TELEGRAM_MAX_PUBLIC_SIGNALS_PER_WEEK,
@@ -115,6 +117,8 @@ from core.config import (
     REFERENCE_RISK_BUDGET_USD,
     PROP_FIRM_RISK_PCT,
     PROP_FIRM_RISK_BUDGET_USD,
+    MANUAL_ACCOUNT_EQUITY,
+    MANUAL_RISK_PCT,
     resolve_effective_risk_pct,
     STRATEGY_NAME,
     STRATEGY_VERSION,
@@ -141,7 +145,12 @@ from core.config import (
     MONDAY_ENTRY_CUTOFF_HOUR_UTC,
     FIRM_DAILY_LOSS_LIMIT_PCT,
     BOT_HALT_DAILY_LOSS_PCT,
+    FIRM_TOTAL_DD_LIMIT_PCT,
+    BOT_HALT_TOTAL_DD_PCT,
     DAILY_RESET_HOUR_UTC,
+    DAILY_RESET_TIMEZONE,
+    infer_prop_initial_balance,
+    _lookup_account_env_override,
     FRIDAY_MARKET_FLAT_HOUR_UTC,
     CLOSE_FOREX_BEFORE_WEEKEND,
     ENABLE_ICT_QUALITY_SLEEVE,
@@ -185,7 +194,7 @@ STOP_LOSS_PIPS: float = FIXED_STOP_LOSS_PIPS      # 10.0 pips
 RISK_REWARD: float = FIXED_RISK_REWARD_RATIO      # 1:1.5 before costs
 
 # Prop Firm Account Sizing Parameters (Configurable via environment variables)
-from core.news_filter import is_news_window_active
+from core.news_filter import is_news_window_active, is_news_exit_blocked
 from core.holiday_filter import is_institutional_holiday
 from core.ctrader_executor import (
     execute_ctrader_order,
@@ -448,6 +457,14 @@ def load_trade_records() -> dict:
 
                 records["active_trades"] = merged_active
                 records["completed_trades"] = merged_completed
+                cloud_manual_eq = cloud_data.get("manual_account_equity")
+                if cloud_manual_eq is not None:
+                    try:
+                        parsed_manual_eq = float(cloud_manual_eq)
+                        if parsed_manual_eq > 0.0:
+                            records["manual_account_equity"] = parsed_manual_eq
+                    except (TypeError, ValueError):
+                        pass
                 save_trade_records(records)
                 logger.info(f"Synchronized with Cloudflare KV: {len(merged_active)} active trade(s), {len(merged_completed)} completed.")
     except Exception as e:
@@ -635,6 +652,20 @@ def format_exit_message(
     )
 
 
+def _check_news_exit_deferral(pair: Optional[str], action_label: str) -> Optional[str]:
+    """Return deferral reason if a live broker close/modify falls inside a prop news blackout."""
+    if not pair or not NEWS_FILTER_ENABLED or not ENABLE_CTRADER_EXECUTION or is_ctrader_test_env():
+        return None
+    blocked, reason = is_news_exit_blocked(pair)
+    if blocked:
+        logger.warning(
+            f"[News Prop Shield] Deferring {action_label} on {pair} ({reason}) "
+            f"to comply with High Stakes +/-2m news blackout."
+        )
+        return reason
+    return None
+
+
 def _safe_close_ctrader_position(
     pos_id: int,
     vol_units: Optional[int] = None,
@@ -643,6 +674,13 @@ def _safe_close_ctrader_position(
     acc_id: Optional[Any] = None
 ) -> Dict[str, Any]:
     """Helper to dispatch position close to cTrader with backwards-compatible argument handling."""
+    defer_reason = _check_news_exit_deferral(pair, f"close position #{pos_id}")
+    if defer_reason:
+        return {
+            "status": "DEFERRED_NEWS_WINDOW",
+            "position_id": int(pos_id),
+            "error": defer_reason,
+        }
     close_kwargs = {
         "position_id": int(pos_id),
         "volume_units": int(vol_units) if vol_units else None,
@@ -688,9 +726,21 @@ def _commit_or_defer_close(
     """
     if _is_broker_close_unverified(trade, ctrader_close_res):
         pos_id = trade.get("ctrader_position_id") or (trade.get("ctrader_receipt") or {}).get("position_id")
+        status = (ctrader_close_res or {}).get("status")
+        if status == "DEFERRED_NEWS_WINDOW":
+            logger.warning(
+                f"[News Prop Shield] Deferred broker close for {pair} pos #{pos_id} "
+                f"({(ctrader_close_res or {}).get('error') or 'active news blackout'}). "
+                f"Retaining in active_trades for post-news retry."
+            )
+            # Do not overwrite/freeze pending_close or pending_exit_price on automatic exits;
+            # post-news cycle will re-evaluate at live prices (while keeping manual/cancel intents).
+            trade["ctrader_close_receipt"] = ctrader_close_res
+            modified_pairs.append(pair)
+            return False
         logger.error(
             f"[Orphan Guard] Broker close unverified for {pair} pos #{pos_id} "
-            f"(status={(ctrader_close_res or {}).get('status')}). Retaining in active_trades for retry."
+            f"(status={status}). Retaining in active_trades for retry."
         )
         trade["pending_close"] = completed_record.get("outcome", "MANUAL_CLOSE")
         trade["pending_exit_price"] = completed_record.get("exit_price")
@@ -734,9 +784,17 @@ def _safe_modify_ctrader_position(
     pos_id: int,
     sl: Optional[float] = None,
     tp: Optional[float] = None,
-    acc_id: Optional[Any] = None
+    acc_id: Optional[Any] = None,
+    pair: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Helper to amend position on cTrader with backwards-compatible argument handling."""
+    defer_reason = _check_news_exit_deferral(pair, f"modify position #{pos_id} SL/TP")
+    if defer_reason:
+        return {
+            "status": "DEFERRED_NEWS_WINDOW",
+            "position_id": int(pos_id),
+            "error": defer_reason,
+        }
     mod_kwargs = {
         "position_id": int(pos_id),
         "stop_loss": sl,
@@ -1061,11 +1119,17 @@ def check_active_trades(records: dict):
 
                 # Dynamic Volatility Cushion Trailing Stop Evaluation (v3.3.0)
                 if VOLATILITY_CUSHION_ENABLED:
+                    live_pos_id = trade.get("ctrader_position_id") or (trade.get("ctrader_receipt") or {}).get("position_id")
+                    news_mod_blocked = bool(
+                        live_pos_id
+                        and str(live_pos_id) != "9990001"
+                        and _check_news_exit_deferral(pair, f"volatility cushion amendment on #{live_pos_id}")
+                    )
                     cushion_tier = trade.get("cushion_tier", 0)
                     mfe_pips = (b_high - entry) / pip if is_long else (entry - b_low) / pip
 
                     # Tier 1: Risk Halving at +1.20R (+26.4 pips)
-                    if cushion_tier == 0 and mfe_pips >= (VOLATILITY_CUSHION_TIER1_R * 22.0):
+                    if not news_mod_blocked and cushion_tier == 0 and mfe_pips >= (VOLATILITY_CUSHION_TIER1_R * 22.0):
                         trade["cushion_tier"] = 1
                         new_sl = entry - (VOLATILITY_CUSHION_TIER1_SL_PIPS * pip) if is_long else entry + (VOLATILITY_CUSHION_TIER1_SL_PIPS * pip)
                         trade["stop_loss"] = round(new_sl, digits)
@@ -1087,12 +1151,12 @@ def check_active_trades(records: dict):
                         acc_id = trade.get("account_id") or (trade.get("ctrader_receipt") or {}).get("account_id")
                         if pos_id:
                             try:
-                                _safe_modify_ctrader_position(pos_id=pos_id, sl=sl, tp=tp, acc_id=acc_id)
+                                _safe_modify_ctrader_position(pos_id=pos_id, sl=sl, tp=tp, acc_id=acc_id, pair=pair)
                             except Exception as ex:
                                 logger.warning(f"cTrader trailing amendment error for position #{pos_id} (Account: {acc_id}): {ex}")
 
                     # Tier 2: Profit Lock & Runner Expansion at +1.50R (+33.0 pips)
-                    elif cushion_tier == 1 and mfe_pips >= (VOLATILITY_CUSHION_TIER2_R * 22.0):
+                    elif not news_mod_blocked and cushion_tier == 1 and mfe_pips >= (VOLATILITY_CUSHION_TIER2_R * 22.0):
                         trade["cushion_tier"] = 2
                         new_sl = entry + (abs(VOLATILITY_CUSHION_TIER2_SL_PIPS) * pip) if is_long else entry - (abs(VOLATILITY_CUSHION_TIER2_SL_PIPS) * pip)
                         new_tp = entry + (VOLATILITY_CUSHION_RUNNER_TP_PIPS * pip) if is_long else entry - (VOLATILITY_CUSHION_RUNNER_TP_PIPS * pip)
@@ -1117,7 +1181,7 @@ def check_active_trades(records: dict):
                         acc_id = trade.get("account_id") or (trade.get("ctrader_receipt") or {}).get("account_id")
                         if pos_id:
                             try:
-                                _safe_modify_ctrader_position(pos_id=pos_id, sl=sl, tp=tp, acc_id=acc_id)
+                                _safe_modify_ctrader_position(pos_id=pos_id, sl=sl, tp=tp, acc_id=acc_id, pair=pair)
                             except Exception as ex:
                                 logger.warning(f"cTrader trailing amendment error for position #{pos_id} (Account: {acc_id}): {ex}")
 
@@ -1628,6 +1692,38 @@ def reconcile_and_close_orphaned_ctrader_positions(records: dict) -> bool:
     return modified
 
 
+def _resolve_admin_chat_ids(raw_chat_id: str | None = None) -> list[str]:
+    """
+    Resolve private admin/operator chat ID(s) from TELEGRAM_CHAT_ID, strictly excluding
+    public/VIP channel handles (@...) or configured channel IDs so internal alerts never leak.
+    """
+    raw = (raw_chat_id if raw_chat_id is not None else TELEGRAM_CHAT_ID) or ""
+    if not raw:
+        return []
+    pub_low = (TELEGRAM_PUBLIC_CHAT_ID or "@ccrs_forex_signals").strip().lower()
+    vip_low = (TELEGRAM_VIP_CHAT_ID or "").strip().lower()
+    candidates = []
+    for part in raw.split(","):
+        c = part.strip()
+        if not c or c.startswith("@"):
+            continue
+        low = c.lower()
+        if pub_low and low == pub_low:
+            continue
+        if vip_low and low == vip_low:
+            continue
+        candidates.append(c)
+    if not candidates:
+        return []
+    private_dm_ids = [c for c in candidates if not c.startswith("-")]
+    return private_dm_ids if private_dm_ids else candidates
+
+
+def _get_primary_admin_chat_id() -> str:
+    ids = _resolve_admin_chat_ids()
+    return ids[0] if ids else ""
+
+
 def send_telegram_alert(
     text: str,
     max_retries: int = 3,
@@ -1654,10 +1750,8 @@ def send_telegram_alert(
 
     if specific_chat_id:
         target_chats = [specific_chat_id.strip()]
-    elif TELEGRAM_CHAT_ID:
-        target_chats = [c.strip() for c in TELEGRAM_CHAT_ID.split(",") if c.strip()]
     else:
-        target_chats = []
+        target_chats = _resolve_admin_chat_ids()
 
     if not target_chats:
         return False
@@ -1750,9 +1844,7 @@ def send_telegram_photo(
             bot_token=token
         )
 
-    target_chats = [specific_chat_id.strip()] if specific_chat_id else (
-        [c.strip() for c in TELEGRAM_CHAT_ID.split(",") if c.strip()] if TELEGRAM_CHAT_ID else []
-    )
+    target_chats = [specific_chat_id.strip()] if specific_chat_id else _resolve_admin_chat_ids()
     if not target_chats:
         return False
 
@@ -1852,9 +1944,7 @@ def send_telegram_poll(
         return False
 
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendPoll"
-    target_chats = [specific_chat_id.strip()] if specific_chat_id else (
-        [c.strip() for c in TELEGRAM_CHAT_ID.split(",") if c.strip()] if TELEGRAM_CHAT_ID else []
-    )
+    target_chats = [specific_chat_id.strip()] if specific_chat_id else _resolve_admin_chat_ids()
 
     if not target_chats:
         return False
@@ -2053,6 +2143,17 @@ def _safe_send_telegram_alert(
         return False
 
 
+def _is_personal_trade_broadcast_isolated() -> bool:
+    """Return True when personal prop-firm trades must NOT be broadcast to VIP/Public/Discord/social channels."""
+    if PRIVATE_PROP_ISOLATION_MODE or not ENABLE_COMMERCIAL_BROADCASTS:
+        return True
+    if ENABLE_CTRADER_EXECUTION and not is_ctrader_test_env():
+        explicit_comm = (os.environ.get("ENABLE_COMMERCIAL_BROADCASTS") or "").strip().lower()
+        if explicit_comm not in ("true", "1", "yes"):
+            return True
+    return False
+
+
 def broadcast_commercial_signal(sig: dict, state: dict, extra_footer: str = "", df: pd.DataFrame | None = None) -> dict:
     """
     Dual-Channel Commercial Signal Dispatcher:
@@ -2101,9 +2202,18 @@ def broadcast_commercial_signal(sig: dict, state: dict, extra_footer: str = "", 
                 logger.warning(f"Failed to generate chart for commercial signal: {e}")
 
     # 1. Dispatch to Admin / Owner Primary Chat (Unprotected copy for personal archive)
-    admin_id = TELEGRAM_CHAT_ID.split(",")[0].strip() if TELEGRAM_CHAT_ID else ""
+    admin_id = _get_primary_admin_chat_id()
     if admin_id and not admin_id.startswith("@"):
         results["admin_sent"] = _safe_send_telegram_photo(chart_bytes, admin_msg, specific_chat_id=admin_id, protect_content=False)
+
+    if _is_personal_trade_broadcast_isolated():
+        logger.info(
+            f"[Prop Isolation] Suppressed VIP/Public/Discord/social broadcasts for personal trade "
+            f"{sig.get('pair')} {sig.get('direction')} (Admin alert only)."
+        )
+        state["last_signal_time"] = now_utc.isoformat()
+        save_state(state)
+        return results
 
     # 2. Dispatch to VIP Private Channel (100% of signals, anti-forward content protection enabled)
     vip_chat = TELEGRAM_VIP_CHAT_ID or os.environ.get("TELEGRAM_VIP_CHAT_ID", "").strip()
@@ -2228,9 +2338,11 @@ def format_public_tp_celebration(
 def broadcast_trade_update(msg: str, protect_content: bool = True) -> dict:
     """Dispatches trade lifecycle updates (fills, trailing stops, breakeven) to Admin and VIP channels."""
     results = {"admin_sent": False, "vip_sent": False}
-    admin_id = TELEGRAM_CHAT_ID.split(",")[0].strip() if TELEGRAM_CHAT_ID else ""
+    admin_id = _get_primary_admin_chat_id()
     if admin_id and not admin_id.startswith("@"):
         results["admin_sent"] = _safe_send_telegram_alert(msg, specific_chat_id=admin_id, protect_content=False)
+    if _is_personal_trade_broadcast_isolated():
+        return results
     vip_chat = TELEGRAM_VIP_CHAT_ID or os.environ.get("TELEGRAM_VIP_CHAT_ID", "").strip()
     if vip_chat:
         vip_msg = msg + "\n\n🔒 <i>QuantFlow VIP Club Active Position Update</i>"
@@ -2288,12 +2400,19 @@ def broadcast_trade_exit(
                 logger.warning(f"Failed to generate TP celebration chart: {e}")
 
     # 1. Admin Chat
-    admin_id = TELEGRAM_CHAT_ID.split(",")[0].strip() if TELEGRAM_CHAT_ID else ""
+    admin_id = _get_primary_admin_chat_id()
     if admin_id and not admin_id.startswith("@"):
         if tp_chart_bytes:
             results["admin_sent"] = _safe_send_telegram_photo(tp_chart_bytes, base_msg, specific_chat_id=admin_id, protect_content=False)
         else:
             results["admin_sent"] = _safe_send_telegram_alert(base_msg, specific_chat_id=admin_id, protect_content=False)
+
+    if _is_personal_trade_broadcast_isolated():
+        logger.info(
+            f"[Prop Isolation] Suppressed VIP/Public/Discord/Reddit/social exit broadcasts for "
+            f"{trade.get('pair')} ({outcome}) (Admin exit alert only)."
+        )
+        return results
 
     # 2. VIP Channel (QuantFlow VIP Club)
     vip_chat = TELEGRAM_VIP_CHAT_ID or os.environ.get("TELEGRAM_VIP_CHAT_ID", "").strip()
@@ -2354,7 +2473,7 @@ def dispatch_tradingview_admin_pack(
       1. Real high-resolution TradingView Pro dark chart (real candles, Order Blocks, and levels).
       2. 1-Tap copyable Title, Clean Description (zero '#' or '*' syntax), and Tags.
     """
-    admin_id = TELEGRAM_CHAT_ID.split(",")[0].strip() if TELEGRAM_CHAT_ID else ""
+    admin_id = _get_primary_admin_chat_id()
     if not admin_id or admin_id.startswith("@"):
         return False
 
@@ -2433,7 +2552,7 @@ def dispatch_tradingview_outlook_admin_pack(
     to the Admin Telegram chat when there are no active trade setups.
     Includes a high-res 4H trend structure chart and 1-tap copyable TradingView Idea.
     """
-    admin_id = TELEGRAM_CHAT_ID.split(",")[0].strip() if TELEGRAM_CHAT_ID else ""
+    admin_id = _get_primary_admin_chat_id()
     if not admin_id or admin_id.startswith("@"):
         return False
 
@@ -4420,12 +4539,50 @@ def format_alert_message(sig: dict) -> str:
     risk_tier = sig.get("risk_tier")
     tier_tag = f" · {risk_tier}" if (risk_tier and risk_tier not in ("EXPLICIT", "FALLBACK", "ENV_RISK_PCT")) else ""
 
-    if lots is not None and risk_usd is not None:
+    digits = int(sig.get("digits") or PAIR_CONFIGS.get(pair, {}).get("digits") or (3 if "JPY" in pair else (2 if "XAU" in pair else 5)))
+    entry_val = float(sig["entry"])
+    sl_val = float(sig["stop_loss"])
+    tp_val = float(sig["take_profit"])
+    entry_str = f"{entry_val:.{digits}f}"
+    sl_str = f"{sl_val:.{digits}f}"
+    tp_str = f"{tp_val:.{digits}f}"
+    sl_pips_val = float(sig.get("sl_pips") or CANONICAL_STOP_LOSS_PIPS)
+    tp_pips_val = float(sig.get("tp_pips") or round(sl_pips_val * float(sig.get("rr", 1.50)), 1))
+
+    if lots is None or risk_usd is None:
+        try:
+            lots = calculate_position_size(equity, pct, sl_pips_val, pair, entry_val if entry_val > 0 else None)
+            risk_usd = calculate_monetary_risk(lots, sl_pips_val, pair, entry_val if entry_val > 0 else None)
+        except Exception:
+            lots = 0.0
+            risk_usd = budget_usd
+    else:
         lots = float(lots)
         risk_usd = float(risk_usd)
-        risk_line = f"• <b>Position Size:</b> <b>{lots:.2f} Lots</b> (<code>${risk_usd:.2f} USD</code> · ${equity:,.2f} Equity · {pct:.2f}% Risk{tier_tag})\n"
+
+    risk_line = f"• <b>Bot Position Size:</b> <b>{lots:.2f} Lots</b> (<code>${risk_usd:.2f} USD</code> · ${equity:,.2f} Equity · {pct:.2f}% Risk{tier_tag})\n"
+
+    manual_line = ""
+    if sig.get("manual_account_equity") is not None:
+        try:
+            manual_eq = float(sig.get("manual_account_equity") or 0.0)
+        except (TypeError, ValueError):
+            manual_eq = 0.0
     else:
-        risk_line = f"• <b>Position Size:</b> <b>0.50 Lots</b> (<code>${budget_usd:.2f} USD</code> · ${equity:,.2f} Equity · {pct:.2f}% Risk{tier_tag})\n"
+        raw_manual_eq = (os.environ.get("MANUAL_ACCOUNT_EQUITY") or "").strip()
+        manual_eq = float(raw_manual_eq) if raw_manual_eq else float(MANUAL_ACCOUNT_EQUITY)
+    if manual_eq > 0.0:
+        raw_manual_pct = (os.environ.get("MANUAL_RISK_PCT") or "").strip()
+        manual_pct = float(raw_manual_pct) if raw_manual_pct else float(MANUAL_RISK_PCT)
+        try:
+            manual_lots = calculate_position_size(manual_eq, manual_pct, sl_pips_val, pair, entry_val if entry_val > 0 else None)
+            manual_risk_usd = calculate_monetary_risk(manual_lots, sl_pips_val, pair, entry_val if entry_val > 0 else None)
+            manual_line = (
+                f"• <b>Manual Lot (${manual_eq:,.0f}):</b> <b>{manual_lots:.2f} Lots</b> "
+                f"(<code>${manual_risk_usd:.2f} USD</code> · {manual_pct:.2f}% Risk)\n"
+            )
+        except Exception:
+            pass
 
     # Broker Execution Status
     ctrader_line = ""
@@ -4448,10 +4605,11 @@ def format_alert_message(sig: dict) -> str:
         f"⏱ <b>Timeframe:</b> <b>{tf_label}</b>\n"
         f"━━━━━━━━━━━━━━━━━━\n\n"
         f"<b>📋 TRADE PARAMETERS</b>\n"
-        f"• <b>Live Entry:</b> <code>{sig['entry']}</code>\n"
-        f"• <b>Stop Loss:</b> <code>{sig['stop_loss']}</code> <i>({sl_sign}{sig['sl_pips']} pips · -1.00R)</i>\n"
-        f"• <b>Take Profit:</b> <code>{sig['take_profit']}</code> <i>({tp_sign}{sig['tp_pips']} pips · +{sig.get('rr', 1.50):.2f}R)</i>\n"
+        f"• <b>Live Entry:</b> <code>{entry_str}</code>\n"
+        f"• <b>Stop Loss:</b> <code>{sl_str}</code> <i>({sl_sign}{sl_pips_val:.1f} pips · -1.00R)</i>\n"
+        f"• <b>Take Profit:</b> <code>{tp_str}</code> <i>({tp_sign}{tp_pips_val:.1f} pips · +{sig.get('rr', 1.50):.2f}R)</i>\n"
         f"• <b>Risk / Reward:</b> <b>1 : {sig.get('rr', 1.50)}</b>\n"
+        f"{manual_line}"
         f"{risk_line}"
         f"{macro_line}"
         f"{ctrader_line}\n"
@@ -4461,19 +4619,68 @@ def format_alert_message(sig: dict) -> str:
     )
 
 
-def check_daily_circuit_breaker(records: dict, live_equity_info: Optional[dict] = None) -> tuple[bool, str]:
+def get_daily_reset_window(now_utc: Optional[datetime] = None) -> Tuple[str, datetime]:
+    """Compute current prop-firm trading day label and rollover boundary in UTC.
+
+    Precedence:
+    1. Explicit DAILY_RESET_HOUR_UTC (if non-zero, or pinned in env without DAILY_RESET_TIMEZONE).
+    2. Named server timezone DAILY_RESET_TIMEZONE (default 'Europe/Athens' = EET GMT+2 winter / EEST GMT+3 summer),
+       matching The5ers MT5/cTrader 00:00 server rollover across EU DST transitions automatically.
+    3. UTC 00:00 fallback.
+    """
+    if now_utc is None:
+        now_utc = datetime.now(timezone.utc)
+    elif now_utc.tzinfo is None:
+        now_utc = now_utc.replace(tzinfo=timezone.utc)
+    else:
+        now_utc = now_utc.astimezone(timezone.utc)
+
+    reset_hour = int(DAILY_RESET_HOUR_UTC)
+    tz_name = (DAILY_RESET_TIMEZONE or "").strip()
+    explicit_utc_hour_env = (os.environ.get("DAILY_RESET_HOUR_UTC") or "").strip()
+    explicit_tz_env = (os.environ.get("DAILY_RESET_TIMEZONE") or "").strip()
+
+    use_fixed_utc_hour = (reset_hour != 0) or (bool(explicit_utc_hour_env) and not explicit_tz_env)
+    if use_fixed_utc_hour:
+        reset_hour = reset_hour % 24
+        if now_utc.hour < reset_hour:
+            cycle_start_dt = (now_utc - timedelta(days=1)).replace(hour=reset_hour, minute=0, second=0, microsecond=0)
+        else:
+            cycle_start_dt = now_utc.replace(hour=reset_hour, minute=0, second=0, microsecond=0)
+        return cycle_start_dt.strftime("%Y-%m-%d"), cycle_start_dt
+
+    if tz_name and tz_name.upper() != "UTC":
+        try:
+            server_tz = ZoneInfo(tz_name)
+            local_now = now_utc.astimezone(server_tz)
+            local_midnight = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+            return local_now.strftime("%Y-%m-%d"), local_midnight.astimezone(timezone.utc)
+        except Exception as tz_err:
+            logger.warning(f"[Daily Reset] Invalid DAILY_RESET_TIMEZONE '{tz_name}' ({tz_err}); falling back to UTC.")
+
+    utc_midnight = now_utc.replace(hour=0, minute=0, second=0, microsecond=0)
+    return utc_midnight.strftime("%Y-%m-%d"), utc_midnight
+
+
+def check_daily_circuit_breaker(
+    records: dict,
+    live_equity_info: Optional[dict] = None,
+    now_utc: Optional[datetime] = None,
+) -> tuple[bool, str]:
     """Prop Firm Risk Safeguard (v3.3.0 ROP-03 Multi-Tier Optimized):
-    Monitors live equity drawdown and daily closed trades against prop firm limits.
+    Monitors live daily equity drawdown, static overall drawdown, and daily closed trades
+    against prop firm limits aligned with server midnight rollover.
     Returns: (is_tripped: bool, reason: str)
     """
-    now_utc = datetime.now(timezone.utc)
-
-    # 1. Align daily cycle date with DAILY_RESET_HOUR_UTC (broker rollover alignment)
-    reset_hour = DAILY_RESET_HOUR_UTC
-    if now_utc.hour < reset_hour:
-        cycle_date = (now_utc - timedelta(days=1)).strftime("%Y-%m-%d")
+    if now_utc is None:
+        now_utc = datetime.now(timezone.utc)
+    elif now_utc.tzinfo is None:
+        now_utc = now_utc.replace(tzinfo=timezone.utc)
     else:
-        cycle_date = now_utc.strftime("%Y-%m-%d")
+        now_utc = now_utc.astimezone(timezone.utc)
+
+    # 1. Align daily cycle date and start timestamp with broker server rollover
+    cycle_date, cycle_start_dt = get_daily_reset_window(now_utc)
 
     # 2. Track Daily Starting Equity Baseline (ROP-03)
     baseline = records.setdefault("daily_equity_baseline", {})
@@ -4490,7 +4697,7 @@ def check_daily_circuit_breaker(records: dict, live_equity_info: Optional[dict] 
         last_account_id = str(baseline.get("account_id", ""))
         starting_equity = float(baseline.get("starting_equity") or baseline.get("starting_balance") or 0.0)
 
-        # Re-initialize baseline if new calendar cycle, account switched, empty baseline, or large discrepancy with legacy baseline
+        # Re-initialize baseline if new server day, account switched, empty baseline, or large legacy discrepancy
         should_reset_baseline = (
             last_baseline_date != cycle_date or
             starting_equity <= 0.0 or
@@ -4510,7 +4717,7 @@ def check_daily_circuit_breaker(records: dict, live_equity_info: Optional[dict] 
         elif account_id and not last_account_id:
             baseline["account_id"] = account_id
 
-        # 3. Live Floating Equity Drawdown Check (ROP-03 Primary Guardrail)
+        # 3. Live Floating Equity Daily Drawdown Check (ROP-03 Primary Guardrail)
         starting_cap = float(baseline.get("starting_equity") or baseline.get("starting_balance") or current_equity)
         if starting_cap > 0:
             daily_dd_pct = max(0.0, (starting_cap - current_equity) / starting_cap * 100.0)
@@ -4520,13 +4727,23 @@ def check_daily_circuit_breaker(records: dict, live_equity_info: Optional[dict] 
                     f"Bot Halt Limit {BOT_HALT_DAILY_LOSS_PCT:.1f}%). Standing down to protect {FIRM_DAILY_LOSS_LIMIT_PCT:.1f}% firm limit."
                 )
 
-    # Determine exact cycle window bounds based on reset_hour
-    if reset_hour == 0:
-        cycle_start_dt = now_utc.replace(hour=0, minute=0, second=0, microsecond=0)
-    elif now_utc.hour >= reset_hour:
-        cycle_start_dt = now_utc.replace(hour=reset_hour, minute=0, second=0, microsecond=0)
-    else:
-        cycle_start_dt = (now_utc - timedelta(days=1)).replace(hour=reset_hour, minute=0, second=0, microsecond=0)
+        # 3b. Static Overall Max Drawdown Guardrail (e.g., The5ers High Stakes 10.0% static stop-out -> 8.0% halt)
+        if BOT_HALT_TOTAL_DD_PCT > 0:
+            init_override = _lookup_account_env_override("INITIAL_BALANCES", account_id or None)
+            raw_init = init_override if init_override is not None else (os.environ.get("INITIAL_BALANCE") or "")
+            try:
+                configured_init = float(raw_init) if str(raw_init).strip() else 0.0
+            except ValueError:
+                configured_init = 0.0
+            initial_cap = infer_prop_initial_balance(current_equity, configured_init)
+            if initial_cap > 0:
+                total_dd_pct = max(0.0, (initial_cap - current_equity) / initial_cap * 100.0)
+                if total_dd_pct >= BOT_HALT_TOTAL_DD_PCT:
+                    return True, (
+                        f"Prop Firm Total Drawdown Guardrail Triggered (Current Total DD: {total_dd_pct:.2f}% >= "
+                        f"Bot Halt Limit {BOT_HALT_TOTAL_DD_PCT:.1f}% vs Initial ${initial_cap:,.2f}). "
+                        f"Standing down to protect {FIRM_TOTAL_DD_LIMIT_PCT:.1f}% firm limit."
+                    )
 
     def is_in_current_cycle(closed_at_str: str) -> bool:
         if not closed_at_str:
@@ -4826,7 +5043,7 @@ def run_high_quality_ict_sleeve_cycle(
         telemetry["signals_generated"] += 1
 
         # Dispatch Personal Bot Signal + Chart to Admin Telegram (VIP/Public remain managed by dispatch_nonvip_ict_signals)
-        admin_id = TELEGRAM_CHAT_ID.split(",")[0].strip() if TELEGRAM_CHAT_ID else ""
+        admin_id = _get_primary_admin_chat_id()
         if admin_id and not admin_id.startswith("@"):
             chart_bytes = None
             if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
@@ -5256,6 +5473,8 @@ def _execute_scan_cycle_body():
                     sig["drawdown_pct"] = active_risk_meta.get("dd_pct")
                     sig["is_trading_allowed"] = is_trading_allowed
                     sig["access_rights_name"] = access_rights_name
+                    if records.get("manual_account_equity"):
+                        sig["manual_account_equity"] = float(records["manual_account_equity"])
 
                     # Stage 2 Automated Prop Execution (cTrader Multi-Account Engine)
                     target_accounts = get_target_account_ids()
@@ -5395,7 +5614,7 @@ def _execute_scan_cycle_body():
             logger.warning(f"[ICT Quality Sleeve] Non-critical error: {ict_sleeve_err}")
 
     # Isolated High-Frequency Non-VIP ICT Liquidity Sweep Engine (Public Telegram + Discord #free-signals ONLY)
-    if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
+    if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules) and not _is_personal_trade_broadcast_isolated():
         try:
             from core.engine.nonvip_ict_sweeper import (
                 dispatch_nonvip_ict_signals,
@@ -5532,7 +5751,7 @@ if __name__ == "__main__":
     elif len(sys.argv) > 1 and sys.argv[1] in ("--contents", "--social", "--marketing-pack", "--tv", "--outlook"):
         cmd = sys.argv[1]
         pair_arg = sys.argv[2].upper() if len(sys.argv) > 2 else None
-        admin_id = TELEGRAM_CHAT_ID.split(",")[0].strip() if TELEGRAM_CHAT_ID else ""
+        admin_id = _get_primary_admin_chat_id()
 
         if cmd == "--outlook" or (pair_arg and pair_arg == "OUTLOOK"):
             target_pair = pair_arg if (pair_arg and pair_arg != "OUTLOOK") else (sys.argv[2].upper() if cmd == "--outlook" and len(sys.argv) > 2 else "EURUSD")

@@ -26,10 +26,10 @@ Proprietary trading firms employ advanced risk surveillance systems (such as *Ri
 | Prop Firm Ban Vector | Risk Desk Detection Mechanism | Bot Automatic Defensive Shield | Code Implementation |
 | :--- | :--- | :--- | :--- |
 | **1. Copy Trading Detection** | Inspects order ticket `comment` and `label` for public EA signatures or shared text. | **Stealth Order Mode:** Submits clean orders with zero comments or labels by default. Completely indistinguishable from human manual trades on cTrader Web/Mobile. Custom stealth comment is optional (`CTRADER_ORDER_COMMENT`). | `core/ctrader_executor.py` |
-| **2. News Trading Bans** | Scans trade open/close timestamps against economic calendar release times. | **Automated News Blackout:** Real-time Forex Factory calendar feed automatically halts fresh Forex and Gold entries within $\pm 30$ minutes of high-impact (Red Folder) releases. | `core/news_filter.py`, `market_scanner.py`, `satellite/market_scanner_gold.py` |
-| **3. Weekend Holding Rule** | Flags positions held after Friday market close. | **Friday Hard Cutoffs:** Forex fresh entries halt at 12:00 UTC Friday (`FRIDAY_ENTRY_CUTOFF_HOUR_UTC = 12`). Gold fresh entries halt at 16:00 UTC, and any open Gold positions are automatically closed flat before the weekend. | `core/config.py`, `satellite/gold_config.py`, `satellite/market_scanner_gold.py` |
-| **4. Daily Loss Limit Breach** | Calculates peak daily equity drop against 4.0%–5.0% limit. | **Daily Loss Circuit Breaker:** Hard-stops all fresh trading for the day if 2 stop-outs occur or daily loss reaches $-2.00$R. At 0.50% risk, max daily loss is capped at **$-1.00\%$** (leaving 75% safety buffer from 4% limit). | `core/config.py`, `satellite/gold_config.py` |
-| **5. Max Overall Drawdown** | Trailing equity breach against 8.0%–10.0% ceiling. | **Dynamic Lot Sizing & Correlation Interlock:** Strict lot flooring prevents budget over-allocation. Max concurrent USD exposure capped at 2 positions across both Forex and Gold ledgers. Max portfolio floating risk is $1.0\% - 2.0\%$. | `core/instrument_validator.py`, `satellite/gold_validator.py` |
+| **2. News Trading Bans** | Scans trade open/close timestamps against economic calendar release times. | **Automated News Blackout + Exit Shield:** Real-time Forex Factory calendar feed halts fresh entries within $\pm 30$ min ($\pm 45$ min Flash PMI; fails closed if cache >24h stale/unavailable) **and** defers active broker closes/SL-TP edits (`DEFERRED_NEWS_WINDOW`) within $\pm 5$ min via `is_news_exit_blocked` (covering The5ers High Stakes $\pm 2$m rule while letting passive server SL/TP execute). | `core/news_filter.py`, `market_scanner.py` |
+| **3. Weekend Holding Rule** | Flags positions held after Friday market close. | **Friday Hard Cutoffs:** Forex fresh entries halt at 12:00 UTC Friday (`FRIDAY_ENTRY_CUTOFF_HOUR_UTC = 12`), and open positions liquidate before weekend (`FRIDAY_MARKET_FLAT_HOUR_UTC = 20`). | `core/config.py`, `market_scanner.py` |
+| **4. Daily Loss Limit Breach** | Calculates peak daily equity drop against 4.0%–5.0% limit at server midnight (`GMT+2`/`GMT+3`). | **Daily Loss Circuit Breaker + Server Rollover:** Aligns `max(balance, equity)` baseline and closed-trade rollover to `DAILY_RESET_TIMEZONE="Europe/Athens"` (`00:00` EET/EEST), halts at `BOT_HALT_DAILY_LOSS_PCT=2.5%` (half of 5% limit) or 2 losses / $-2.00$R (`-1.00%` at `0.50%` risk). | `core/config.py`, `market_scanner.py` |
+| **5. Max Overall Drawdown** | Trailing or static equity breach against 8.0%–10.0% ceiling. | **Static Total DD Guard + Dynamic Sizing:** Hard-stops trading at `BOT_HALT_TOTAL_DD_PCT=8.0%` below `INITIAL_BALANCE` (2% buffer before 10% termination), caps unprotected slots at 3 and same-side USD exposure at 1, and floors micro-lots strictly inside budget. | `core/config.py`, `core/instrument_validator.py`, `market_scanner.py` |
 | **6. Latency Arbitrage / Scalping** | Flags trades held for under 30–60 seconds. | **Institutional Swing Horizon:** Operates exclusively on completed 15M (Forex) and 1H (Gold) bars. Average holding duration is 4 to 18 hours (max 48 hours). Zero high-frequency or tick scalping. | `market_scanner.py`, `satellite/market_scanner_gold.py` |
 | **7. Martingale / Grid Rules** | Flags progressive lot sizing or grid accumulation during drawdowns. | **Zero Martingale Architecture:** Exactly 1 trade per pair and maximum 1 trade on Gold. Fixed risk budget calculated strictly before order placement. Zero averaging down. | `core/instrument_validator.py` |
 | **8. Rollover Spread Blowouts** | Extreme spreads during 21:00–23:00 UTC cause slippage and immediate stop-out. | **Automated Rollover Blackout:** Fresh entries are strictly suppressed between 20:30 and 22:30 UTC for Gold and 21:00 to 23:00 UTC for Forex. | `satellite/gold_validator.py`, `market_scanner.py` |
@@ -80,17 +80,23 @@ In your GitHub repository, go to **Settings ➔ Secrets and variables ➔ Action
 | `CTRADER_CLIENT_ID` | `1234_abcdef...` | Your cTrader Open API Client ID. |
 | `CTRADER_CLIENT_SECRET` | `secret_...` | Your cTrader Open API Client Secret. |
 | `CTRADER_ACCESS_TOKEN` | `token_...` | Your cTrader User Access Token. |
-| `CTRADER_ACCOUNT_ID` | `87654321` | Your numeric cTrader Trading Account ID. |
+| `CTRADER_REFRESH_TOKEN` | `refresh_...` | 30-day refresh token for automatic `ProtoOARefreshTokenReq` renewal. |
+| `CTRADER_ACCOUNT_ID` | `87654321` | Your exact pinned numeric cTrader Trading Account ID (`auto` disabled). |
+| `CTRADER_PROXY` | `socks5://user:pass@ip:1080` | Static single-region proxy (required on GitHub Actions when `REQUIRE_STATIC_PROXY=true`). |
+| `REQUIRE_STATIC_PROXY` | `true` | Fails closed if `CTRADER_PROXY` is unset on cloud runners. |
+| `PRIVATE_PROP_ISOLATION_MODE` | `true` | Suppresses all VIP/Public/Discord/social trade broadcasts for personal prop trades. |
 | `ACCOUNT_EQUITY` | `5000.0` | Your exact account balance / equity. |
-| `RISK_PCT` | `0.50` | Recommended 0.50% for challenges. |
+| `INITIAL_BALANCE` | `5000.0` | Starting challenge balance for the 8.0% static total DD halt. |
+| `RISK_PCT` | `0.50` | Recommended 0.50% for High Stakes challenges. |
 | `CTRADER_ORDER_COMMENT` | *(Leave Empty)* | Submits clean orders with zero tags (looks manual). |
 
-### Step 3: Verify Pre-Flight Surveillance
-1. In GitHub Actions, click **"24/7 Cloud Market Scanner"** ➔ **"Run workflow"**.
-2. Inspect the run logs to ensure:
-   - Secrets validated: `cTrader credentials and Access Token verified present in GitHub Secrets.`
+### Step 3: Make Repository Private & Verify Pre-Flight Surveillance
+1. Confirm your GitHub repository visibility is **Private** (prevents public Actions logs and journal commits from exposing live trades).
+2. In GitHub Actions, click **"24/7 Cloud Market Scanner"** ➔ **"Run workflow"**.
+3. Inspect the run logs to ensure:
+   - Secrets validated: `cTrader credentials, Access Token, explicit Account ID, and Static Proxy verified present in GitHub Secrets.`
    - Market scan completes with clean exit codes.
-   - Initial signals and alerts appear on Telegram.
+   - Alerts appear strictly in your private Admin Telegram chat (`TELEGRAM_CHAT_ID`).
 
 ---
 

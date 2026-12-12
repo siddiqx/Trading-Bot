@@ -13,6 +13,7 @@ Features:
 import os
 import sys
 import json
+import re
 import socket
 import ssl
 import struct
@@ -34,6 +35,7 @@ CTRADER_ENV = os.environ.get("CTRADER_ENV", "demo").lower()
 CTRADER_CLIENT_ID = (os.environ.get("CTRADER_CLIENT_ID") or "").strip()
 CTRADER_CLIENT_SECRET = (os.environ.get("CTRADER_CLIENT_SECRET") or "").strip()
 CTRADER_ACCESS_TOKEN = (os.environ.get("CTRADER_ACCESS_TOKEN") or "").strip()
+CTRADER_REFRESH_TOKEN = (os.environ.get("CTRADER_REFRESH_TOKEN") or "").strip()
 CTRADER_ACCOUNT_ID = (os.environ.get("CTRADER_ACCOUNT_ID") or "").strip()
 CTRADER_ACCOUNT_IDS = (os.environ.get("CTRADER_ACCOUNT_IDS") or "").strip()
 ENABLE_CTRADER_EXECUTION = os.environ.get("ENABLE_CTRADER_EXECUTION", "false").lower() in ("true", "1", "yes")
@@ -90,11 +92,12 @@ def has_valid_credentials() -> bool:
     """Check whether all required cTrader credentials are provided."""
     raw_acc_ids = (os.environ.get("CTRADER_ACCOUNT_IDS") or CTRADER_ACCOUNT_IDS).strip()
     raw_acc_id = (os.environ.get("CTRADER_ACCOUNT_ID") or CTRADER_ACCOUNT_ID).strip()
+    auto_opt_in = os.environ.get("ENABLE_CTRADER_AUTO_DISCOVERY", "false").lower() in ("true", "1", "yes")
     return bool(
         CTRADER_CLIENT_ID and
         CTRADER_CLIENT_SECRET and
         CTRADER_ACCESS_TOKEN and
-        (raw_acc_id or raw_acc_ids or os.environ.get("ENABLE_CTRADER_AUTO_DISCOVERY", "true").lower() in ("true", "1", "yes"))
+        (raw_acc_id or raw_acc_ids or auto_opt_in)
     )
 
 
@@ -113,16 +116,353 @@ def is_test_environment() -> bool:
     return False
 
 
+_BROKER_SYMBOL_MAP_CACHE: Dict[Tuple[str, int], Dict[str, Any]] = {}
+_BROKER_SYMBOL_CACHE_TTL_SEC: float = 3600.0
+
+
+def normalize_ctrader_symbol(pair: str, strip_broker_suffix: bool = False) -> str:
+    """Normalize pair/broker symbol names (e.g. 'EUR/USD', 'EURUSD=X', 'EURUSD.pro') to canonical uppercase."""
+    if not pair or not isinstance(pair, str):
+        return ""
+    clean = pair.strip().upper()
+    if ":" in clean:
+        clean = clean.split(":", 1)[-1]
+    clean = clean.replace("=X", "").replace("/", "").replace("_", "")
+    if clean in ("GC=F", "GCF", "GOLD", "XAU"):
+        return "XAUUSD"
+    if strip_broker_suffix:
+        clean = re.sub(r"[.#\-].*$", "", clean)
+        if clean in ("GC=F", "GCF", "GOLD", "XAU"):
+            return "XAUUSD"
+    return clean
+
+
+def _parse_env_symbol_map() -> Tuple[bool, Dict[str, int]]:
+    """Parse explicit CTRADER_SYMBOL_MAP JSON override when configured.
+
+    Returns (is_configured, normalized_symbol_to_id_map).
+    """
+    raw = (os.environ.get("CTRADER_SYMBOL_MAP") or "").strip()
+    if not raw:
+        return False, {}
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            out: Dict[str, int] = {}
+            for k, v in parsed.items():
+                norm_k = normalize_ctrader_symbol(str(k))
+                if norm_k:
+                    out[norm_k] = int(v)
+            return True, out
+    except Exception as ex:
+        logger.error(f"[cTrader Symbols] Invalid CTRADER_SYMBOL_MAP JSON: {ex}")
+    return True, {}
+
+
+def _parse_symbols_list_response(symbols_pb: Any) -> Dict[str, int]:
+    """Build canonical symbol -> broker symbolId map from ProtoOASymbolsListRes.symbol."""
+    exact_matches: Dict[str, int] = {}
+    suffixed_matches: Dict[str, int] = {}
+
+    for sym in symbols_pb or []:
+        if hasattr(sym, "HasField") and sym.HasField("enabled") and not sym.enabled:
+            continue
+        raw_name = str(getattr(sym, "symbolName", "") or "").strip()
+        sym_id = int(getattr(sym, "symbolId", 0) or 0)
+        if not raw_name or sym_id <= 0:
+            continue
+
+        exact_norm = normalize_ctrader_symbol(raw_name, strip_broker_suffix=False)
+        if exact_norm and exact_norm not in exact_matches:
+            exact_matches[exact_norm] = sym_id
+
+        base_norm = normalize_ctrader_symbol(raw_name, strip_broker_suffix=True)
+        if base_norm and base_norm not in suffixed_matches:
+            suffixed_matches[base_norm] = sym_id
+
+    merged = dict(suffixed_matches)
+    merged.update(exact_matches)
+    return merged
+
+
+def _query_symbols_over_socket(
+    s: Any,
+    client_id: str,
+    client_secret: str,
+    access_token: str,
+    account_id: int,
+) -> Dict[str, int]:
+    """Query enabled broker symbol definitions via ProtoOASymbolsListReq over an open TLS socket."""
+    from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOAPayloadType
+    from ctrader_open_api.messages.OpenApiMessages_pb2 import (
+        ProtoOAApplicationAuthReq,
+        ProtoOAAccountAuthReq,
+        ProtoOASymbolsListReq,
+        ProtoOASymbolsListRes,
+        ProtoOAErrorRes,
+    )
+
+    app_req = ProtoOAApplicationAuthReq()
+    app_req.clientId = client_id
+    app_req.clientSecret = client_secret
+    app_res = _send_tls_frame(s, ProtoOAPayloadType.PROTO_OA_APPLICATION_AUTH_REQ, app_req)
+    if not app_res or app_res[0] != ProtoOAPayloadType.PROTO_OA_APPLICATION_AUTH_RES:
+        if app_res and app_res[0] == ProtoOAPayloadType.PROTO_OA_ERROR_RES:
+            err = ProtoOAErrorRes()
+            err.ParseFromString(app_res[1])
+            logger.warning(f"[cTrader Symbols] App Auth Error: {err.errorCode} - {err.description}")
+        return {}
+
+    acc_req = ProtoOAAccountAuthReq()
+    acc_req.ctidTraderAccountId = int(account_id)
+    acc_req.accessToken = access_token
+    acc_res = _send_tls_frame(s, ProtoOAPayloadType.PROTO_OA_ACCOUNT_AUTH_REQ, acc_req)
+    if not acc_res or acc_res[0] != ProtoOAPayloadType.PROTO_OA_ACCOUNT_AUTH_RES:
+        if acc_res and acc_res[0] == ProtoOAPayloadType.PROTO_OA_ERROR_RES:
+            err = ProtoOAErrorRes()
+            err.ParseFromString(acc_res[1])
+            logger.warning(f"[cTrader Symbols] Account Auth Error: {err.errorCode} - {err.description}")
+        return {}
+
+    sym_req = ProtoOASymbolsListReq()
+    sym_req.ctidTraderAccountId = int(account_id)
+    sym_req.includeArchivedSymbols = False
+    sym_res = _send_tls_frame(s, ProtoOAPayloadType.PROTO_OA_SYMBOLS_LIST_REQ, sym_req)
+    if not sym_res or sym_res[0] != ProtoOAPayloadType.PROTO_OA_SYMBOLS_LIST_RES:
+        if sym_res and sym_res[0] == ProtoOAPayloadType.PROTO_OA_ERROR_RES:
+            err = ProtoOAErrorRes()
+            err.ParseFromString(sym_res[1])
+            logger.warning(f"[cTrader Symbols] SymbolsList Error: {err.errorCode} - {err.description}")
+        return {}
+
+    parsed = ProtoOASymbolsListRes()
+    parsed.ParseFromString(sym_res[1])
+    return _parse_symbols_list_response(parsed.symbol)
+
+
+def fetch_broker_symbol_map(
+    account_id: int,
+    env: Optional[str] = None,
+    timeout: float = 8.0,
+    force_refresh: bool = False,
+) -> Dict[str, int]:
+    """Fetch and cache live broker symbolId mappings for an account via ProtoOASymbolsListReq."""
+    if not account_id:
+        return {}
+    if is_test_environment() and not os.environ.get("TEST_REAL_SOCKET"):
+        return {}
+
+    env_name = (env or os.environ.get("CTRADER_ENV") or CTRADER_ENV).strip().lower()
+    if env_name not in ("demo", "live"):
+        logger.error(f"[cTrader Symbols] Invalid CTRADER_ENV={env_name!r}; expected 'demo' or 'live'.")
+        return {}
+
+    cache_key = (env_name, int(account_id))
+    now = time.time()
+    cached = _BROKER_SYMBOL_MAP_CACHE.get(cache_key)
+    if not force_refresh and cached and (now - cached["ts"] < _BROKER_SYMBOL_CACHE_TTL_SEC):
+        return dict(cached["symbols"])
+
+    client_id = (os.environ.get("CTRADER_CLIENT_ID") or CTRADER_CLIENT_ID).strip()
+    client_secret = (os.environ.get("CTRADER_CLIENT_SECRET") or CTRADER_CLIENT_SECRET).strip()
+    access_token = (os.environ.get("CTRADER_ACCESS_TOKEN") or CTRADER_ACCESS_TOKEN).strip()
+    if not (client_id and client_secret and access_token):
+        return {}
+
+    host = CTRADER_HOSTS.get(env_name, "demo.ctraderapi.com")
+    try:
+        with create_connected_tls_socket(host, CTRADER_PORT, timeout) as s:
+            symbol_map = _query_symbols_over_socket(s, client_id, client_secret, access_token, int(account_id))
+            if symbol_map:
+                _BROKER_SYMBOL_MAP_CACHE[cache_key] = {"ts": now, "symbols": dict(symbol_map)}
+                core_preview = {k: symbol_map[k] for k in ("EURUSD", "USDCAD", "USDCHF", "AUDUSD") if k in symbol_map}
+                logger.info(f"[cTrader Symbols] Verified broker symbols for #{account_id} ({env_name}): {core_preview}")
+            return symbol_map
+    except Exception as ex:
+        logger.warning(f"[cTrader Symbols] Failed querying ProtoOASymbolsListReq for #{account_id}: {ex}")
+        return {}
+
+
+def resolve_broker_symbol_id(
+    pair: str,
+    account_id: Optional[int] = None,
+    env: Optional[str] = None,
+    require_live_lookup: bool = False,
+) -> Optional[int]:
+    """Resolve symbolId safely: explicit CTRADER_SYMBOL_MAP -> live broker ProtoOASymbolsListReq -> fallback (non-live)."""
+    clean = normalize_ctrader_symbol(pair, strip_broker_suffix=True)
+    if not clean:
+        return None
+
+    env_configured, env_map = _parse_env_symbol_map()
+    if env_configured:
+        return env_map.get(clean)
+
+    if require_live_lookup:
+        if not account_id:
+            return None
+        broker_map = fetch_broker_symbol_map(account_id=int(account_id), env=env)
+        return broker_map.get(clean)
+
+    return SYMBOL_MAP.get(clean)
+
+
 def get_symbol_id(pair: str) -> Optional[int]:
     """Resolve currency pair or commodity symbol to cTrader integer symbol ID."""
-    clean = (
-        pair.replace("=X", "")
-        .replace("/", "")
-        .replace("GC=F", "XAUUSD")
-        .replace("GOLD", "XAUUSD")
-        .upper()
-    )
+    clean = normalize_ctrader_symbol(pair, strip_broker_suffix=True)
+    env_configured, env_map = _parse_env_symbol_map()
+    if env_configured:
+        return env_map.get(clean)
     return SYMBOL_MAP.get(clean)
+
+
+def _get_access_token() -> str:
+    """Return latest cTrader access token from environment or module cache."""
+    return (os.environ.get("CTRADER_ACCESS_TOKEN") or CTRADER_ACCESS_TOKEN).strip()
+
+
+def _get_refresh_token() -> str:
+    """Return latest cTrader refresh token from environment or module cache."""
+    return (os.environ.get("CTRADER_REFRESH_TOKEN") or CTRADER_REFRESH_TOKEN).strip()
+
+
+def is_static_proxy_required() -> bool:
+    """Return True when live cTrader connections must fail closed without CTRADER_PROXY."""
+    raw = (os.environ.get("REQUIRE_STATIC_PROXY") or "").strip().lower()
+    if raw in ("true", "1", "yes"):
+        return True
+    if raw in ("false", "0", "no"):
+        return False
+    return (os.environ.get("GITHUB_ACTIONS") or "").strip().lower() == "true"
+
+
+def _is_token_expired_error(error_code: Optional[str], description: Optional[str]) -> bool:
+    """Return True when Spotware error payload indicates an expired or invalid OAuth access token."""
+    combined = f"{error_code or ''} {description or ''}".upper()
+    return any(
+        needle in combined
+        for needle in (
+            "TOKEN_EXPIRED",
+            "ACCESS_TOKEN",
+            "INVALID_TOKEN",
+            "OAUTH_TOKEN",
+            "CH_ACCESS_TOKEN_INVALID",
+            "TOKEN",
+        )
+    )
+
+
+def _persist_refreshed_tokens_locally(access_token: str, refresh_token: Optional[str]) -> None:
+    """Update local .env with rotated OAuth tokens outside CI and pytest (never logs token values)."""
+    if (
+        is_test_environment()
+        or os.environ.get("PYTEST_CURRENT_TEST")
+        or (os.environ.get("GITHUB_ACTIONS") or "").strip().lower() == "true"
+    ):
+        return
+    env_path = os.path.join(os.getcwd(), ".env")
+    if not os.path.exists(env_path):
+        return
+    try:
+        with open(env_path, "r", encoding="utf-8") as f:
+            lines = f.readlines()
+        new_lines = [
+            l for l in lines
+            if not l.startswith("CTRADER_ACCESS_TOKEN=")
+            and not (refresh_token and l.startswith("CTRADER_REFRESH_TOKEN="))
+        ]
+        new_lines.append(f"CTRADER_ACCESS_TOKEN={access_token}\n")
+        if refresh_token:
+            new_lines.append(f"CTRADER_REFRESH_TOKEN={refresh_token}\n")
+        tmp_path = f"{env_path}.tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            f.writelines(new_lines)
+        os.replace(tmp_path, env_path)
+    except Exception as ex:
+        logger.warning(f"[cTrader Auth] Could not persist refreshed token to .env: {ex}")
+
+
+def refresh_ctrader_access_token(
+    refresh_token: Optional[str] = None,
+    env: Optional[str] = None,
+    timeout: float = 10.0,
+) -> Dict[str, Any]:
+    """Exchange CTRADER_REFRESH_TOKEN for a fresh cTrader access token via ProtoOARefreshTokenReq."""
+    global CTRADER_ACCESS_TOKEN, CTRADER_REFRESH_TOKEN
+    rt = (refresh_token or _get_refresh_token()).strip()
+    if not rt:
+        return {"status": "MISSING_REFRESH_TOKEN", "error": "CTRADER_REFRESH_TOKEN is not configured"}
+
+    client_id = (os.environ.get("CTRADER_CLIENT_ID") or CTRADER_CLIENT_ID).strip()
+    client_secret = (os.environ.get("CTRADER_CLIENT_SECRET") or CTRADER_CLIENT_SECRET).strip()
+    if not client_id or not client_secret:
+        return {"status": "MISSING_CREDENTIALS", "error": "CTRADER_CLIENT_ID/CTRADER_CLIENT_SECRET missing"}
+
+    env_name = (env or os.environ.get("CTRADER_ENV") or CTRADER_ENV).strip().lower()
+    if env_name not in CTRADER_HOSTS:
+        return {"status": "ERROR", "error": f"Invalid CTRADER_ENV={env_name!r}"}
+    host = CTRADER_HOSTS[env_name]
+
+    try:
+        from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOAPayloadType
+        from ctrader_open_api.messages.OpenApiMessages_pb2 import (
+            ProtoOAApplicationAuthReq,
+            ProtoOARefreshTokenReq,
+            ProtoOARefreshTokenRes,
+            ProtoOAErrorRes,
+        )
+
+        with create_connected_tls_socket(host, CTRADER_PORT, timeout) as s:
+            app_req = ProtoOAApplicationAuthReq()
+            app_req.clientId = client_id
+            app_req.clientSecret = client_secret
+            app_res = _send_tls_frame(s, ProtoOAPayloadType.PROTO_OA_APPLICATION_AUTH_REQ, app_req)
+            if not app_res or app_res[0] != ProtoOAPayloadType.PROTO_OA_APPLICATION_AUTH_RES:
+                err_desc = "App auth failed"
+                if app_res and app_res[0] == ProtoOAPayloadType.PROTO_OA_ERROR_RES:
+                    err = ProtoOAErrorRes()
+                    err.ParseFromString(app_res[1])
+                    err_desc = f"{err.errorCode}: {err.description}"
+                return {"status": "AUTH_FAILED", "error": err_desc}
+
+            ref_req = ProtoOARefreshTokenReq()
+            ref_req.refreshToken = rt
+            ref_res = _send_tls_frame(s, ProtoOAPayloadType.PROTO_OA_REFRESH_TOKEN_REQ, ref_req)
+            if not ref_res or ref_res[0] != ProtoOAPayloadType.PROTO_OA_REFRESH_TOKEN_RES:
+                err_desc = "Refresh token request rejected"
+                if ref_res and ref_res[0] == ProtoOAPayloadType.PROTO_OA_ERROR_RES:
+                    err = ProtoOAErrorRes()
+                    err.ParseFromString(ref_res[1])
+                    err_desc = f"{err.errorCode}: {err.description}"
+                return {"status": "REFRESH_FAILED", "error": err_desc}
+
+            parsed = ProtoOARefreshTokenRes()
+            parsed.ParseFromString(ref_res[1])
+            new_access = str(getattr(parsed, "accessToken", "") or "").strip()
+            new_refresh = str(getattr(parsed, "refreshToken", "") or "").strip()
+            expires_in = int(getattr(parsed, "expiresIn", 0) or 0)
+            if not new_access:
+                return {"status": "REFRESH_FAILED", "error": "Empty accessToken in ProtoOARefreshTokenRes"}
+
+            CTRADER_ACCESS_TOKEN = new_access
+            os.environ["CTRADER_ACCESS_TOKEN"] = new_access
+            if new_refresh:
+                CTRADER_REFRESH_TOKEN = new_refresh
+                os.environ["CTRADER_REFRESH_TOKEN"] = new_refresh
+            _persist_refreshed_tokens_locally(new_access, new_refresh or None)
+
+            logger.info(
+                f"[cTrader Auth] Refreshed OAuth access token in-process "
+                f"(expires_in={expires_in}s, rotated_refresh={bool(new_refresh)})."
+            )
+            return {
+                "status": "REFRESHED",
+                "expires_in": expires_in,
+                "has_new_refresh_token": bool(new_refresh),
+            }
+    except Exception as ex:
+        logger.error(f"[cTrader Auth] Token refresh failed: {ex}")
+        return {"status": "ERROR", "error": str(ex)}
 
 
 def create_connected_tls_socket(host: str, port: int, timeout: float = 10.0) -> ssl.SSLSocket:
@@ -133,6 +473,14 @@ def create_connected_tls_socket(host: str, port: int, timeout: float = 10.0) -> 
     a single, fixed, static IP address for prop firm anti-ban compliance.
     """
     proxy_url = (os.environ.get("CTRADER_PROXY") or os.environ.get("ALL_PROXY") or "").strip()
+    if not proxy_url and is_static_proxy_required():
+        logger.error(
+            "[PROXY] REQUIRE_STATIC_PROXY is active (or running on GitHub Actions) "
+            "but CTRADER_PROXY is empty. Refusing unproxied direct connection (fail-closed)."
+        )
+        raise ConnectionError(
+            "Static proxy required (REQUIRE_STATIC_PROXY=true) but CTRADER_PROXY is not configured."
+        )
     ctx = ssl.create_default_context()
 
     if proxy_url:
@@ -361,26 +709,42 @@ def query_authorized_accounts(timeout: float = 8.0) -> List[Dict[str, Any]]:
 
 
 def get_target_account_ids(auto_discover: bool = True, force_refresh: bool = False) -> List[int]:
-    """Resolve target cTrader account IDs.
+    """Resolve target cTrader account IDs with fail-closed account pinning.
 
     Resolution hierarchy:
     1. Explicit CTRADER_ACCOUNT_IDS env var (e.g. "49700506, 12345678")
-    2. Dynamic auto-discovery via cTrader Open API token (when CTRADER_ACCOUNT_IDS is "auto" or empty)
-    3. Fallback to single configured CTRADER_ACCOUNT_ID
+    2. Explicit pinned CTRADER_ACCOUNT_ID (prevents leaking trades to unrelated accounts on same cTID)
+    3. Dynamic auto-discovery ONLY when explicitly opted in via CTRADER_ACCOUNT_IDS="auto"
+       or ENABLE_CTRADER_AUTO_DISCOVERY="true"
     """
     raw_env = (os.environ.get("CTRADER_ACCOUNT_IDS") or CTRADER_ACCOUNT_IDS).strip()
+    auto_tokens = ("auto", "true", "all", "discover")
 
     # 1. Explicit comma-separated list of IDs
-    if raw_env and raw_env.lower() not in ("auto", "true", "all", "discover"):
+    if raw_env and raw_env.lower() not in auto_tokens:
         try:
             ids = [int(x.strip()) for x in raw_env.split(",") if x.strip().isdigit()]
             if ids:
                 return ids
         except Exception as ex:
             logger.warning(f"Failed parsing CTRADER_ACCOUNT_IDS='{raw_env}': {ex}")
+        logger.error(f"[cTrader Target Guard] Invalid CTRADER_ACCOUNT_IDS={raw_env!r}; refusing auto-discovery fallback (fail-closed).")
+        return []
 
-    # 2. Dynamic auto-discovery from token
-    if auto_discover and has_valid_credentials():
+    # 2. Explicit single pinned CTRADER_ACCOUNT_ID takes priority over auto-discovery
+    if raw_env.lower() not in auto_tokens:
+        acc_id_str = (os.environ.get("CTRADER_ACCOUNT_ID") or CTRADER_ACCOUNT_ID).strip()
+        if acc_id_str:
+            if acc_id_str.isdigit():
+                return [int(acc_id_str)]
+            logger.error(f"[cTrader Target Guard] Invalid non-numeric CTRADER_ACCOUNT_ID={acc_id_str!r} (fail-closed).")
+            return []
+
+    # 3. Dynamic auto-discovery ONLY when explicitly requested
+    auto_opt_in = (raw_env.lower() in auto_tokens) or (
+        os.environ.get("ENABLE_CTRADER_AUTO_DISCOVERY", "false").lower() in ("true", "1", "yes")
+    )
+    if auto_discover and auto_opt_in and has_valid_credentials():
         now = time.time()
         if not force_refresh and (now - _DISCOVERED_ACCOUNTS_CACHE["timestamp"] < 120.0) and _DISCOVERED_ACCOUNTS_CACHE["accounts"]:
             return [acc["account_id"] for acc in _DISCOVERED_ACCOUNTS_CACHE["accounts"]]
@@ -393,11 +757,6 @@ def get_target_account_ids(auto_discover: bool = True, force_refresh: bool = Fal
                 return [acc["account_id"] for acc in discovered]
         except Exception as ex:
             logger.warning(f"cTrader auto-discovery notice: {ex}")
-
-    # 3. Fallback to single configured CTRADER_ACCOUNT_ID
-    acc_id_str = (os.environ.get("CTRADER_ACCOUNT_ID") or CTRADER_ACCOUNT_ID).strip()
-    if acc_id_str and acc_id_str.isdigit():
-        return [int(acc_id_str)]
 
     return []
 
@@ -443,6 +802,25 @@ def _find_matching_reconciled_position(
         return pos
 
     return None
+
+
+def _infer_price_digits(order_req: Any, fill_price: float = 0.0, pair: Optional[str] = None) -> int:
+    """Determine price precision without relying solely on broker-specific symbolId integers."""
+    if pair:
+        norm = normalize_ctrader_symbol(pair, strip_broker_suffix=True)
+        if "XAU" in norm or "GOLD" in norm:
+            return 2
+        if "JPY" in norm:
+            return 3
+        return 5
+    if fill_price > 0.0:
+        if fill_price >= 500.0:
+            return 2
+        if fill_price >= 20.0:
+            return 3
+        return 5
+    sym_id = getattr(order_req, "symbolId", 0)
+    return 2 if sym_id == 41 else (3 if sym_id == 4 else 5)
 
 
 def _ensure_position_sltp_on_socket(
@@ -513,8 +891,7 @@ def _ensure_position_sltp_on_socket(
         else:
             target_tp = None
 
-        sym_id = getattr(order_req, "symbolId", 0)
-        digits = 2 if sym_id == 41 else (3 if sym_id == 4 else 5)
+        digits = _infer_price_digits(order_req, fill_price=fill_price)
         amend_success = False
 
         for attempt in range(1, max_amend_retries + 1):
@@ -1277,6 +1654,28 @@ def execute_ctrader_order(sig: Dict[str, Any], account_id: Optional[int] = None)
             "environment": CTRADER_ENV
         }
 
+    is_mock = CTRADER_CLIENT_ID.startswith("mock_")
+    require_live_symbols = bool(not is_mock and not is_test_environment() and target_account_id)
+    symbol_id = resolve_broker_symbol_id(
+        pair,
+        account_id=target_account_id,
+        env=CTRADER_ENV,
+        require_live_lookup=require_live_symbols,
+    )
+    if symbol_id is None:
+        err_msg = (
+            f"Could not verify cTrader broker symbolId for '{pair}' on account #{target_account_id} "
+            f"({CTRADER_ENV}). Blocking order (fail-closed) to prevent trading the wrong instrument."
+        )
+        logger.error(f"[cTrader Symbols] {err_msg}")
+        return {
+            "status": "REJECTED_UNKNOWN_SYMBOL",
+            "error": err_msg,
+            "pair": pair,
+            "account_id": str(target_account_id),
+            "environment": CTRADER_ENV,
+        }
+
     # 2. Live / Stage 2 cTrader Demo Execution via Open API Protobuf
     from core.execution_gateway import build_client_order_id, claim_order_idempotency, record_execution_telemetry
     client_order_id = sig.get("client_order_id") or build_client_order_id(
@@ -1307,7 +1706,7 @@ def execute_ctrader_order(sig: Dict[str, Any], account_id: Optional[int] = None)
         # Construct Protobuf Order Request
         req = ProtoOANewOrderReq()
         req.ctidTraderAccountId = int(target_account_id)
-        req.symbolId = symbol_id if symbol_id is not None else 1
+        req.symbolId = int(symbol_id)
         req.orderType = ProtoOAOrderType.MARKET_RANGE if is_market_range else ProtoOAOrderType.MARKET
         req.tradeSide = ProtoOATradeSide.BUY if direction == "LONG" else ProtoOATradeSide.SELL
         req.volume = volume_cents
@@ -1380,7 +1779,7 @@ def execute_ctrader_order(sig: Dict[str, Any], account_id: Optional[int] = None)
                     port=CTRADER_PORT,
                     client_id=CTRADER_CLIENT_ID,
                     client_secret=CTRADER_CLIENT_SECRET,
-                    access_token=CTRADER_ACCESS_TOKEN,
+                    access_token=_get_access_token(),
                     account_id=int(target_account_id),
                     order_req=req
                 )
@@ -1390,6 +1789,25 @@ def execute_ctrader_order(sig: Dict[str, Any], account_id: Optional[int] = None)
                 tls_error = tls_res.get("error")
                 error_code = tls_res.get("error_code")
                 trading_not_allowed = tls_res.get("trading_not_allowed", False)
+
+                if tls_status != "EXECUTED" and _is_token_expired_error(error_code, tls_error) and _get_refresh_token():
+                    ref_res = refresh_ctrader_access_token(env=CTRADER_ENV)
+                    if ref_res.get("status") == "REFRESHED":
+                        tls_res = dispatch_ctrader_tls_order(
+                            host=host,
+                            port=CTRADER_PORT,
+                            client_id=CTRADER_CLIENT_ID,
+                            client_secret=CTRADER_CLIENT_SECRET,
+                            access_token=_get_access_token(),
+                            account_id=int(target_account_id),
+                            order_req=req
+                        )
+                        tls_status = tls_res.get("status", "ERROR")
+                        order_id = tls_res.get("order_id")
+                        position_id = tls_res.get("position_id")
+                        tls_error = tls_res.get("error")
+                        error_code = tls_res.get("error_code")
+                        trading_not_allowed = tls_res.get("trading_not_allowed", False)
             except Exception as net_err:
                 tls_status = "ERROR"
                 tls_error = str(net_err)
@@ -1483,6 +1901,18 @@ def execute_multi_account_orders(
     """
     targets = account_ids if account_ids is not None else get_target_account_ids()
     if not targets:
+        live_creds_present = bool(CTRADER_CLIENT_ID and CTRADER_CLIENT_SECRET and CTRADER_ACCESS_TOKEN)
+        if ENABLE_CTRADER_EXECUTION and live_creds_present and not sig.get("is_test") and not sig.get("test"):
+            logger.error(
+                "[cTrader Execution] Blocking live order: zero target cTrader account IDs resolved. "
+                "Pin CTRADER_ACCOUNT_ID (or CTRADER_ACCOUNT_IDS) before enabling live execution."
+            )
+            return [{
+                "status": "REJECTED_NO_ACCOUNT",
+                "error": "No target cTrader account ID configured (CTRADER_ACCOUNT_ID/CTRADER_ACCOUNT_IDS missing or invalid).",
+                "pair": sig.get("pair") or sig.get("symbol", ""),
+                "environment": CTRADER_ENV,
+            }]
         return [execute_ctrader_order(sig)]
 
     if len(targets) == 1:
@@ -1629,13 +2059,28 @@ def modify_ctrader_position(
                     port=CTRADER_PORT,
                     client_id=CTRADER_CLIENT_ID,
                     client_secret=CTRADER_CLIENT_SECRET,
-                    access_token=CTRADER_ACCESS_TOKEN,
+                    access_token=_get_access_token(),
                     account_id=int(target_account_id),
                     amend_req=req
                 )
                 if isinstance(tls_res, dict) and tls_res.get("status"):
                     tls_status = tls_res["status"]
                     tls_error = tls_res.get("error")
+                if tls_status != "AMENDED" and _is_token_expired_error(None, tls_error) and _get_refresh_token():
+                    ref_res = refresh_ctrader_access_token(env=CTRADER_ENV)
+                    if ref_res.get("status") == "REFRESHED":
+                        tls_res = dispatch_ctrader_tls_amend(
+                            host=host,
+                            port=CTRADER_PORT,
+                            client_id=CTRADER_CLIENT_ID,
+                            client_secret=CTRADER_CLIENT_SECRET,
+                            access_token=_get_access_token(),
+                            account_id=int(target_account_id),
+                            amend_req=req
+                        )
+                        if isinstance(tls_res, dict) and tls_res.get("status"):
+                            tls_status = tls_res["status"]
+                            tls_error = tls_res.get("error")
             except Exception as net_err:
                 tls_status = "ERROR"
                 tls_error = str(net_err)
@@ -1894,13 +2339,28 @@ def close_ctrader_position(
                     port=CTRADER_PORT,
                     client_id=CTRADER_CLIENT_ID,
                     client_secret=CTRADER_CLIENT_SECRET,
-                    access_token=CTRADER_ACCESS_TOKEN,
+                    access_token=_get_access_token(),
                     account_id=int(target_account_id),
                     close_req=req
                 )
                 if isinstance(tls_res, dict) and tls_res.get("status"):
                     tls_status = tls_res["status"]
                     tls_error = tls_res.get("error")
+                if tls_status != "CLOSED" and _is_token_expired_error(None, tls_error) and _get_refresh_token():
+                    ref_res = refresh_ctrader_access_token(env=CTRADER_ENV)
+                    if ref_res.get("status") == "REFRESHED":
+                        tls_res = dispatch_ctrader_tls_close(
+                            host=host,
+                            port=CTRADER_PORT,
+                            client_id=CTRADER_CLIENT_ID,
+                            client_secret=CTRADER_CLIENT_SECRET,
+                            access_token=_get_access_token(),
+                            account_id=int(target_account_id),
+                            close_req=req
+                        )
+                        if isinstance(tls_res, dict) and tls_res.get("status"):
+                            tls_status = tls_res["status"]
+                            tls_error = tls_res.get("error")
             except Exception as net_err:
                 tls_status = "ERROR"
                 tls_error = str(net_err)
@@ -2074,13 +2534,30 @@ def dispatch_ctrader_tls_equity(
             "money_digits": 2
         }
     with create_connected_tls_socket(host, port, timeout) as s:
-        return _query_equity_over_socket(
+        eq_res = _query_equity_over_socket(
             s=s,
             client_id=client_id,
             client_secret=client_secret,
             access_token=access_token,
             account_id=account_id
         )
+    if (
+        isinstance(eq_res, dict)
+        and eq_res.get("status") == "AUTH_FAILED"
+        and _is_token_expired_error(None, eq_res.get("error"))
+        and _get_refresh_token()
+    ):
+        ref_res = refresh_ctrader_access_token(env="live" if "live" in (host or "").lower() else "demo")
+        if ref_res.get("status") == "REFRESHED":
+            with create_connected_tls_socket(host, port, timeout) as s:
+                eq_res = _query_equity_over_socket(
+                    s=s,
+                    client_id=client_id,
+                    client_secret=client_secret,
+                    access_token=_get_access_token(),
+                    account_id=account_id
+                )
+    return eq_res
 
 
 def get_open_ctrader_positions(

@@ -250,3 +250,108 @@ def test_news_filter_fails_closed_when_feed_down_and_cache_empty(monkeypatch, tm
     assert blocked is True
     assert "fail-closed" in reason.lower()
 
+
+def test_stale_disk_and_memory_calendar_cache_fails_closed(monkeypatch, tmp_path):
+    """Verify calendar cache older than NEWS_CACHE_MAX_AGE_HOURS is ignored and fails closed."""
+    import json
+    import os
+    from datetime import timedelta
+    from unittest.mock import patch
+    from core import news_filter
+
+    monkeypatch.chdir(tmp_path)
+    cache_dir = tmp_path / "data"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cache_file = cache_dir / "ff_calendar_cache.json"
+    cache_file.write_text(
+        json.dumps([{"title": "Old Event", "country": "EUR", "date": "2026-11-20T12:00:00Z", "impact": "High"}]),
+        encoding="utf-8",
+    )
+    stale_epoch = (datetime.now(timezone.utc) - timedelta(hours=30)).timestamp()
+    os.utime(cache_file, (stale_epoch, stale_epoch))
+
+    monkeypatch.setattr(news_filter, "NEWS_CACHE_MAX_AGE_HOURS", 24.0)
+    monkeypatch.setattr(news_filter, "_CALENDAR_CACHE", [{"title": "Expired Mem", "country": "USD", "date": "2026-11-20T12:00:00Z", "impact": "High"}])
+    monkeypatch.setattr(news_filter, "_CACHE_TIMESTAMP", datetime.now(timezone.utc) - timedelta(hours=30))
+    monkeypatch.setattr(news_filter, "_LAST_CALENDAR_UNAVAILABLE", False)
+
+    with patch("urllib.request.urlopen", side_effect=TimeoutError("FF timeout")):
+        blocked, reason = news_filter.is_news_window_active(
+            "EURUSD", now_utc=datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+        )
+
+    assert blocked is True
+    assert "fail-closed" in reason.lower()
+    assert news_filter._CALENDAR_CACHE == []
+    assert news_filter._LAST_CALENDAR_UNAVAILABLE is True
+
+    # Verify a fresh (< 24h) disk cache IS still used when network fails
+    fresh_epoch = (datetime.now(timezone.utc) - timedelta(hours=2)).timestamp()
+    os.utime(cache_file, (fresh_epoch, fresh_epoch))
+    with patch("urllib.request.urlopen", side_effect=TimeoutError("FF timeout")):
+        events = news_filter.fetch_economic_calendar(force_refresh=True)
+    assert len(events) == 1
+    assert news_filter._LAST_CALENDAR_UNAVAILABLE is False
+
+
+def test_is_news_exit_blocked_high_stakes_window_and_fail_open(monkeypatch, tmp_path):
+    """Verify active exit news shield enforces +/-5m around releases without 45m Flash PMI stretch or outage deadlocks."""
+    from unittest.mock import patch
+    from core import news_filter
+
+    nfp_events = [
+        {
+            "title": "Non-Farm Employment Change",
+            "country": "USD",
+            "date": "2026-12-04T13:30:00Z",
+            "impact": "High",
+        },
+        {
+            "title": "EUR Flash Manufacturing PMI",
+            "country": "EUR",
+            "date": "2026-12-04T08:15:00Z",
+            "impact": "Medium",
+        },
+    ]
+
+    # Inside +/-5m around NFP -> active exit MUST defer
+    blocked_pre, reason_pre = news_filter.is_news_exit_blocked(
+        "EURUSD", now_utc=datetime(2026, 12, 4, 13, 26, tzinfo=timezone.utc), events=nfp_events
+    )
+    assert blocked_pre is True
+    assert "Non-Farm Employment Change" in reason_pre
+
+    blocked_post, _ = news_filter.is_news_exit_blocked(
+        "USDCAD", now_utc=datetime(2026, 12, 4, 13, 34, tzinfo=timezone.utc), events=nfp_events
+    )
+    assert blocked_post is True
+
+    # 7 minutes before NFP -> outside +/-5m exit blackout (entries blocked, active exits allowed)
+    blocked_outside, _ = news_filter.is_news_exit_blocked(
+        "EURUSD", now_utc=datetime(2026, 12, 4, 13, 23, tzinfo=timezone.utc), events=nfp_events
+    )
+    assert blocked_outside is False
+
+    # Flash PMI 15m out: entry gate blocks via 45m extension, exit gate does NOT stall
+    entry_flash, _ = news_filter.is_news_window_active(
+        "EURUSD", now_utc=datetime(2026, 12, 4, 8, 0, tzinfo=timezone.utc), events=nfp_events
+    )
+    exit_flash, _ = news_filter.is_news_exit_blocked(
+        "EURUSD", now_utc=datetime(2026, 12, 4, 8, 0, tzinfo=timezone.utc), events=nfp_events
+    )
+    assert entry_flash is True
+    assert exit_flash is False
+
+    # Calendar outage fails open for active exits so closes/weekend-flat never deadlock
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(news_filter, "_CALENDAR_CACHE", [])
+    monkeypatch.setattr(news_filter, "_CACHE_TIMESTAMP", None)
+    monkeypatch.setattr(news_filter, "_LAST_CALENDAR_UNAVAILABLE", False)
+    with patch("urllib.request.urlopen", side_effect=TimeoutError("FF outage")):
+        exit_outage, reason_outage = news_filter.is_news_exit_blocked(
+            "EURUSD", now_utc=datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
+        )
+    assert exit_outage is False
+    assert reason_outage == ""
+
+

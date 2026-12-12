@@ -16,6 +16,8 @@ from core.config import (
     NEWS_FILTER_ENABLED,
     NEWS_FILTER_BUFFER_MINUTES,
     FLASH_PMI_BUFFER_MINUTES,
+    NEWS_EXIT_BUFFER_MINUTES,
+    NEWS_CACHE_MAX_AGE_HOURS,
     NEWS_CALENDAR_URL,
 )
 
@@ -58,20 +60,41 @@ def fetch_economic_calendar(calendar_url: str = NEWS_CALENDAR_URL, force_refresh
                 return _CALENDAR_CACHE
     except Exception as ex:
         logger.warning(f"Could not refresh economic calendar from {calendar_url}: {ex}. Using cached data if available.")
+        max_age_seconds = max(0.0, float(NEWS_CACHE_MAX_AGE_HOURS) * 3600.0)
         if _CALENDAR_CACHE:
-            _LAST_CALENDAR_UNAVAILABLE = False
-            return _CALENDAR_CACHE
-        # Secondary fallback: restore from persistent disk cache
+            cache_age_seconds = (now - _CACHE_TIMESTAMP).total_seconds() if _CACHE_TIMESTAMP else float("inf")
+            if cache_age_seconds <= max_age_seconds:
+                _LAST_CALENDAR_UNAVAILABLE = False
+                return _CALENDAR_CACHE
+            logger.warning(
+                f"In-memory economic calendar cache expired ({cache_age_seconds / 3600.0:.1f}h > "
+                f"{NEWS_CACHE_MAX_AGE_HOURS:.1f}h limit); discarding stale events."
+            )
+            _CALENDAR_CACHE = []
+            _CACHE_TIMESTAMP = None
+        # Secondary fallback: restore from persistent disk cache only if fresh enough
+        disk_cache_path = "data/ff_calendar_cache.json"
         try:
-            if os.path.exists("data/ff_calendar_cache.json"):
-                with open("data/ff_calendar_cache.json", "r", encoding="utf-8") as f:
-                    disk_data = json.load(f)
-                    if isinstance(disk_data, list) and disk_data:
-                        _CALENDAR_CACHE = disk_data
-                        _CACHE_TIMESTAMP = now
-                        _LAST_CALENDAR_UNAVAILABLE = False
-                        logger.info(f"Loaded {len(disk_data)} calendar events from disk fallback cache.")
-                        return _CALENDAR_CACHE
+            if os.path.exists(disk_cache_path):
+                disk_mtime = os.path.getmtime(disk_cache_path)
+                disk_age_seconds = max(0.0, now.timestamp() - disk_mtime)
+                if disk_age_seconds <= max_age_seconds:
+                    with open(disk_cache_path, "r", encoding="utf-8") as f:
+                        disk_data = json.load(f)
+                        if isinstance(disk_data, list) and disk_data:
+                            _CALENDAR_CACHE = disk_data
+                            _CACHE_TIMESTAMP = datetime.fromtimestamp(disk_mtime, tz=timezone.utc)
+                            _LAST_CALENDAR_UNAVAILABLE = False
+                            logger.info(
+                                f"Loaded {len(disk_data)} calendar events from disk fallback cache "
+                                f"(age {disk_age_seconds / 3600.0:.1f}h)."
+                            )
+                            return _CALENDAR_CACHE
+                else:
+                    logger.warning(
+                        f"Disk economic calendar cache {disk_cache_path} is stale "
+                        f"({disk_age_seconds / 3600.0:.1f}h > {NEWS_CACHE_MAX_AGE_HOURS:.1f}h limit); ignoring stale cache."
+                    )
         except Exception:
             pass
 
@@ -94,7 +117,9 @@ def is_news_window_active(
     pair: str,
     now_utc: Optional[datetime] = None,
     buffer_minutes: int = NEWS_FILTER_BUFFER_MINUTES,
-    events: Optional[List[Dict[str, Any]]] = None
+    events: Optional[List[Dict[str, Any]]] = None,
+    apply_flash_pmi_extension: bool = True,
+    fail_closed: Optional[bool] = None,
 ) -> Tuple[bool, str]:
     """Check whether a High-Impact news event or Flash PMI release is within the buffer window.
 
@@ -103,6 +128,9 @@ def is_news_window_active(
         now_utc: Reference UTC datetime (defaults to current UTC time).
         buffer_minutes: Minutes before and after the event to suppress trading.
         events: Optional pre-loaded calendar event list (used in backtests and mocks).
+        apply_flash_pmi_extension: When True (entry gating), extend Flash PMI windows to
+            FLASH_PMI_BUFFER_MINUTES. Set False for tight exit-side prop-firm news blackouts.
+        fail_closed: Override NEWS_FILTER_FAIL_CLOSED when calendar data is unavailable.
 
     Returns:
         Tuple of (is_active: bool, reason: str).
@@ -123,11 +151,12 @@ def is_news_window_active(
     quote_curr = clean_pair[3:6]
     target_currencies = {base_curr, quote_curr}
 
+    effective_fail_closed = NEWS_FILTER_FAIL_CLOSED if fail_closed is None else bool(fail_closed)
     if events is not None:
         calendar_events = events
     else:
         calendar_events = fetch_economic_calendar()
-        if _LAST_CALENDAR_UNAVAILABLE and not calendar_events and NEWS_FILTER_FAIL_CLOSED:
+        if _LAST_CALENDAR_UNAVAILABLE and not calendar_events and effective_fail_closed:
             return True, "Economic calendar unavailable with empty cache (fail-closed risk blackout)"
 
     for ev in calendar_events:
@@ -168,7 +197,11 @@ def is_news_window_active(
 
         # Flash PMIs often spark institutional positioning up to 45 minutes prior to release
         # (e.g., French Flash PMI at 08:15 UTC affecting the 07:30 UTC London open candle).
-        effective_buffer = max(buffer_minutes, FLASH_PMI_BUFFER_MINUTES) if is_flash_pmi else buffer_minutes
+        effective_buffer = (
+            max(buffer_minutes, FLASH_PMI_BUFFER_MINUTES)
+            if (is_flash_pmi and apply_flash_pmi_extension)
+            else buffer_minutes
+        )
         buffer_delta = timedelta(minutes=effective_buffer)
 
         # Check window: [ev_time - buffer, ev_time + buffer]
@@ -192,3 +225,26 @@ def is_news_window_active(
             return True, reason
 
     return False, ""
+
+
+def is_news_exit_blocked(
+    pair: str,
+    now_utc: Optional[datetime] = None,
+    events: Optional[List[Dict[str, Any]]] = None,
+    buffer_minutes: Optional[int] = None,
+) -> Tuple[bool, str]:
+    """Check whether active trade closes or SL/TP modifications should pause for news compliance.
+
+    Protects against prop-firm +/-2m high-impact news restrictions (e.g., The5ers High Stakes)
+    using NEWS_EXIT_BUFFER_MINUTES without extending Flash PMIs to 45m or failing closed on
+    calendar API outages so exits recover cleanly once news clears.
+    """
+    effective_buffer = NEWS_EXIT_BUFFER_MINUTES if buffer_minutes is None else buffer_minutes
+    return is_news_window_active(
+        pair=pair,
+        now_utc=now_utc,
+        buffer_minutes=effective_buffer,
+        events=events,
+        apply_flash_pmi_extension=False,
+        fail_closed=False,
+    )

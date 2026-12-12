@@ -319,6 +319,7 @@ function isMarketOpen() {
 // Dynamic trade ledger state (zero hardcoded trades; populated 100% dynamically via signals & cloud sync)
 let STORED_ACTIVE_TRADES = {};
 let STORED_COMPLETED_TRADES = [];
+let STORED_MANUAL_EQUITY = null;
 
 /**
  * Universal Trade Normalizer
@@ -957,11 +958,23 @@ export default {
 
       if (url.pathname === "/export_trades") {
         const ledger = await getLedger(env);
+        const kvExp = resolveKv(env);
+        let manualEq = STORED_MANUAL_EQUITY;
+        if (kvExp) {
+          try {
+            const rawEq = await kvExp.get("manual_account_equity");
+            if (rawEq !== null) {
+              const parsedEq = parseFloat(rawEq);
+              if (Number.isFinite(parsedEq) && parsedEq > 0) manualEq = parsedEq;
+            }
+          } catch (e) {}
+        }
         return new Response(JSON.stringify({
           status: "OK",
           resolved_ledger: ledger,
           active_trades: ledger.active,
-          completed_trades: ledger.completed
+          completed_trades: ledger.completed,
+          manual_account_equity: manualEq
         }, null, 2), {
           status: 200,
           headers: { "Content-Type": "application/json" }
@@ -1469,6 +1482,72 @@ async function handleTelegramUpdate(update, env) {
       await sendPatternsMessage(chatId, env);
     } else if (cmd === "/status") {
       await sendStatusMessage(chatId, env);
+    } else if (cmd === "/update" || cmd === "/balance") {
+      if (!isAuthorizedOperator(chatId, senderUserId, env)) {
+        await sendTelegramMessage(chatId, "⛔ <b>Access Denied:</b> This administrative command is restricted to the bot owner.", null, env);
+        return new Response("OK", { status: 200 });
+      }
+      const kvBal = resolveKv(env);
+      const rawArg = parts[1] ? parts[1].replace(/[$,]/g, "").trim() : "";
+      if (!rawArg) {
+        let curEq = STORED_MANUAL_EQUITY;
+        if (kvBal) {
+          try {
+            const rawStored = await kvBal.get("manual_account_equity");
+            if (rawStored !== null) {
+              const p = parseFloat(rawStored);
+              if (Number.isFinite(p) && p > 0) curEq = p;
+            }
+          } catch (e) {}
+        }
+        const envFallback = parseFloat((env && env.MANUAL_ACCOUNT_EQUITY) || "2500");
+        const displayEq = (curEq && curEq > 0) ? curEq : (Number.isFinite(envFallback) ? envFallback : 2500);
+        await sendTelegramMessage(
+          chatId,
+          `💰 <b>MANUAL ACCOUNT BALANCE</b>\n` +
+          `━━━━━━━━━━━━━━━━━━\n` +
+          `• <b>Current Tracked Balance:</b> <code>$${displayEq.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</code>\n` +
+          `• <b>Usage:</b> <code>/update 2650</code> or <code>/update 2750.50</code>\n` +
+          `• <i>Updates preferred lot sizing in future signal alerts immediately.</i>`,
+          null,
+          env
+        );
+        return new Response("OK", { status: 200 });
+      }
+      const newEq = parseFloat(rawArg);
+      if (!Number.isFinite(newEq) || newEq <= 0 || newEq > 10000000) {
+        await sendTelegramMessage(
+          chatId,
+          `⚠️ <b>Invalid Balance:</b> <code>${parts[1]}</code>\nUse a positive USD amount like <code>/update 2650</code>.`,
+          null,
+          env
+        );
+        return new Response("OK", { status: 200 });
+      }
+      const roundedEq = Math.round(newEq * 100) / 100;
+      STORED_MANUAL_EQUITY = roundedEq;
+      if (kvBal) {
+        try {
+          await kvBal.put("manual_account_equity", String(roundedEq));
+          await kvBal.put("manual_account_updated_at", new Date().toISOString());
+        } catch (e) {}
+      }
+      const riskPct = parseFloat((env && env.MANUAL_RISK_PCT) || "0.50") || 0.50;
+      const riskBudget = roundedEq * (riskPct / 100.0);
+      const sampleEurLots = Math.floor((riskBudget / 220.0) * 100) / 100;
+      await sendTelegramMessage(
+        chatId,
+        `✅ <b>MANUAL BALANCE UPDATED</b>\n` +
+        `━━━━━━━━━━━━━━━━━━\n` +
+        `• <b>New Live Balance:</b> <b>$${roundedEq.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>\n` +
+        `• <b>Risk Budget (${riskPct.toFixed(2)}%):</b> <code>$${riskBudget.toFixed(2)} USD</code>\n` +
+        `• <b>Est. EUR/USD Size (22p SL):</b> <b>${sampleEurLots.toFixed(2)} Lots</b>\n` +
+        `━━━━━━━━━━━━━━━━━━\n` +
+        `🔄 <i>Next scanner cycle will size all manual lot alerts to this balance.</i>`,
+        null,
+        env
+      );
+      return new Response("OK", { status: 200 });
     } else if (cmd === "/strategy" || cmd === "/rules") {
       await sendStrategyMessage(chatId, env);
     } else if (cmd === "/clear" || cmd === "/clean" || cmd === "/reset") {
@@ -2788,7 +2867,8 @@ async function sendMenuMessage(chatId, env) {
     `7. /strategy ── Institutional Dual-Timeframe CCRS Engine (v3.3.0)\n` +
     `8. /status ── 24/7 serverless engine health\n` +
     `9. /close [PAIR] ── Close trade at live floating PnL\n` +
-    `10. /cancel [PAIR] ── Cancel trade (zero PnL & liquidates broker)\n\n` +
+    `10. /cancel [PAIR] ── Cancel trade (zero PnL & liquidates broker)\n` +
+    `11. /update [AMOUNT] ── Update manual account balance for lot sizing\n\n` +
     `Select a dashboard module below:`;
 
 

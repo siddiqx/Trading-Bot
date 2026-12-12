@@ -79,8 +79,12 @@ jobs:
           if [ "$CTRADER_EXEC" = "true" ]; then
             if [ -z "${{ secrets.CTRADER_ACCESS_TOKEN }}" ]; then
               echo "::notice title=cTrader Pending Token::ENABLE_CTRADER_EXECUTION is true, but CTRADER_ACCESS_TOKEN is not yet set. Scanner will execute in safe Dry-Run mode."
+            elif [ -z "${{ secrets.CTRADER_ACCOUNT_ID }}" ] && [ -z "${{ secrets.CTRADER_ACCOUNT_IDS }}" ]; then
+              echo "::warning title=cTrader Account Not Pinned::ENABLE_CTRADER_EXECUTION is true, but neither CTRADER_ACCOUNT_ID nor CTRADER_ACCOUNT_IDS is set. Live broker execution will fail closed until an account ID is explicitly pinned."
+            elif [ "${{ secrets.REQUIRE_STATIC_PROXY || 'true' }}" = "true" ] && [ -z "${{ secrets.CTRADER_PROXY }}" ]; then
+              echo "::warning title=Static Proxy Missing::REQUIRE_STATIC_PROXY is true on GitHub Actions, but CTRADER_PROXY is not set. Live cTrader connections will fail closed to prevent rotating runner IP leaks."
             else
-              echo "cTrader credentials and Access Token verified present in GitHub Secrets."
+              echo "cTrader credentials, Access Token, explicit Account ID, and Static Proxy verified present in GitHub Secrets."
             fi
           fi
 
@@ -89,6 +93,8 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_MARKETING_BOT_TOKEN: ${{ secrets.TELEGRAM_MARKETING_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ENABLE_COMMERCIAL_BROADCASTS: ${{ secrets.ENABLE_COMMERCIAL_BROADCASTS || 'false' }}
+          PRIVATE_PROP_ISOLATION_MODE: ${{ secrets.PRIVATE_PROP_ISOLATION_MODE || 'true' }}
           TELEGRAM_PUBLIC_CHAT_ID: ${{ secrets.TELEGRAM_PUBLIC_CHAT_ID || '@ccrs_forex_signals' }}
           TELEGRAM_VIP_CHAT_ID: ${{ secrets.TELEGRAM_VIP_CHAT_ID || '-1005701371238' }}
           TELEGRAM_VIP_INVITE_LINK: ${{ secrets.TELEGRAM_VIP_INVITE_LINK || 'https://whop.com/checkout/plan_AD4vSV9Uz7vyR' }}
@@ -98,15 +104,25 @@ jobs:
           CTRADER_CLIENT_ID: ${{ secrets.CTRADER_CLIENT_ID }}
           CTRADER_CLIENT_SECRET: ${{ secrets.CTRADER_CLIENT_SECRET }}
           CTRADER_ACCESS_TOKEN: ${{ secrets.CTRADER_ACCESS_TOKEN }}
-          CTRADER_ACCOUNT_ID: ${{ secrets.CTRADER_ACCOUNT_ID || '49464417' }}
-          CTRADER_ACCOUNT_IDS: ${{ secrets.CTRADER_ACCOUNT_IDS || 'auto' }}
+          CTRADER_REFRESH_TOKEN: ${{ secrets.CTRADER_REFRESH_TOKEN || '' }}
+          CTRADER_ACCOUNT_ID: ${{ secrets.CTRADER_ACCOUNT_ID || '' }}
+          CTRADER_ACCOUNT_IDS: ${{ secrets.CTRADER_ACCOUNT_IDS || '' }}
           ENABLE_CTRADER_EXECUTION: ${{ secrets.ENABLE_CTRADER_EXECUTION || 'false' }}
           ACCOUNT_EQUITY: ${{ secrets.ACCOUNT_EQUITY || '5000.0' }}
           RISK_MODE: ${{ secrets.RISK_MODE || 'flat' }}
           ACCOUNT_STAGE: ${{ secrets.ACCOUNT_STAGE || 'EVALUATION' }}
-          INITIAL_BALANCE: ${{ secrets.INITIAL_BALANCE || '' }}
-          RISK_PCT: ${{ secrets.RISK_PCT || '' }}
+          INITIAL_BALANCE: ${{ secrets.INITIAL_BALANCE || '5000.0' }}
+          RISK_PCT: ${{ secrets.RISK_PCT || '0.50' }}
+          MANUAL_ACCOUNT_EQUITY: ${{ secrets.MANUAL_ACCOUNT_EQUITY || '2500.0' }}
+          MANUAL_RISK_PCT: ${{ secrets.MANUAL_RISK_PCT || '0.50' }}
+          DAILY_RESET_TIMEZONE: ${{ secrets.DAILY_RESET_TIMEZONE || 'Europe/Athens' }}
+          FIRM_DAILY_LOSS_LIMIT_PCT: ${{ secrets.FIRM_DAILY_LOSS_LIMIT_PCT || '5.0' }}
+          BOT_HALT_DAILY_LOSS_PCT: ${{ secrets.BOT_HALT_DAILY_LOSS_PCT || '2.5' }}
+          FIRM_TOTAL_DD_LIMIT_PCT: ${{ secrets.FIRM_TOTAL_DD_LIMIT_PCT || '10.0' }}
+          BOT_HALT_TOTAL_DD_PCT: ${{ secrets.BOT_HALT_TOTAL_DD_PCT || '8.0' }}
+          ENABLE_ICT_QUALITY_SLEEVE: ${{ secrets.ENABLE_ICT_QUALITY_SLEEVE || 'false' }}
           CTRADER_PROXY: ${{ secrets.CTRADER_PROXY || '' }}
+          REQUIRE_STATIC_PROXY: ${{ secrets.REQUIRE_STATIC_PROXY || 'true' }}
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
           WORKER_ADMIN_SECRET: ${{ secrets.WORKER_ADMIN_SECRET }}
           TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET || '' }}

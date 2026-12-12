@@ -200,10 +200,8 @@ def check_and_dispatch_daily_growth_pack(
             send_contents_video,
         )
         from core.marketing.shorts_generator import generate_trading_short_video
-        from core.marketing.ai_content_generator import (
-            generate_ai_twitter_educational_thread,
-            generate_ai_reddit_educational_post,
-        )
+        from core.marketing.ai_content_generator import generate_ai_twitter_educational_thread
+        from core.marketing.reddit_content_generator import generate_reddit_discussion_post
 
         admin_id = (os.environ.get("TELEGRAM_CHAT_ID") or TELEGRAM_CHAT_ID).split(",")[0].strip()
         if not admin_id or admin_id.startswith("@"):
@@ -224,7 +222,7 @@ def check_and_dispatch_daily_growth_pack(
             )
 
         tw = generate_ai_twitter_educational_thread(pair=pair)
-        rd = generate_ai_reddit_educational_post(pair=pair)
+        rd = generate_reddit_discussion_post(pair=pair)
         pack_msg = (
             f"📣 <b>DAILY SOCIAL GROWTH PACK · {pair}</b>\n"
             f"━━━━━━━━━━━━━━━━━━\n"
