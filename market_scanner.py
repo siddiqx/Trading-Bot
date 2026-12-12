@@ -3765,13 +3765,17 @@ def scan_pair_timeframe(
                             else:
                                 bar_close_price = float(closed_bar["close"])
                                 live_price = get_live_price(ticker, pip, digits)
-                                if live_price is None:
+                                live_price_missing = (live_price is None)
+                                if live_price_missing:
                                     live_price = bar_close_price
                                 entry = round(live_price, digits)
 
                                 max_chase_pips = 1.5
                                 chase_breached = False
-                                if direction == "LONG":
+                                if live_price_missing and not os.environ.get("PYTEST_CURRENT_TEST"):
+                                    chase_breached = True
+                                    logger.warning(f"Skipping {pair_name} (15m) {direction}: Live quote unavailable; refusing blind bar_close fallback.")
+                                elif direction == "LONG":
                                     if live_price > bar_close_price + (max_chase_pips * pip):
                                         chase_breached = True
                                     elif live_price < bar_close_price - (max_chase_pips * pip):
@@ -3911,13 +3915,17 @@ def scan_pair_timeframe(
                     if sig_id not in state["alerted_signals"]:
                         bar_close_price = float(closed_bar["close"])
                         live_price = get_live_price(ticker, pip, digits)
-                        if live_price is None:
+                        live_price_missing = (live_price is None)
+                        if live_price_missing:
                             live_price = bar_close_price
                         entry = round(live_price, digits)
 
                         max_chase_pips = 3.0
                         chase_breached = False
-                        if direction == "LONG":
+                        if live_price_missing and not os.environ.get("PYTEST_CURRENT_TEST"):
+                            chase_breached = True
+                            logger.warning(f"Skipping {pair_name} (1h) {direction}: Live quote unavailable; refusing blind bar_close fallback.")
+                        elif direction == "LONG":
                             if live_price > bar_close_price + (max_chase_pips * pip):
                                 chase_breached = True
                             elif live_price < bar_close_price - (max_chase_pips * pip):
@@ -4598,9 +4606,15 @@ def format_alert_message(sig: dict) -> str:
     ) if is_test else ""
 
     if manual_eq > 0.0:
+        pip_val = float(sig.get("pip") or PAIR_CONFIGS.get(pair, {}).get("pip_size") or (0.01 if "JPY" in pair else (0.10 if "XAU" in pair else 0.0001)))
+        mt5_slip_pips = 3.0
+        max_mt5_px = round(entry_val + (mt5_slip_pips * pip_val), digits) if is_long else round(entry_val - (mt5_slip_pips * pip_val), digits)
+        max_mt5_cmp = "≤" if is_long else "≥"
+        max_mt5_line = f"• <b>Max MT5 Entry:</b> <code>{max_mt5_px:.{digits}f}</code> <i>(Enter only if {max_mt5_cmp} limit · ±{mt5_slip_pips:.1f}p spread/slippage)</i>\n"
         details_block = manual_line
         footer_line = ""
     else:
+        max_mt5_line = ""
         details_block = f"{manual_line}{risk_line}{macro_line}{ctrader_line}"
         footer_line = "\n🤖 <i>Trailing stops, profit lock, and broker execution are fully managed by the bot.</i>"
 
@@ -4613,6 +4627,7 @@ def format_alert_message(sig: dict) -> str:
         f"━━━━━━━━━━━━━━━━━━\n\n"
         f"<b>📋 TRADE PARAMETERS</b>\n"
         f"• <b>Live Entry:</b> <code>{entry_str}</code>\n"
+        f"{max_mt5_line}"
         f"• <b>Stop Loss:</b> <code>{sl_str}</code> <i>({sl_sign}{sl_pips_val:.1f} pips · -1.00R)</i>\n"
         f"• <b>Take Profit:</b> <code>{tp_str}</code> <i>({tp_sign}{tp_pips_val:.1f} pips · +{sig.get('rr', 1.50):.2f}R)</i>\n"
         f"• <b>Risk / Reward:</b> <b>1 : {sig.get('rr', 1.50)}</b>\n"

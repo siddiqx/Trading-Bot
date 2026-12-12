@@ -2976,6 +2976,7 @@ def test_format_alert_message_manual_2500_overlay_and_clean_prices(monkeypatch):
     assert "1.0854999999999999" not in msg
     # $2,500 * 0.75% = $18.75 -> 0.08 lots ($17.60 actual risk on 22p EURUSD)
     assert "Manual Lot ($2,500):</b> <b>0.08 Lots</b> (<code>$17.60 USD</code> · 0.75% Risk)" in msg
+    assert "Max MT5 Entry:</b> <code>1.08580</code>" in msg
     # Clean manual alert mode omits bot/macro/setup/broker/trailing clutter
     assert "Bot Position Size" not in msg
     assert "Macro Flow" not in msg
