@@ -4584,9 +4584,9 @@ def format_alert_message(sig: dict) -> str:
         except Exception:
             pass
 
-    # Broker Execution Status
+    # Broker Execution Status (omitted in clean manual-trading alert mode)
     ctrader_line = ""
-    if sig.get("ctrader_receipt"):
+    if sig.get("ctrader_receipt") and manual_eq <= 0.0:
         st = "🟢 Live Demo Executed" if sig.get("ctrader_receipt", {}).get("status") == "EXECUTED" else "📝 Simulated Demo Fill"
         acc = str(sig.get("ctrader_receipt", {}).get("account_id", "Demo/Simulated"))
         ctrader_line = f"• <b>Broker Client:</b> <code>{st}</code> (Account: {acc})\n"
@@ -4596,6 +4596,13 @@ def format_alert_message(sig: dict) -> str:
         "🧪 <b>[SYSTEM VERIFICATION TEST · NOT A LIVE TRADE]</b>\n"
         "━━━━━━━━━━━━━━━━━━\n"
     ) if is_test else ""
+
+    if manual_eq > 0.0:
+        details_block = manual_line
+        footer_line = ""
+    else:
+        details_block = f"{manual_line}{risk_line}{macro_line}{ctrader_line}"
+        footer_line = "\n🤖 <i>Trailing stops, profit lock, and broker execution are fully managed by the bot.</i>"
 
     return (
         f"{test_banner}"
@@ -4609,13 +4616,10 @@ def format_alert_message(sig: dict) -> str:
         f"• <b>Stop Loss:</b> <code>{sl_str}</code> <i>({sl_sign}{sl_pips_val:.1f} pips · -1.00R)</i>\n"
         f"• <b>Take Profit:</b> <code>{tp_str}</code> <i>({tp_sign}{tp_pips_val:.1f} pips · +{sig.get('rr', 1.50):.2f}R)</i>\n"
         f"• <b>Risk / Reward:</b> <b>1 : {sig.get('rr', 1.50)}</b>\n"
-        f"{manual_line}"
-        f"{risk_line}"
-        f"{macro_line}"
-        f"{ctrader_line}\n"
+        f"{details_block}\n"
         f"━━━━━━━━━━━━━━━━━━\n"
-        f"🕒 <b>Confirmed Bar:</b> <code>{sig.get('time', '')}</code>\n"
-        f"🤖 <i>Trailing stops, profit lock, and broker execution are fully managed by the bot.</i>"
+        f"🕒 <b>Confirmed Bar:</b> <code>{sig.get('time', '')}</code>"
+        f"{footer_line}"
     )
 
 

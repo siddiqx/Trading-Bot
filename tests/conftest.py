@@ -7,6 +7,7 @@ import pytest
 os.environ["ENVIRONMENT"] = "test"
 os.environ["WEBHOOK_SECRET"] = "test-secret-key-12345"
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
+os.environ["MANUAL_ACCOUNT_EQUITY"] = "0.0"
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
