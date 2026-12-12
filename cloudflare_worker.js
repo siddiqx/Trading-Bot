@@ -1532,7 +1532,7 @@ async function handleTelegramUpdate(update, env) {
           await kvBal.put("manual_account_updated_at", new Date().toISOString());
         } catch (e) {}
       }
-      const riskPct = parseFloat((env && env.MANUAL_RISK_PCT) || "0.50") || 0.50;
+      const riskPct = parseFloat((env && env.MANUAL_RISK_PCT) || "0.75") || 0.75;
       const riskBudget = roundedEq * (riskPct / 100.0);
       const sampleEurLots = Math.floor((riskBudget / 220.0) * 100) / 100;
       await sendTelegramMessage(

@@ -144,7 +144,7 @@ PROP_FIRM_RISK_PCT: float = 0.75          # 0.75% per trade prop firm calibrated
 REFERENCE_RISK_BUDGET_USD: float = 50.0   # $5,000.00 * 0.01 = $50.00 max nominal ceiling
 PROP_FIRM_RISK_BUDGET_USD: float = 37.5   # $5,000.00 * 0.0075 = $37.50 prop budget
 MANUAL_ACCOUNT_EQUITY: float = float(os.getenv("MANUAL_ACCOUNT_EQUITY", "0.0") or "0.0")  # Optional manual prop account equity overlay (e.g. 2500.0)
-MANUAL_RISK_PCT: float = float(os.getenv("MANUAL_RISK_PCT", "0.50") or "0.50")  # Preferred risk % for manual prop account lot sizing
+MANUAL_RISK_PCT: float = float(os.getenv("MANUAL_RISK_PCT", "0.75") or "0.75")  # Preferred risk % for manual prop account lot sizing
 
 STANDARD_LOT_SIZE: float = 100_000.0      # 1 Standard Lot = 100,000 Base Currency units
 DEFAULT_MIN_LOT: float = 0.01             # Broker minimum lot constraint (micro-lot)

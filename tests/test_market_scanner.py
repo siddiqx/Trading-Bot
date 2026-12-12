@@ -2952,7 +2952,7 @@ def test_format_alert_message_manual_2500_overlay_and_clean_prices(monkeypatch):
     import market_scanner as ms
 
     monkeypatch.setenv("MANUAL_ACCOUNT_EQUITY", "2500.0")
-    monkeypatch.setenv("MANUAL_RISK_PCT", "0.50")
+    monkeypatch.setenv("MANUAL_RISK_PCT", "0.75")
 
     sig = {
         "id": "EURUSD_15M_MANUAL_2500",
@@ -2967,15 +2967,15 @@ def test_format_alert_message_manual_2500_overlay_and_clean_prices(monkeypatch):
         "tp_pips": 35.0,
         "rr": 1.59,
         "account_equity": 5000.0,
-        "risk_pct": 0.50,
+        "risk_pct": 0.75,
     }
     msg = ms.format_alert_message(sig)
     assert "1.08550" in msg
     assert "1.08330" in msg
     assert "1.08900" in msg
     assert "1.0854999999999999" not in msg
-    # $2,500 * 0.50% = $12.50 -> 0.05 lots ($11.00 actual risk on 22p EURUSD)
-    assert "Manual Lot ($2,500):</b> <b>0.05 Lots</b> (<code>$11.00 USD</code> · 0.50% Risk)" in msg
+    # $2,500 * 0.75% = $18.75 -> 0.08 lots ($17.60 actual risk on 22p EURUSD)
+    assert "Manual Lot ($2,500):</b> <b>0.08 Lots</b> (<code>$17.60 USD</code> · 0.75% Risk)" in msg
     # Clean manual alert mode omits bot/macro/setup/broker/trailing clutter
     assert "Bot Position Size" not in msg
     assert "Macro Flow" not in msg
@@ -2986,7 +2986,7 @@ def test_format_alert_message_manual_2500_overlay_and_clean_prices(monkeypatch):
     # Signal-level manual_account_equity (synced from Cloudflare KV /update command) overrides env fallback
     sig_kv = dict(sig, manual_account_equity=2650.0, divergence=2.18, setup_name="15M 20-EMA Equilibrium Pullback Rejection", ctrader_receipt={"status": "EXECUTED", "account_id": "49464417"})
     msg_kv = ms.format_alert_message(sig_kv)
-    assert "Manual Lot ($2,650):</b> <b>0.06 Lots</b>" in msg_kv
+    assert "Manual Lot ($2,650):</b> <b>0.09 Lots</b>" in msg_kv
     assert "Bot Position Size" not in msg_kv
     assert "Macro Flow" not in msg_kv
     assert "Broker Client" not in msg_kv
