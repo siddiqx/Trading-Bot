@@ -111,6 +111,7 @@ from core.config import (
     CCRS_MAX_SL_PIPS,
     CCRS_ATR_MULTIPLIER,
     CCRS_USE_FIXED_CANONICAL_SL,
+    CCRS_ENABLE_SWEEP_TRIGGER,
     PAIR_CONFIGS,
     REFERENCE_ACCOUNT_EQUITY,
     REFERENCE_RISK_PCT,
@@ -3712,7 +3713,7 @@ def scan_pair_timeframe(
                         # A. 15M 20-EMA Equilibrium Pullback Rejection
                         tested_ema = (closed_bar["low"] <= closed_bar["ema20"] * 1.0003) and (closed_bar["close"] > closed_bar["open"]) and (closed_bar["close"] > closed_bar["ema20"])
                         # B. 15M 10-bar Fractal Liquidity Sweep (Turtle Soup)
-                        swept_low = long_ict or ((closed_bar["low"] < prev_bar["donch_low10"]) and (closed_bar["close"] > prev_bar["donch_low10"]))
+                        swept_low = CCRS_ENABLE_SWEEP_TRIGGER and (long_ict or ((closed_bar["low"] < prev_bar["donch_low10"]) and (closed_bar["close"] > prev_bar["donch_low10"])))
                         # C. Confirmed Pullback Rejection
                         pb_ok = long_pb and bullish_trend and rsi_bullish_ok and not conv_failed
 
@@ -3729,7 +3730,7 @@ def scan_pair_timeframe(
                         # A. 15M 20-EMA Equilibrium Pullback Rejection
                         tested_ema = (closed_bar["high"] >= closed_bar["ema20"] * 0.9997) and (closed_bar["close"] < closed_bar["open"]) and (closed_bar["close"] < closed_bar["ema20"])
                         # B. 15M 10-bar Fractal Liquidity Sweep (Turtle Soup)
-                        swept_high = short_ict or ((closed_bar["high"] > prev_bar["donch_high10"]) and (closed_bar["close"] < prev_bar["donch_high10"]))
+                        swept_high = CCRS_ENABLE_SWEEP_TRIGGER and (short_ict or ((closed_bar["high"] > prev_bar["donch_high10"]) and (closed_bar["close"] < prev_bar["donch_high10"])))
                         # C. Confirmed Pullback Rejection
                         pb_ok = short_pb and bearish_trend and rsi_bearish_ok and not conv_failed
 
@@ -4611,10 +4612,15 @@ def format_alert_message(sig: dict) -> str:
         max_mt5_px = round(entry_val + (mt5_slip_pips * pip_val), digits) if is_long else round(entry_val - (mt5_slip_pips * pip_val), digits)
         max_mt5_cmp = "≤" if is_long else "≥"
         max_mt5_line = f"• <b>Max MT5 Entry:</b> <code>{max_mt5_px:.{digits}f}</code> <i>(Enter only if {max_mt5_cmp} limit · ±{mt5_slip_pips:.1f}p spread/slippage)</i>\n"
+        be_r = float(VOLATILITY_CUSHION_TIER1_R)
+        be_pips = round(sl_pips_val * be_r, 1)
+        be_px = round(entry_val + (be_pips * pip_val), digits) if is_long else round(entry_val - (be_pips * pip_val), digits)
+        be_line = f"• <b>BE Trigger (+{be_r:.2f}R):</b> <code>{be_px:.{digits}f}</code> <i>(Move SL to entry at +{be_pips:.1f}p)</i>\n"
         details_block = manual_line
         footer_line = ""
     else:
         max_mt5_line = ""
+        be_line = ""
         details_block = f"{manual_line}{risk_line}{macro_line}{ctrader_line}"
         footer_line = "\n🤖 <i>Trailing stops, profit lock, and broker execution are fully managed by the bot.</i>"
 
@@ -4630,6 +4636,7 @@ def format_alert_message(sig: dict) -> str:
         f"{max_mt5_line}"
         f"• <b>Stop Loss:</b> <code>{sl_str}</code> <i>({sl_sign}{sl_pips_val:.1f} pips · -1.00R)</i>\n"
         f"• <b>Take Profit:</b> <code>{tp_str}</code> <i>({tp_sign}{tp_pips_val:.1f} pips · +{sig.get('rr', 1.50):.2f}R)</i>\n"
+        f"{be_line}"
         f"• <b>Risk / Reward:</b> <b>1 : {sig.get('rr', 1.50)}</b>\n"
         f"{details_block}\n"
         f"━━━━━━━━━━━━━━━━━━\n"

@@ -75,6 +75,7 @@ CCRS_ATR_MULTIPLIER: float = 2.0       # 2.0x 14-period ATR stop distance
 CCRS_MIN_SL_PIPS: float = 20.0         # Minimum stop loss ceiling (suppresses noise stopouts)
 CCRS_MAX_SL_PIPS: float = 25.0         # Maximum stop loss cap (calibrated to intraday ADR)
 CCRS_USE_FIXED_CANONICAL_SL: bool = os.getenv("CCRS_USE_FIXED_CANONICAL_SL", "true").lower() in ("true", "1", "yes")
+CCRS_ENABLE_SWEEP_TRIGGER: bool = os.getenv("CCRS_ENABLE_SWEEP_TRIGGER", "false").lower() in ("true", "1", "yes")  # Disabled (-50.99R over 4.7 yrs; EMA20 + PB_2PH only)
 
 # Canonical Target Geometry (Calibrated Swing 1:1.59 R:R)
 CANONICAL_STOP_LOSS_PIPS: float = 22.0
@@ -144,7 +145,7 @@ PROP_FIRM_RISK_PCT: float = 0.75          # 0.75% per trade prop firm calibrated
 REFERENCE_RISK_BUDGET_USD: float = 50.0   # $5,000.00 * 0.01 = $50.00 max nominal ceiling
 PROP_FIRM_RISK_BUDGET_USD: float = 37.5   # $5,000.00 * 0.0075 = $37.50 prop budget
 MANUAL_ACCOUNT_EQUITY: float = float(os.getenv("MANUAL_ACCOUNT_EQUITY", "0.0") or "0.0")  # Optional manual prop account equity overlay (e.g. 2500.0)
-MANUAL_RISK_PCT: float = float(os.getenv("MANUAL_RISK_PCT", "0.75") or "0.75")  # Preferred risk % for manual prop account lot sizing
+MANUAL_RISK_PCT: float = float(os.getenv("MANUAL_RISK_PCT", "1.00") or "1.00")  # Preferred risk % for manual prop account lot sizing
 
 STANDARD_LOT_SIZE: float = 100_000.0      # 1 Standard Lot = 100,000 Base Currency units
 DEFAULT_MIN_LOT: float = 0.01             # Broker minimum lot constraint (micro-lot)
@@ -154,8 +155,8 @@ DEFAULT_MAX_LOT: float = 100.0            # Institutional max lot ceiling
 # ==============================================================================
 # 4. PAIR SPECIFICATIONS AND INSTITUTIONAL KILLZONE HOURS (UTC)
 # ==============================================================================
-# Institutional Volume Hours (UTC): excludes 10:00 (European pre-lunch lull) and 14:00 (US equity open whipsaw)
-INSTITUTIONAL_HOURS: List[int] = [7, 8, 9, 11, 12, 13, 15, 16, 17]
+# Institutional Volume Hours (UTC): excludes 10:00 (European pre-lunch), 11:00 (London lunch), 14:00 (US open whipsaw), and 17:00 (post-Fix chop)
+INSTITUTIONAL_HOURS: List[int] = [7, 8, 9, 12, 13, 15, 16]
 
 PAIR_CONFIGS: Dict[str, Dict[str, Any]] = {
     "EURUSD": {
@@ -247,7 +248,7 @@ POST_LOSS_COOLDOWN_MINUTES: float = 60.0
 DAILY_LOSS_CIRCUIT_BREAKER_R: float = -2.00
 DAILY_LOSS_CIRCUIT_BREAKER_COUNT: int = 2
 DAILY_LOSS_CIRCUIT_BREAKER_PCT: float = 1.0
-FRIDAY_ENTRY_CUTOFF_HOUR_UTC: int = 12  # Prohibits fresh entries after 12:00 UTC on Friday (eliminates 48h weekend holding & Sunday gap risk)
+FRIDAY_ENTRY_CUTOFF_HOUR_UTC: int = 0   # Prohibits fresh Friday entries (eliminates Friday chop & 48h weekend holding risk)
 MONDAY_ENTRY_START_HOUR_UTC: int = 6   # Allows London session opening setups (06:00 UTC)
 MONDAY_ENTRY_CUTOFF_HOUR_UTC: int = 12 # Prohibits fresh entries after 12:00 UTC on Monday (filters low-liquidity post-London chop; +9.06R backtest, avoids all 3 live losses)
 

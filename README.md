@@ -6,8 +6,8 @@
 ![Telegram Bot API](https://img.shields.io/badge/Telegram_Bot-Interactive_Terminal-2CA5E0?logo=telegram)
 ![cTrader Open API](https://img.shields.io/badge/cTrader-Automated_Execution-green?logo=tradingview)
 ![License](https://img.shields.io/badge/License-Proprietary-red)
-![System Version](https://img.shields.io/badge/System-v3.3.0--Production-success)
-![Test Suite](https://img.shields.io/badge/Tests-337%20Passing-brightgreen)
+![System Version](https://img.shields.io/badge/System-v3.3.0--Production--Complete-success)
+![Test Suite](https://img.shields.io/badge/Tests-419%20Passing-brightgreen)
 
 An institutional-grade, **24/7 autonomous systematic algorithmic trading bot, trade journal, and execution gateway** engineered for Forex markets.
 
@@ -101,6 +101,7 @@ The Telegram terminal provides mobile surveillance and trade management via the 
 | `/performance` | **Performance Metrics:** Real-time Win Rate, Profit Factor, realized R-multiples, and trade statistics. |
 | `/status` | **System Health Monitor:** Scanner heartbeat, broker connection status, and circuit breaker telemetry. |
 | `/active` | **Active Positions:** Detailed breakdown of currently open positions and excursions. |
+| `/update <amount>` | **Manual Equity Sync:** Updates live manual MT5 account balance in KV (`manual_account_equity`) for dynamic lot sizing. |
 
 ---
 
@@ -114,34 +115,48 @@ trading-bot/
 ├── app/                         # FastAPI webhook service & SQLAlchemy ORM (Supabase PostgreSQL)
 │   └── database/                # Models (trades, signals, VIP, cross-promo, content_publication_log)
 ├── core/                        # Core quantitative, risk, execution & marketing modules
-│   ├── config.py                # System configuration & risk rules
+│   ├── engine/                  # Decoupled CCRS model, data feed, risk manager & lifecycle
+│   │   ├── ccrs_model.py        # 7-currency rolling Z-score macro factor engine
+│   │   ├── data_feed.py         # Market data ingestion & closed-bar validation
+│   │   ├── nonvip_ict_sweeper.py# Isolated non-VIP ICT sweep research sleeve
+│   │   ├── risk_manager.py      # USD exposure, circuit breakers & session guards
+│   │   └── trade_lifecycle.py   # Position state transitions & exit handling
+│   ├── marketing/               # Growth & automated media suite
+│   │   ├── contents_bot.py      # @contents7_bot on-demand & signal content studio
+│   │   ├── shorts_generator.py  # 1080x1920 vertical Shorts/Reels renderer (PA/ICT/SMC)
+│   │   ├── content_scheduler.py # Non-repeating daily/weekly Reel & Short scheduler
+│   │   ├── social_autopublisher.py # YouTube Data API v3 + Supabase/Make IG Reels publisher
+│   │   ├── discord_publisher.py # Discord signal & TP celebration webhooks
+│   │   ├── reddit_content_generator.py # Quant research & educational Reddit posts
+│   │   └── organic_growth.py    # Telegram share CTAs, cross-promo & engagement engine
+│   ├── config.py                # Single source of truth for strategy, risk & isolation flags
 │   ├── chart_generator.py       # Institutional TradingView-style dark chart renderer
 │   ├── ctrader_executor.py      # cTrader Open API TLS Protobuf engine
+│   ├── execution_gateway.py     # Guarded order routing & dry-run execution boundary
+│   ├── holiday_filter.py        # Institutional bank holiday & year-end freeze filter
+│   ├── idempotency.py           # Signal & execution deduplication guards
 │   ├── instrument_validator.py  # Pip math & position sizing engine
-│   ├── news_filter.py           # Real-time economic calendar filter
-│   ├── holiday_filter.py        # Institutional bank holiday filter
+│   ├── news_filter.py           # Real-time Forex Factory economic calendar filter
+│   ├── observability.py         # Structured telemetry & health diagnostics
 │   ├── persistence.py           # Supabase PostgreSQL state & ledger persistence
 │   ├── post_mortem.py           # Trade diagnostics & excursion analytics
-│   └── marketing/               # Growth & automated media suite
-│       ├── contents_bot.py      # @contents7_bot on-demand & signal content studio
-│       ├── shorts_generator.py  # 1080x1920 vertical Shorts/Reels renderer (PA/ICT/SMC)
-│       ├── content_scheduler.py # Non-repeating daily/weekly Reel & Short scheduler
-│       ├── social_autopublisher.py # YouTube Data API v3 + Supabase/Make IG Reels publisher
-│       ├── discord_publisher.py # Discord signal & TP celebration webhooks
-│       └── organic_growth.py    # Telegram share CTAs, cross-promo & engagement engine
+│   ├── telegram_client.py       # Resilient Telegram API dispatch & retry client
+│   └── vip_entitlements.py      # Whop VIP membership synchronization
+├── docs/                        # Strategy spec, audit logs, prop-firm & sizing guides
 ├── satellite/                   # Isolated commodity engines
 │   ├── market_scanner_gold.py   # Gold satellite scanner (de-whitelisted by default)
 │   ├── gold_config.py           # Commodity specifications
 │   └── gold_validator.py        # Commodity risk sizing & session filters
-├── cloudflare_worker.js         # Cloudflare Edge Worker & Telegram router
-├── market_scanner.py            # 24/7 Market Scanner & position reconciler
-├── trade_records.json           # Live trade ledger & execution state
-├── scripts/                     # Account validation, OAuth & diagnostic utilities
+├── scripts/                     # Account validation, OAuth, backtest & diagnostic utilities
 │   ├── check_ctrader_account.py # Broker permissions & account inspector
 │   ├── setup_youtube_oauth.py   # One-time YouTube Data API v3 OAuth2 setup & verify
 │   ├── run_canonical_backtest.py# 70/30 out-of-sample backtest engine
-│   └── forward_test_tracker.py  # Forward validation performance tracker
-├── tests/                       # Automated unit test suite (337 tests)
+│   ├── forward_test_tracker.py  # Forward validation performance tracker
+│   └── simulate_prop_firm_5k.py # Prop firm challenge simulation
+├── tests/                       # Automated unit test suite (419 tests)
+├── cloudflare_worker.js         # Cloudflare Edge Worker & Telegram router
+├── market_scanner.py            # 24/7 Market Scanner & position reconciler
+├── wrangler.toml                # Cloudflare Workers deployment & cron configuration
 └── README.md                    # System documentation
 ```
 
@@ -180,7 +195,7 @@ Configure the following secrets in **GitHub Repository ➔ Settings ➔ Secrets 
 # Activate virtual environment
 source .venv_linux/bin/activate  # On Windows: .venv\Scripts\Activate.ps1
 
-# Run complete test suite (239 unit tests)
+# Run complete test suite (419 unit tests)
 pytest
 
 # Verify broker connection, token scopes & account permissions
@@ -198,14 +213,15 @@ python market_scanner.py --test
 
 ---
 
-## 7. Verification & Quality Assurance
+## 7. Verification & Project Status (Production-Complete)
 
 | Verification Dimension | Status | Evidence / Metric |
 | :--- | :---: | :--- |
-| **Unit Test Coverage** | **100% PASS** | **239 automated unit tests** passing with zero regressions across all modules. |
-| **Cloud Surveillance** | **OPERATIONAL** | GitHub Actions scheduled execution running every 15 minutes during market hours. |
+| **Project Lifecycle** | **COMPLETE** | Production-grade v3.3.0+ institutional CCRS signal engine, Cloudflare Edge KV cockpit (`/update`), and prop-compliant manual MT5 alerts finalized. |
+| **Unit Test Coverage** | **100% PASS** | **419 automated unit tests** passing with zero regressions across all modules. |
+| **Cloud Surveillance** | **OPERATIONAL** | GitHub Actions scheduled execution running every 15 minutes during market hours (`INSTITUTIONAL_HOURS = [7, 8, 9, 12, 13, 15, 16]`, Mon–Thu entries). |
 | **Edge Synchronization** | **OPERATIONAL** | Real-time atomic ledger synchronization between Python engine and Cloudflare KV. |
-| **Broker Security** | **ENFORCED** | Process-level test interlocks, strict Capital Defense Hard Clamp, atomic server SL/TP, and timeout fill reconciliation. |
+| **Broker & Prop Security** | **ENFORCED** | `PRIVATE_PROP_ISOLATION_MODE` channel isolation, `Max MT5 Entry` slippage guard, `+1.20R` breakeven trigger hints, and atomic server SL/TP. |
 | **Secrets & Privacy** | **VERIFIED** | Zero hardcoded API keys or tokens in git tracked files. Strict environment variable isolation. |
 
 ---

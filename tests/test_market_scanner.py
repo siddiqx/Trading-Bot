@@ -1282,20 +1282,20 @@ def test_max_concurrent_usd_exposure_enforcement():
 
 
 def test_friday_weekend_hold_guard():
-    """Verifies that FRIDAY_ENTRY_CUTOFF_HOUR_UTC is 12 and correctly prevents weekend holding."""
+    """Verifies that FRIDAY_ENTRY_CUTOFF_HOUR_UTC is 0 and blocks all Friday entries."""
     from core.config import FRIDAY_ENTRY_CUTOFF_HOUR_UTC
 
-    assert FRIDAY_ENTRY_CUTOFF_HOUR_UTC == 12
+    assert FRIDAY_ENTRY_CUTOFF_HOUR_UTC == 0
 
     # Test Friday 13:00 UTC (after cutoff)
     fri_post_cutoff = datetime(2026, 11, 6, 13, 0, tzinfo=timezone.utc)
     assert fri_post_cutoff.weekday() == 4
     assert fri_post_cutoff.hour >= FRIDAY_ENTRY_CUTOFF_HOUR_UTC
 
-    # Test Friday 10:00 UTC (before cutoff)
-    fri_pre_cutoff = datetime(2026, 11, 6, 10, 0, tzinfo=timezone.utc)
-    assert fri_pre_cutoff.weekday() == 4
-    assert fri_pre_cutoff.hour < FRIDAY_ENTRY_CUTOFF_HOUR_UTC
+    # Test Friday 07:00 UTC (also blocked when cutoff is 0)
+    fri_open = datetime(2026, 11, 6, 7, 0, tzinfo=timezone.utc)
+    assert fri_open.weekday() == 4
+    assert fri_open.hour >= FRIDAY_ENTRY_CUTOFF_HOUR_UTC
 
 
 def test_monday_session_window_guard():
