@@ -28,11 +28,20 @@ _EXCLUDED_OUTCOMES = {"CANCELLED", "CANCELED", "SKIPPED", "REJECTED"}
 
 
 def filter_valid_completed_trades(completed_trades: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Return executed completed trades sorted chronologically, excluding cancelled/skipped placeholders."""
-    valid = [
-        tr for tr in (completed_trades or [])
-        if isinstance(tr, dict) and str(tr.get("outcome") or "").upper() not in _EXCLUDED_OUTCOMES
-    ]
+    """Return executed completed trades sorted chronologically, excluding cancelled/skipped & duplicate entries."""
+    valid: List[Dict[str, Any]] = []
+    seen_ids = set()
+    for tr in (completed_trades or []):
+        if not isinstance(tr, dict):
+            continue
+        if str(tr.get("outcome") or "").upper() in _EXCLUDED_OUTCOMES:
+            continue
+        tid = str(tr.get("trade_id") or "").strip()
+        if tid:
+            if tid in seen_ids:
+                continue
+            seen_ids.add(tid)
+        valid.append(tr)
     valid.sort(key=lambda t: str(t.get("closed_at") or t.get("opened_at") or t.get("time") or ""))
     return valid
 
@@ -327,6 +336,8 @@ def check_and_run_checkpoint_audit(
     Idempotently run and persist 25-trade performance checkpoint audits whenever completed trades
     cross a new multiple of `checkpoint_size`.
     """
+    if not isinstance(state, dict) or not isinstance(records, dict):
+        return []
     valid_trades = filter_valid_completed_trades(records.get("completed_trades", []))
     total_valid = len(valid_trades)
     if checkpoint_size < 1 or total_valid < checkpoint_size:

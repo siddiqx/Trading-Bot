@@ -44,7 +44,7 @@ The system operates primarily via a **24/7 Serverless Cloud Architecture**:
 * **Production Scanner:** `market_scanner.py` (Main scanning engine and trade lifecycle monitor)
 * **Cloudflare Edge Relay:** `cloudflare_worker.js` (Telegram webhook router & KV sync)
 * **Instrument Validator & Sizing:** `core/instrument_validator.py` (Symbol eligibility, pip values, multi-currency position sizing)
-* **Post-Mortem Diagnostics:** `core/post_mortem.py` (MFE/MAE tracking & pattern classification)
+* **Post-Mortem & 25-Trade Checkpoint Audit:** `core/post_mortem.py` (MFE/MAE tracking & pattern classification) and `core/trade_checkpoint_audit.py` (automated 25-trade regime health audit & Telegram alerts, CLI `scripts/run_checkpoint_audit.py`)
 * **Canonical Backtest Engine:** `scripts/run_canonical_backtest.py` (Look-ahead-free, transaction-friction-modeled 70/30 backtesting engine)
 * **Prop Firm Simulation:** `scripts/simulate_prop_firm_5k.py` ($5,000 challenge tracker driven by canonical backtest engine)
 * **Trade Ledger:** `trade_records.json` (Atomic live forward trade state)
@@ -152,7 +152,7 @@ Until explicitly authorized by the user:
 
 ### Current Production Status
 - **System Status:** **COMPLETE & PRODUCTION-GRADE (v3.3.0+ Final Release)**.
-- **Test Suite Integrity:** **421 automated unit tests passing** in `tests/` (`pytest`) with zero failures.
+- **Test Suite Integrity:** **425 automated unit tests passing** in `tests/` (`pytest`) with zero failures.
 - **Security & Edge Hardening (AUD-01..AUD-20):** Cloudflare Worker (`cloudflare_worker.js`) enforces fail-closed Bearer secret (`WORKER_ADMIN_SECRET || ADMIN_SECRET`) on all admin & ledger routes (`/`, `/cron`, `/sync_trades`, `/export_trades`, `/webhook/signal`), validates Telegram webhook secret tokens (`TELEGRAM_WEBHOOK_SECRET`), strips hardcoded owner/channel fallbacks, and drops public GitHub fallback reads. FastAPI webhook gateway (`app/`) enforces fail-closed webhook secrets, validated Discord snowflakes, and gated legacy Telegram polling (`ENABLE_APP_TELEGRAM_POLLING=false`).
 - **24/7 Cloud Surveillance:** Actively executing every 15 minutes during market hours via GitHub Actions (`.github/workflows/scanner.yml`) with `ENABLE_CTRADER_EXECUTION` defaulting safely to `'false'` unless explicitly enabled.
 - **Interactive Mobile Terminal:** Telegram slash commands routed through Cloudflare Global Edge V8 Worker (`cloudflare_worker.js`, deployed via `npx wrangler deploy`), providing real-time `/radar`, `/prices`, `/active`, `/history`, `/performance`, `/close`, and `/cancel` commands for the 4 institutional Forex pairs.

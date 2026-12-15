@@ -218,7 +218,7 @@ python market_scanner.py --test
 | Verification Dimension | Status | Evidence / Metric |
 | :--- | :---: | :--- |
 | **Project Lifecycle** | **COMPLETE** | Production-grade v3.3.0+ institutional CCRS signal engine, Cloudflare Edge KV cockpit (`/update`), and prop-compliant manual MT5 alerts finalized. |
-| **Unit Test Coverage** | **100% PASS** | **421 automated unit tests** passing with zero regressions across all modules. |
+| **Unit Test Coverage** | **100% PASS** | **425 automated unit tests** passing with zero regressions across all modules. |
 | **Cloud Surveillance** | **OPERATIONAL** | GitHub Actions scheduled execution running every 15 minutes during market hours (`INSTITUTIONAL_HOURS = [7, 8, 9, 11, 12, 13, 15, 16]`, Mon–Thu entries). |
 | **Edge Synchronization** | **OPERATIONAL** | Real-time atomic ledger synchronization between Python engine and Cloudflare KV. |
 | **Broker & Prop Security** | **ENFORCED** | `PRIVATE_PROP_ISOLATION_MODE` channel isolation, `Max MT5 Entry` slippage guard, `+1.20R` breakeven trigger hints, and atomic server SL/TP. |

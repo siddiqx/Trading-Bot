@@ -39,8 +39,9 @@ def test_risk_defaults_aligned_to_075():
 
 
 def test_checkpoint_audit_skips_below_25_and_ignores_cancelled(tmp_path):
-    """Ensure <25 valid executed trades (even with extra CANCELLED items) does not emit a report."""
+    """Ensure <25 unique executed trades (ignoring CANCELLED & duplicate trade_id rows) does not emit a report."""
     trades = [_make_trade(i) for i in range(24)]
+    trades.append(dict(trades[0]))  # duplicate trade_id must not inflate count to 25
     trades.append(_make_trade(99, outcome="CANCELLED", r_val=0.0))
 
     alerts = []
