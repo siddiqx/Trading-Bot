@@ -1299,21 +1299,23 @@ def test_friday_weekend_hold_guard():
 
 
 def test_monday_session_window_guard():
-    """Verifies that Monday entries are strictly bounded to the London window (06:00-12:00 UTC)."""
-    from core.config import MONDAY_ENTRY_START_HOUR_UTC, MONDAY_ENTRY_CUTOFF_HOUR_UTC
+    """Verifies Monday bounds (07:00-14:00 UTC) and INSTITUTIONAL_HOURS parity."""
+    from core.config import INSTITUTIONAL_HOURS, MONDAY_ENTRY_START_HOUR_UTC, MONDAY_ENTRY_CUTOFF_HOUR_UTC
 
-    assert MONDAY_ENTRY_START_HOUR_UTC == 6
-    assert MONDAY_ENTRY_CUTOFF_HOUR_UTC == 12
+    assert MONDAY_ENTRY_START_HOUR_UTC == 7
+    assert MONDAY_ENTRY_CUTOFF_HOUR_UTC == 14
+    assert INSTITUTIONAL_HOURS == [7, 8, 9, 11, 12, 13, 15, 16]
 
-    # Monday 04:00 UTC (Asian session - blocked)
-    mon_early = datetime(2026, 11, 9, 4, 0, tzinfo=timezone.utc)
+    # Monday 06:00 UTC (pre-London excluded)
+    mon_early = datetime(2026, 11, 9, 6, 0, tzinfo=timezone.utc)
     assert mon_early.weekday() == 0
     assert mon_early.hour < MONDAY_ENTRY_START_HOUR_UTC
 
-    # Monday 09:00 UTC (London session - allowed)
-    mon_london = datetime(2026, 11, 9, 9, 0, tzinfo=timezone.utc)
+    # Monday 11:00 UTC & 13:00 UTC (London + NY open overlap - allowed)
+    mon_london = datetime(2026, 11, 9, 11, 0, tzinfo=timezone.utc)
     assert mon_london.weekday() == 0
     assert MONDAY_ENTRY_START_HOUR_UTC <= mon_london.hour < MONDAY_ENTRY_CUTOFF_HOUR_UTC
+    assert mon_london.hour in INSTITUTIONAL_HOURS
 
     # Monday 15:00 UTC (NY afternoon - blocked)
     mon_late = datetime(2026, 11, 9, 15, 0, tzinfo=timezone.utc)

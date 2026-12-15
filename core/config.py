@@ -155,8 +155,8 @@ DEFAULT_MAX_LOT: float = 100.0            # Institutional max lot ceiling
 # ==============================================================================
 # 4. PAIR SPECIFICATIONS AND INSTITUTIONAL KILLZONE HOURS (UTC)
 # ==============================================================================
-# Institutional Volume Hours (UTC): excludes 10:00 (European pre-lunch), 11:00 (London lunch), 14:00 (US open whipsaw), and 17:00 (post-Fix chop)
-INSTITUTIONAL_HOURS: List[int] = [7, 8, 9, 12, 13, 15, 16]
+# Institutional Volume Hours (UTC): excludes 06:00, 10:00 (European pre-lunch), 14:00 (US open whipsaw), and 17:00 (post-Fix chop)
+INSTITUTIONAL_HOURS: List[int] = [7, 8, 9, 11, 12, 13, 15, 16]
 
 PAIR_CONFIGS: Dict[str, Dict[str, Any]] = {
     "EURUSD": {
@@ -249,8 +249,8 @@ DAILY_LOSS_CIRCUIT_BREAKER_R: float = -2.00
 DAILY_LOSS_CIRCUIT_BREAKER_COUNT: int = 2
 DAILY_LOSS_CIRCUIT_BREAKER_PCT: float = 1.0
 FRIDAY_ENTRY_CUTOFF_HOUR_UTC: int = 0   # Prohibits fresh Friday entries (eliminates Friday chop & 48h weekend holding risk)
-MONDAY_ENTRY_START_HOUR_UTC: int = 6   # Allows London session opening setups (06:00 UTC)
-MONDAY_ENTRY_CUTOFF_HOUR_UTC: int = 12 # Prohibits fresh entries after 12:00 UTC on Monday (filters low-liquidity post-London chop; +9.06R backtest, avoids all 3 live losses)
+MONDAY_ENTRY_START_HOUR_UTC: int = 7   # Matches INSTITUTIONAL_HOURS start (07:00 UTC; avoids 06:00 UTC negative expectancy)
+MONDAY_ENTRY_CUTOFF_HOUR_UTC: int = 14 # Permits Monday London + NY open overlap (07:00–13:59 UTC), blocks late NY drift (15:00–16:00 UTC)
 
 # Prop Firm Multi-Tier Risk Guardrails (ROP-03)
 FIRM_DAILY_LOSS_LIMIT_PCT: float = float(os.getenv("FIRM_DAILY_LOSS_LIMIT_PCT", "5.0"))

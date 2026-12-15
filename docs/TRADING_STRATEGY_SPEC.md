@@ -17,10 +17,10 @@ The production engine operates two decoupled, specialized execution modules runn
 
 | Symbol | Market Ticker | Pip Size | Digits | Canonical SL | Canonical TP | R:R | Active Volume Hours (UTC) | Base / Quote Currency | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| **EURUSD** | `EURUSD=X` | `0.0001` | 5 | 22.0p | 35.0p | 1:1.59 | `07:00 – 16:00 UTC` (excl 10, 11, 14) | EUR / USD | **ACTIVE** |
-| **USDCAD** | `USDCAD=X` | `0.0001` | 5 | 22.0p | 35.0p | 1:1.59 | `07:00 – 16:00 UTC` (excl 10, 11, 14) | USD / CAD | **ACTIVE** |
-| **USDCHF** | `USDCHF=X` | `0.0001` | 5 | 22.0p | 35.0p | 1:1.59 | `07:00 – 16:00 UTC` (excl 10, 11, 14) | USD / CHF | **ACTIVE** |
-| **AUDUSD** | `AUDUSD=X` | `0.0001` | 5 | 22.0p | 35.0p | 1:1.59 | `07:00 – 16:00 UTC` (excl 10, 11, 14) | AUD / USD | **ACTIVE** |
+| **EURUSD** | `EURUSD=X` | `0.0001` | 5 | 22.0p | 35.0p | 1:1.59 | `07:00 – 16:00 UTC` (excl 10, 14) | EUR / USD | **ACTIVE** |
+| **USDCAD** | `USDCAD=X` | `0.0001` | 5 | 22.0p | 35.0p | 1:1.59 | `07:00 – 16:00 UTC` (excl 10, 14) | USD / CAD | **ACTIVE** |
+| **USDCHF** | `USDCHF=X` | `0.0001` | 5 | 22.0p | 35.0p | 1:1.59 | `07:00 – 16:00 UTC` (excl 10, 14) | USD / CHF | **ACTIVE** |
+| **AUDUSD** | `AUDUSD=X` | `0.0001` | 5 | 22.0p | 35.0p | 1:1.59 | `07:00 – 16:00 UTC` (excl 10, 14) | AUD / USD | **ACTIVE** |
 | **GBPUSD** | `GBPUSD=X` | `0.0001` | 5 | 22.0p | 33.0–35.0p | 1:1.50–1.59 | `DE-WHITELISTED` | GBP / USD | **PAUSED (Structural Sweep Traps)** |
 | **USDJPY** | `USDJPY=X` | `0.01` | 3 | 22.0p | 33.0p | 1:1.50 | `DE-WHITELISTED` | USD / JPY | **PAUSED (MoF/BoJ Intervention Chop)** |
 
@@ -81,7 +81,7 @@ Surveillance evaluates completed 15M candle bars during institutional volume hou
    - **20-EMA Pullback Retest:** Price touches 20-EMA and rejects with a closing candle in trend direction.
    - **10-Bar Donchian Liquidity Sweep:** Intra-bar wick sweeps the 10-bar Donchian extreme and closes back inside the channel (liquidity grab).
 3. **Forex Factory News Filter:** Trade is suppressed if high-impact (Red Folder) economic news occurs within $\pm 30$ minutes, or preliminary Flash PMI releases occur within $\pm 45$ minutes (protecting pre-London 07:30 UTC setups against 08:15 UTC European releases).
-4. **Monday Session Filter:** Monday entries restricted strictly to London volume window (06:00–12:00 UTC).
+4. **Monday Session Filter:** Monday entries restricted strictly to London + NY open overlap (`07:00–14:00 UTC`, excl `10:00`).
 5. **Bank Holiday & Liquidity Freeze Filter:** Fresh signal entries are strictly suppressed on major US Federal Reserve bank holidays (Thanksgiving, Black Friday, Christmas, New Year, Good Friday, Memorial Day, Labor Day, etc.) and during the annual Year-End interbank freeze (Dec 24–31), protecting prop accounts from thin holiday liquidity, spread blowouts, and erratic drift.
 6. **Higher-Timeframe (HTF) 4H Soft Trend Confluence Gate (Option 2):** To eliminate false breakout traps counter to the prevailing higher-timeframe trend, 15M setups must satisfy 4H trend confluence:
    - **For Long:** Current Price $\ge$ 4H 50-EMA OR 4H 20-EMA slope $\ge 0$.

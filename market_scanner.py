@@ -3517,8 +3517,8 @@ def scan_pair_timeframe(
             logger.info(f"Skipping {pair_name} ({tf}): Institutional Bank Holiday active ({holiday_reason}). Standing down to preserve capital.")
             return []
 
-    # Monday Session Window Guard: Fresh entries permitted strictly during London volume hours (06:00–12:00 UTC)
-    # Filters choppy pre-London Asian hours and post-London afternoon drift (+9.06R backtest improvement, avoids all live losses)
+    # Monday Session Window Guard: Fresh entries permitted strictly during London + NY open overlap (07:00–14:00 UTC)
+    # Filters choppy pre-London Asian hours and late Monday NY afternoon drift (15:00–16:00 UTC)
     if not os.environ.get("PYTEST_CURRENT_TEST") and now_utc.weekday() == 0:
         if now_utc.hour < MONDAY_ENTRY_START_HOUR_UTC or now_utc.hour >= MONDAY_ENTRY_CUTOFF_HOUR_UTC:
             logger.info(f"Skipping {pair_name} ({tf}): Monday session filter active (allowed window: {MONDAY_ENTRY_START_HOUR_UTC}:00–{MONDAY_ENTRY_CUTOFF_HOUR_UTC}:00 UTC). Current hour: {now_utc.hour:02d}:00 UTC.")
