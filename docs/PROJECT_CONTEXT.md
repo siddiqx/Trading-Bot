@@ -152,7 +152,7 @@ Until explicitly authorized by the user:
 
 ### Current Production Status
 - **System Status:** **COMPLETE & PRODUCTION-GRADE (v3.3.0+ Final Release)**.
-- **Test Suite Integrity:** **419 automated unit tests passing** in `tests/` (`pytest`) with zero failures.
+- **Test Suite Integrity:** **421 automated unit tests passing** in `tests/` (`pytest`) with zero failures.
 - **Security & Edge Hardening (AUD-01..AUD-20):** Cloudflare Worker (`cloudflare_worker.js`) enforces fail-closed Bearer secret (`WORKER_ADMIN_SECRET || ADMIN_SECRET`) on all admin & ledger routes (`/`, `/cron`, `/sync_trades`, `/export_trades`, `/webhook/signal`), validates Telegram webhook secret tokens (`TELEGRAM_WEBHOOK_SECRET`), strips hardcoded owner/channel fallbacks, and drops public GitHub fallback reads. FastAPI webhook gateway (`app/`) enforces fail-closed webhook secrets, validated Discord snowflakes, and gated legacy Telegram polling (`ENABLE_APP_TELEGRAM_POLLING=false`).
 - **24/7 Cloud Surveillance:** Actively executing every 15 minutes during market hours via GitHub Actions (`.github/workflows/scanner.yml`) with `ENABLE_CTRADER_EXECUTION` defaulting safely to `'false'` unless explicitly enabled.
 - **Interactive Mobile Terminal:** Telegram slash commands routed through Cloudflare Global Edge V8 Worker (`cloudflare_worker.js`, deployed via `npx wrangler deploy`), providing real-time `/radar`, `/prices`, `/active`, `/history`, `/performance`, `/close`, and `/cancel` commands for the 4 institutional Forex pairs.

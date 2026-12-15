@@ -168,16 +168,16 @@ function getBaseSymbol(key, trade = null) {
 }
 
 const CANONICAL_SL_PIPS = 22.0;
-const CANONICAL_TP_PIPS = 33.0;
-const CANONICAL_RR = 1.50;
+const CANONICAL_TP_PIPS = 35.0;
+const CANONICAL_RR = 1.59;
 
 const PAIR_SCHEDULES = {
-  "EURUSD": { sl_pips: 22.0, tp_rr: 1.50, bank_pct: 0.0, hours: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] },
-  "USDCHF": { sl_pips: 22.0, tp_rr: 1.50, bank_pct: 0.0, hours: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] },
-  "AUDUSD": { sl_pips: 22.0, tp_rr: 1.50, bank_pct: 0.0, hours: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] },
-  "USDCAD": { sl_pips: 22.0, tp_rr: 1.50, bank_pct: 0.0, hours: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] },
-  "USDJPY": { sl_pips: 22.0, tp_rr: 1.50, bank_pct: 0.0, hours: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] },
-  "GBPUSD": { sl_pips: 22.0, tp_rr: 1.50, bank_pct: 0.0, hours: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] },
+  "EURUSD": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 8, 9, 11, 12, 13, 15, 16] },
+  "USDCHF": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 8, 9, 11, 12, 13, 15, 16] },
+  "AUDUSD": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 8, 9, 11, 12, 13, 15, 16] },
+  "USDCAD": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 8, 9, 11, 12, 13, 15, 16] },
+  "USDJPY": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 8, 9, 11, 12, 13, 15, 16] },
+  "GBPUSD": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 8, 9, 11, 12, 13, 15, 16] },
   "XAUUSD": { sl_pips: 250.0, tp_rr: 1.50, bank_pct: 0.0, hours: [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] }
 };
 const _OLD_PAIR_SCHEDULES = {
@@ -2079,10 +2079,10 @@ async function sendRadarMessage(chatId, env) {
   let guardLine = "";
   if (ccrsRadar && ccrsRadar.guard && ccrsRadar.guard !== "NORMAL") {
     guardLine = `🛡 <b>Paused:</b> ${ccrsRadar.guard}\n`;
-  } else if (utcDay === 1 && (utcHr < 6 || utcHr >= 12)) {
-    guardLine = `🛡 <b>Paused:</b> Monday Hours (06:00–12:00 UTC)\n`;
-  } else if (utcDay === 5 && utcHr >= 12) {
-    guardLine = `🛡 <b>Paused:</b> Weekend Cutoff\n`;
+  } else if (utcDay === 1 && (utcHr < 7 || utcHr >= 14)) {
+    guardLine = `🛡 <b>Paused:</b> Monday Hours (07:00–14:00 UTC)\n`;
+  } else if (utcDay === 5) {
+    guardLine = `🛡 <b>Paused:</b> Friday Entry Guard\n`;
   }
 
   const text = 
@@ -2759,18 +2759,16 @@ async function sendStrategyMessage(chatId, env = null) {
 ` +
     `• <b>Execution Timeframe:</b> 15-Minute (15M) closed candles
 ` +
-    `• <b>Active Windows:</b> London & NY Sessions (06:00–17:00 UTC)
+    `• <b>Active Windows:</b> London & NY Sessions (07:00–16:00 UTC, excl 10 & 14; Mon 07:00–14:00)
 ` +
-    `• <b>Confluence Models:</b> 20-EMA Equilibrium Pullbacks & 10-bar Fractal Sweeps
+    `• <b>Confluence Models:</b> 20-EMA Pullbacks & Two-Phase Pullback Rejections
 ` +
-    `• <b>Target Geometry:</b> Pure Binary 1:1.50 R:R (100% Runner)
+    `• <b>Target Geometry:</b> 1:1.59 R:R Base (1:1.75 on |D| ≥ 2.50σ)
 
 ` +
-    `<b>3. Dynamic Volatility Cushion Trailing</b>
+    `<b>3. Breakeven Hint & Exit Architecture</b>
 ` +
-    `• <b>Tier 1 (+1.20R / +26.4p):</b> Move SL to -10.0p (halves risk, preserves buffer)
-` +
-    `• <b>Tier 2 (+1.50R / +33.0p):</b> Lock +11.0p (+0.50R profit) & extend runner to +44.0p (+2.00R)
+    `• <b>Manual BE Trigger (+1.20R / +26.4p):</b> Displayed on MT5 alerts; automated trailing disabled to avoid premature shakeouts
 
 ` +
     `<b>4. Prop Firm Risk Management</b>
