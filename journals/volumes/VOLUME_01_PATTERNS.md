@@ -582,3 +582,28 @@
 
 ---
 
+### #24 · EURUSD (15M) — 🛑 LOSS (-1.00R)
+
+- **Global Sequence**: Trade `#24`
+- **Direction**: `SHORT` | **Outcome**: `LOSS` (`-22.0 pips` / `-1.0R`)
+- **Execution Range**: Entry ` 1.07573 ` ➔ Exit ` 1.07793 `
+- **Targets**: Stop Loss ` 1.07793 ` | Take Profit ` 1.07188 `
+- **Holding Time**: `28.81 hours` (115 bars)
+- **Window**: `2026-12-14 13:15:00 UTC` ➔ `2026-12-15 18:03:32 UTC`
+
+#### 📊 Excursion & Market Regime
+| Metric | Value | Detail |
+| :--- | :--- | :--- |
+| **Max Favorable Excursion (MFE)** | `+28.8 pips` | Reached `+1.31R` (74.9% of TP) |
+| **Max Adverse Excursion (MAE)** | `-22.0 pips` | Deepest drawdown `-1.0R` |
+| **Session** | `London/New York Overlap` | Institutional Market Timing |
+| **Entry RSI (14)** | `50.0` | Momentum Baseline |
+| **EMA Alignment** | `BEARISH_EXPANDING` | Structural Trend Bias |
+
+#### 🔬 Post-Mortem Diagnosis: `PREMATURE_REVERSAL`
+> **Analysis**: Position reached +28.8 pips (+1.31R / 74.9% of TP) before aggressive counter-trend reversal hit stop-loss.
+>
+> **Actionable Takeaway**: Incorporate a Breakeven Protection rule once position reaches +0.8R or 50% TP distance.
+
+---
+
