@@ -2993,6 +2993,70 @@ def test_format_alert_message_manual_2500_overlay_and_clean_prices(monkeypatch):
     assert "Broker Client" not in msg_kv
 
 
+def test_load_state_normalizes_missing_alerted_signals(monkeypatch, tmp_path):
+    """Regression: partial state files/DB rows missing 'alerted_signals' must be normalized cleanly."""
+    import json
+    import market_scanner as ms
+
+    partial_file = tmp_path / "market_scanner_state.json"
+    partial_file.write_text(
+        json.dumps({"public_signals_week": "2026-W50", "public_signals_count": 0}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(ms, "STATE_FILE", str(partial_file))
+
+    loaded = ms.load_state()
+    assert loaded["alerted_signals"] == []
+    assert loaded["public_signals_week"] == "2026-W50"
+
+
+def test_ccrs_dual_tf_does_not_crash_when_state_lacks_alerted_signals(monkeypatch):
+    """Regression: scan_pair_timeframe must not raise KeyError: 'alerted_signals' on partial state."""
+    import market_scanner as ms
+
+    cfg = {"ticker": "USDCAD=X", "pip": 0.0001, "digits": 5, "donchian_len": 20}
+    partial_state = {"public_signals_week": "2026-W50", "public_signals_count": 0}
+
+    now_utc = datetime(2026, 10, 15, 10, 30, tzinfo=timezone.utc)
+    t0 = now_utc - timedelta(minutes=15 * 60)
+    times = [t0 + timedelta(minutes=15 * i) for i in range(60)]
+    closes = [1.4000] * 60
+
+    df = pd.DataFrame({
+        "time": times,
+        "open": closes,
+        "high": [c + 0.0010 for c in closes],
+        "low": [c - 0.0005 for c in closes],
+        "close": closes,
+        "volume": [1000] * 60,
+    })
+    df.loc[59, "open"] = 1.3995
+    df.loc[59, "low"] = 1.3990
+    df.loc[59, "close"] = 1.4005
+    df.loc[59, "high"] = 1.4008
+
+    ccrs_matrix = {
+        "latest_div": {"USDCAD": 2.45},
+        "prev_div": {"USDCAD": 2.10},
+        "latest_z": {"USD": 1.50, "CAD": -0.95},
+        "prev_z": {"USD": 1.30, "CAD": -0.80},
+    }
+
+    monkeypatch.setenv("PYTEST_CURRENT_TEST", "1")
+    monkeypatch.setattr("market_scanner.is_forex_market_open", lambda *a, **kw: True)
+    monkeypatch.setattr("market_scanner.fetch_candles", lambda *a, **kw: df.copy())
+    monkeypatch.setattr("market_scanner.check_htf_alignment", lambda *a, **kw: (True, "HTF Aligned"))
+    monkeypatch.setattr("market_scanner.check_4h_trend_confluence", lambda *a, **kw: (True, "4H Aligned"))
+    monkeypatch.setattr("market_scanner.get_live_price", lambda *a, **kw: 1.40050)
+
+    signals = ms.scan_pair_timeframe("USDCAD", cfg, "15m", partial_state, ccrs_matrix=ccrs_matrix)
+    assert len(signals) == 1
+    assert signals[0]["pair"] == "USDCAD"
+    assert signals[0]["direction"] == "LONG"
+    assert partial_state["alerted_signals"] == []
+
+
+
 
 
 

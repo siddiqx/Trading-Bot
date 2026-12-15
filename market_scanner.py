@@ -320,6 +320,16 @@ def ensure_telegram_webhook_active() -> bool:
 # Risk & exposure helpers imported from core.engine.risk_manager
 
 
+def _normalize_scanner_state(data: Any) -> dict:
+    """Guarantee required scanner state keys exist even when loaded from partial caches/DB rows."""
+    if not isinstance(data, dict):
+        return {"alerted_signals": []}
+    alerted = data.get("alerted_signals")
+    if not isinstance(alerted, list):
+        data["alerted_signals"] = list(alerted) if isinstance(alerted, (set, tuple)) else []
+    return data
+
+
 def load_state():
     if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
         try:
@@ -327,14 +337,14 @@ def load_state():
             if is_postgres_configured():
                 db_state = load_scanner_state("forex_scanner")
                 if isinstance(db_state, dict):
-                    return db_state
+                    return _normalize_scanner_state(db_state)
         except Exception as e:
             logger.debug(f"DB load_state fallback to JSON: {e}")
 
     if os.path.exists(STATE_FILE):
         try:
             with open(STATE_FILE, "r") as f:
-                return json.load(f)
+                return _normalize_scanner_state(json.load(f))
         except Exception:
             return {"alerted_signals": []}
     return {"alerted_signals": []}
@@ -343,9 +353,9 @@ def load_state():
 def save_state(state):
     try:
         from core.persistence import atomic_write_json, is_postgres_configured, save_scanner_state
+        state = _normalize_scanner_state(state)
         # Keep last 500 signal IDs to prevent file bloat while covering long-term dedup
-        if "alerted_signals" in state and isinstance(state["alerted_signals"], list):
-            state["alerted_signals"] = state["alerted_signals"][-500:]
+        state["alerted_signals"] = state["alerted_signals"][-500:]
         atomic_write_json(STATE_FILE, state, indent=2)
         if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
             if is_postgres_configured():
@@ -3744,7 +3754,7 @@ def scan_pair_timeframe(
                             trigger_confirmed = True
                             setup_name = "15M Two-Phase Pullback Rejection"
 
-                    if trigger_confirmed and sig_id not in state["alerted_signals"]:
+                    if trigger_confirmed and sig_id not in state.setdefault("alerted_signals", []):
                         # Verify HTF 1H structural alignment (Extreme divergence overrides minor 1H pullbacks)
                         htf_aligned, htf_desc = check_htf_alignment(ticker, "15m", is_long=(direction == "LONG"))
                         is_extreme_div = abs(pair_div_cur) >= CCRS_EXTREME_DIVERGENCE_THRESHOLD
@@ -3913,7 +3923,7 @@ def scan_pair_timeframe(
                     direction = "LONG" if long_ccrs else "SHORT"
                     sig_id = f"{pair_name}_{tf.upper()}_{bar_time_str}_{direction}_CCRS"
 
-                    if sig_id not in state["alerted_signals"]:
+                    if sig_id not in state.setdefault("alerted_signals", []):
                         bar_close_price = float(closed_bar["close"])
                         live_price = get_live_price(ticker, pip, digits)
                         live_price_missing = (live_price is None)
@@ -4061,7 +4071,7 @@ def scan_pair_timeframe(
         if long_mr:
             bar_time_sig = mr_time_l or bar_time_str
             sig_id = f"{pair_name}_{tf.upper()}_{bar_time_sig}_LONG_MR"
-            if sig_id not in state["alerted_signals"]:
+            if sig_id not in state.setdefault("alerted_signals", []):
                 bar_close_price = float(closed_bar["close"])
                 live_price = get_live_price(ticker, pip, digits)
                 if live_price is None:
@@ -4134,7 +4144,7 @@ def scan_pair_timeframe(
         if short_mr:
             bar_time_sig = mr_time_s or bar_time_str
             sig_id = f"{pair_name}_{tf.upper()}_{bar_time_sig}_SHORT_MR"
-            if sig_id not in state["alerted_signals"]:
+            if sig_id not in state.setdefault("alerted_signals", []):
                 bar_close_price = float(closed_bar["close"])
                 live_price = get_live_price(ticker, pip, digits)
                 if live_price is None:
@@ -4212,7 +4222,7 @@ def scan_pair_timeframe(
         is_ict = bool(long_ict)
         bar_time_sig = bar_time_str  # Strictly use the current trigger bar close time
         sig_id = f"{pair_name}_{tf.upper()}_{bar_time_sig}_LONG"
-        if sig_id not in state["alerted_signals"]:
+        if sig_id not in state.setdefault("alerted_signals", []):
             # Higher-Timeframe Alignment Gate
             htf_aligned, htf_desc = check_htf_alignment(ticker, tf, is_long=True)
             if not htf_aligned:
@@ -4361,7 +4371,7 @@ def scan_pair_timeframe(
         is_ict = bool(short_ict)
         bar_time_sig = bar_time_str  # Strictly use the current trigger bar close time
         sig_id = f"{pair_name}_{tf.upper()}_{bar_time_sig}_SHORT"
-        if sig_id not in state["alerted_signals"]:
+        if sig_id not in state.setdefault("alerted_signals", []):
             htf_aligned, htf_desc = check_htf_alignment(ticker, tf, is_long=False)
             if not htf_aligned:
                 logger.info(f"Skipping {pair_name} ({tf}) SHORT: HTF trend conflict — {htf_desc}")
