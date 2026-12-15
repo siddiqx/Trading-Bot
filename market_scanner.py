@@ -22,6 +22,7 @@ try:
 except ImportError:
     websocket = None
 from core.post_mortem import record_trade_post_mortem
+from core.trade_checkpoint_audit import check_and_run_checkpoint_audit
 
 logging.basicConfig(
     level=logging.INFO,
@@ -5686,6 +5687,20 @@ def _execute_scan_cycle_body():
 
         # VIP Subscription Expiry Sweeper (when PostgreSQL entitlement store is configured)
         _run_vip_expiry_sweep_if_configured(now_utc=scan_start)
+
+    # Automated 25-Trade Performance & Regime Checkpoint Audit (idempotent every 25 executed trades)
+    try:
+        alert_cb = None if (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules) else send_telegram_alert
+        check_and_run_checkpoint_audit(
+            state=state,
+            records=records,
+            send_alert_fn=alert_cb,
+            save_state_fn=save_state,
+            risk_pct=DEFAULT_RISK_PCT,
+            now_utc=scan_start,
+        )
+    except Exception as cp_audit_err:
+        logger.warning(f"25-trade checkpoint audit warning: {cp_audit_err}")
 
     save_state(state)
     save_trade_records(records)
