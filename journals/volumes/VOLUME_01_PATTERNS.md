@@ -607,3 +607,28 @@
 
 ---
 
+### #25 · AUDUSD (15M) — 🎯 WIN (+1.75R)
+
+- **Global Sequence**: Trade `#25`
+- **Direction**: `SHORT` | **Outcome**: `WIN` (`+38.5 pips` / `1.75R`)
+- **Execution Range**: Entry ` 0.64371 ` ➔ Exit ` 0.63986 `
+- **Targets**: Stop Loss ` 0.64591 ` | Take Profit ` 0.63986 `
+- **Holding Time**: `18.06 hours` (72 bars)
+- **Window**: `2026-12-15 15:15:00 UTC` ➔ `2026-12-16 09:18:21 UTC`
+
+#### 📊 Excursion & Market Regime
+| Metric | Value | Detail |
+| :--- | :--- | :--- |
+| **Max Favorable Excursion (MFE)** | `+39.6 pips` | Reached `+1.8R` (100.0% of TP) |
+| **Max Adverse Excursion (MAE)** | `-12.0 pips` | Deepest drawdown `-0.55R` |
+| **Session** | `London/New York Overlap` | Institutional Market Timing |
+| **Entry RSI (14)** | `50.0` | Momentum Baseline |
+| **EMA Alignment** | `BEARISH_EXPANDING` | Structural Trend Bias |
+
+#### 🔬 Post-Mortem Diagnosis: `HIGH_VELOCITY_BREAKOUT`
+> **Analysis**: Take-profit hit within 1 bar(s). High momentum impulse confirmed structural breakout conviction.
+>
+> **Actionable Takeaway**: Validates the 20-period Donchian channel breakout trigger.
+
+---
+
