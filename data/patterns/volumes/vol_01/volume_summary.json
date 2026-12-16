@@ -1,19 +1,19 @@
 {
   "volume_no": 1,
   "volume_id": "VOL_01",
-  "trade_count": 42,
+  "trade_count": 43,
   "capacity": 100,
   "status": "IN_PROGRESS",
   "wins": 12,
-  "losses": 30,
-  "win_rate_pct": 28.6,
-  "net_pips": -154.5,
-  "net_r": -13.31,
-  "profit_factor": 0.69,
-  "average_loss_mfe_pips": 6.1,
+  "losses": 31,
+  "win_rate_pct": 27.9,
+  "net_pips": -176.5,
+  "net_r": -14.31,
+  "profit_factor": 0.66,
+  "average_loss_mfe_pips": 6.0,
   "top_loss_factors": {
     "UNKNOWN": 7,
-    "STRUCTURAL_INVALIDATION": 16,
+    "STRUCTURAL_INVALIDATION": 17,
     "STOP_LOSS_HIT": 1,
     "PREMATURE_REVERSAL": 6
   },
@@ -21,5 +21,5 @@
     "HIGH_VELOCITY_BREAKOUT": 8,
     "CLEAN_MOMENTUM_EXPANSION": 4
   },
-  "last_updated": "2026-12-16T09:18:21Z"
+  "last_updated": "2026-12-16T13:03:32Z"
 }

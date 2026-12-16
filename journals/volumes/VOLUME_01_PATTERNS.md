@@ -632,3 +632,28 @@
 
 ---
 
+### #26 · USDCAD (15M) — 🛑 LOSS (-1.00R)
+
+- **Global Sequence**: Trade `#26`
+- **Direction**: `LONG` | **Outcome**: `LOSS` (`-22.0 pips` / `-1.0R`)
+- **Execution Range**: Entry ` 1.44679 ` ➔ Exit ` 1.44459 `
+- **Targets**: Stop Loss ` 1.44459 ` | Take Profit ` 1.45064 `
+- **Holding Time**: `1.81 hours` (7 bars)
+- **Window**: `2026-12-16 11:15:00 UTC` ➔ `2026-12-16 13:03:32 UTC`
+
+#### 📊 Excursion & Market Regime
+| Metric | Value | Detail |
+| :--- | :--- | :--- |
+| **Max Favorable Excursion (MFE)** | `+1.4 pips` | Reached `+0.06R` (3.6% of TP) |
+| **Max Adverse Excursion (MAE)** | `-24.9 pips` | Deepest drawdown `-1.13R` |
+| **Session** | `London Session` | Institutional Market Timing |
+| **Entry RSI (14)** | `50.0` | Momentum Baseline |
+| **EMA Alignment** | `BULLISH_EXPANDING` | Structural Trend Bias |
+
+#### 🔬 Post-Mortem Diagnosis: `STRUCTURAL_INVALIDATION`
+> **Analysis**: Order block level was invalidated by institutional flow after 1 bar(s). Stop-loss executed disciplined capital preservation.
+>
+> **Actionable Takeaway**: Trade adhered strictly to risk geometry. Invalidation was clean and preserved capital.
+
+---
+
