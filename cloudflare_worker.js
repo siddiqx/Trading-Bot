@@ -538,6 +538,14 @@ async function autoResolveTrade(symbol, t, outcome, exitPrice, env, prefetchedLe
       r = partialR + (r * 0.50);
       pips = partialPips + (pips * 0.50);
     }
+  } else if (outcome === "BREAK_EVEN") {
+    const pip = t.pip || 0.0001;
+    const initSlPips = t.sl_pips || Math.abs(t.entry - t.stop_loss) / pip || 22.0;
+    const isLong = (t.direction || "").toUpperCase() === "LONG";
+    const bePx = typeof exitPrice === "number" && !isNaN(exitPrice) ? exitPrice : t.stop_loss;
+    pips = (isLong ? (bePx - t.entry) : (t.entry - bePx)) / pip;
+    r = initSlPips > 0 ? (pips / initSlPips) : 0.0;
+    resolvedOutcome = "BREAK_EVEN";
   } else {
     const isWin = outcome === "WIN";
     const pip = t.pip || 0.0001;
@@ -797,8 +805,9 @@ async function runActiveTradeChecks(env) {
             continue;
           }
 
+          const isBEExit = !!(hitSL && t.be_active === true && ((isLong ? (t.stop_loss - t.entry) : (t.entry - t.stop_loss)) / pipVal) >= -0.5);
           const exitPrice = hitSL ? t.stop_loss : t.take_profit;
-          const rawOutcome = hitSL ? "LOSS" : "WIN";
+          const rawOutcome = hitSL ? (isBEExit ? "BREAK_EVEN" : "LOSS") : "WIN";
           await autoResolveTrade(symbol, t, rawOutcome, exitPrice, env, ledger);
           resolved.push({ symbol, outcome: rawOutcome, exitPrice });
 
@@ -822,11 +831,15 @@ async function runActiveTradeChecks(env) {
           }
 
           const isWin = rawOutcome === "WIN";
-          const finalR = isWin ? (t.rr || 1.50) : -1.00;
-          const finalPips = isWin ? (t.tp_pips || Math.round(slPips * 1.5 * 10) / 10) : -(t.sl_pips || Math.round(slPips * 10) / 10);
-          const title = isWin ? `TARGET REACHED: FULL TAKE PROFIT HIT (+${finalR.toFixed(2)}R)` : "STRUCTURAL EXIT: STOP LOSS HIT (-1.00R)";
-          const statusText = isWin ? "WIN (Liquidity Pool Swept)" : "LOSS (Structural Stop Hit)";
-          const icon = isWin ? "🎯" : "🛑";
+          const isBE = rawOutcome === "BREAK_EVEN";
+          const beDiffPips = isBE ? ((isLong ? (t.stop_loss - t.entry) : (t.entry - t.stop_loss)) / pipVal) : 0;
+          const finalR = isWin ? (t.rr || 1.50) : (isBE ? (Math.round((beDiffPips / slPips) * 100) / 100) : -1.00);
+          const finalPips = isWin ? (t.tp_pips || Math.round(slPips * 1.5 * 10) / 10) : (isBE ? (Math.round(beDiffPips * 10) / 10) : -(t.sl_pips || Math.round(slPips * 10) / 10));
+          const title = isWin
+            ? `TARGET REACHED: FULL TAKE PROFIT HIT (+${finalR.toFixed(2)}R)`
+            : (isBE ? `CAPITAL PRESERVED: BREAK-EVEN EXIT (+${finalPips.toFixed(1)}p)` : "STRUCTURAL EXIT: STOP LOSS HIT (-1.00R)");
+          const statusText = isWin ? "WIN (Liquidity Pool Swept)" : (isBE ? "BREAK_EVEN (Spread-Protected Stop)" : "LOSS (Structural Stop Hit)");
+          const icon = isWin ? "🎯" : (isBE ? "🛡️" : "🛑");
 
           const sign = finalPips >= 0 ? "+" : "";
           const rSign = finalR >= 0 ? "+" : "";
@@ -2914,9 +2927,11 @@ async function sendStrategyMessage(chatId, env = null) {
     `• <b>Target Geometry:</b> 1:1.59 R:R Base (1:1.75 on |D| ≥ 2.50σ)
 
 ` +
-    `<b>3. Breakeven Hint & Exit Architecture</b>
+    `<b>3. Bar-Close Break-Even &amp; Exit Architecture</b>
 ` +
-    `• <b>Manual BE Trigger (+1.20R / +26.4p):</b> Displayed on MT5 alerts; automated trailing disabled to avoid premature shakeouts
+    `• <b>Option A Bar-Close BE (+1.5p):</b> Once a completed 15M candle closes ≥ +25.0p in profit, SL automatically advances to entry +1.5p (+0.07R) on cTrader &amp; ledger
+` +
+    `• <b>Prop Protection:</b> Prevents +25p winners from reversing into -1.00R losses without choking mid-bar momentum
 
 ` +
     `<b>4. Prop Firm Risk Management</b>

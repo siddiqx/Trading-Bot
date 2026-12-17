@@ -522,6 +522,10 @@ try {
         const rc = await sendTgCmd(c);
         assert.equal(rc.status, 200, `Command ${c} failed`);
         assert.ok(cmdMessages.length >= 1, `Command ${c} sent no reply`);
+        if (c === "/strategy") {
+          assert.ok(cmdMessages[0].text.includes("Bar-Close Break-Even"), "Expected Option A Bar-Close BE section in /strategy");
+          assert.ok(cmdMessages[0].text.includes("+25.0p") && cmdMessages[0].text.includes("+1.5p"), "Expected +25.0p trigger and +1.5p lock in /strategy");
+        }
       }
       assert.ok(cmdMessages[cmdMessages.length - 1].text.includes("/update"));
 
@@ -631,6 +635,73 @@ try {
         assert.ok(!rTextOff.includes("Imminent"), `Must NOT show ⚡ Imminent during blocked hour:\n${rTextOff}`);
       } finally {
         globalThis.Date = OrigDateRadar;
+      }
+
+      // Option A Bar-Close BE Watchdog Exit: be_active=true + stop_loss=entry+1.5p resolves as BREAK_EVEN (+0.07R)
+      const OrigDateBE = globalThis.Date;
+      const beMockTs = Date.parse("2026-12-17T11:10:00Z");
+      globalThis.Date = class extends OrigDateBE {
+        constructor(...a) { super(a.length ? a[0] : beMockTs); }
+        static now() { return beMockTs; }
+      };
+      const kvBE = makeMockKV({
+        active_trades: JSON.stringify({
+          AUDUSD_15M: {
+            trade_id: "AUD_BE_TEST",
+            pair: "AUDUSD",
+            direction: "LONG",
+            entry: 0.65000,
+            stop_loss: 0.65015, // +1.5p BE lock already active
+            take_profit: 0.65350, // +35p
+            sl_pips: 22.0,
+            tp_pips: 35.0,
+            rr: 1.59,
+            pip: 0.0001,
+            digits: 5,
+            status: "OPEN",
+            be_active: true,
+            be_lock_pips: 1.5,
+            opened_at: "2026-12-17T08:00:00Z",
+          },
+        }),
+        completed_trades: JSON.stringify([]),
+      });
+      const beMessages = [];
+      const origFetchBE = globalThis.fetch;
+      globalThis.fetch = async (url, opts = {}) => {
+        const u = String(url);
+        if (u.includes("scanner.tradingview.com/forex/scan")) {
+          return new Response(JSON.stringify({ data: [{ s: "FX_IDC:AUDUSD", d: [0.65015] }] }), { status: 200 });
+        }
+        if (u.includes("sendMessage") && opts.body) {
+          beMessages.push(JSON.parse(opts.body));
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      };
+      try {
+        const waits = [];
+        await worker.scheduled(
+          {},
+          {
+            TRADE_LEDGER: kvBE,
+            TELEGRAM_BOT_TOKEN: "tok",
+            TELEGRAM_CHAT_ID: "8142877259",
+            TELEGRAM_WEBHOOK_SECRET: "tg-sec",
+          },
+          { waitUntil: (p) => waits.push(Promise.resolve(p)) }
+        );
+        await Promise.all(waits);
+        const completedBE = JSON.parse(await kvBE.get("completed_trades"));
+        assert.equal(completedBE.length, 1);
+        assert.equal(completedBE[0].outcome, "BREAK_EVEN");
+        assert.equal(completedBE[0].realized_pips, 1.5);
+        assert.equal(completedBE[0].realized_r, 0.07);
+        const exitMsg = beMessages.find((m) => m.text && m.text.includes("BREAK-EVEN EXIT"));
+        assert.ok(exitMsg, `Expected BREAK-EVEN EXIT alert, got: ${JSON.stringify(beMessages)}`);
+      } finally {
+        globalThis.fetch = origFetchBE;
+        globalThis.Date = OrigDateBE;
       }
     } finally {
       globalThis.fetch = origFetchCmds;

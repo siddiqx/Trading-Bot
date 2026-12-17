@@ -2409,6 +2409,261 @@ def test_v330_volatility_cushion_trailing(monkeypatch):
     assert trade["take_profit"] == 1.08440  # Extended +44 pips
 
 
+def test_option_a_bar_close_be_waits_for_15m_close_and_syncs_ctrader(monkeypatch):
+    """Option A BE ignores unclosed/intra-15M bars and locks +1.5p only on completed 15M >= +25.0p close."""
+    from market_scanner import check_active_trades
+
+    t_entry = datetime(2026, 12, 17, 10, 0, tzinfo=timezone.utc)
+    # 5m bars inside a single 15M period:
+    # 10:05 (+26.0p -> not 15M boundary), 10:10 (+27.0p -> not 15M boundary), 10:15 (close +26.5p -> completes 10:00..10:15? No: bar timestamp +5m=10:20 -> NOT 15M; wait: bar timestamp 10:10 + 5m = 10:15 -> completes 15M at 10:15!)
+    # Let's test both:
+    # Run 1 (now = 10:14:00): bars at 10:00 (+26.0p), 10:05 (+27.0p), 10:10 (+28.0p, bar_close=10:15 > 10:14 unclosed!) -> NO BE trigger!
+    df_mid_bar = pd.DataFrame({
+        "time": [t_entry, t_entry + timedelta(minutes=5), t_entry + timedelta(minutes=10)],
+        "open": [1.08000, 1.08250, 1.08260],
+        "high": [1.08265, 1.08275, 1.08285],
+        "low": [1.07990, 1.08240, 1.08250],
+        "close": [1.08260, 1.08270, 1.08280],
+        "volume": [100] * 3,
+    })
+
+    sl_mods = []
+    alerts = []
+    monkeypatch.setattr("market_scanner.is_forex_market_open", lambda *a, **k: True)
+    monkeypatch.setattr("market_scanner.VOLATILITY_CUSHION_ENABLED", False)
+    monkeypatch.setattr("market_scanner.BAR_CLOSE_BE_ENABLED", True)
+    monkeypatch.setattr("market_scanner.BAR_CLOSE_BE_TRIGGER_PIPS", 25.0)
+    monkeypatch.setattr("market_scanner.BAR_CLOSE_BE_LOCK_PIPS", 1.5)
+    monkeypatch.setattr("market_scanner.fetch_candles", lambda *a, **k: df_mid_bar)
+    monkeypatch.setattr("market_scanner.send_telegram_alert", lambda msg, **k: alerts.append(msg))
+    monkeypatch.setattr("market_scanner.broadcast_trade_update", lambda msg, **k: alerts.append(msg) or {"admin_sent": True})
+    monkeypatch.setattr("market_scanner.sync_worker", lambda *a, **k: None)
+    monkeypatch.setattr("market_scanner.save_trade_records", lambda *a, **k: None)
+    monkeypatch.setattr("market_scanner.record_trade_post_mortem", lambda *a, **k: None)
+    monkeypatch.setattr("market_scanner._check_news_exit_deferral", lambda *a, **k: None)
+    monkeypatch.setattr(
+        "market_scanner._safe_modify_ctrader_position",
+        lambda **kw: sl_mods.append(kw) or {"status": "AMENDED", "position_id": kw["pos_id"], "stop_loss": kw["sl"]},
+    )
+
+    class _FakeDT(datetime):
+        _now = datetime(2026, 12, 17, 10, 14, 0, tzinfo=timezone.utc)
+        @classmethod
+        def now(cls, tz=None):
+            return cls._now if tz else cls._now.replace(tzinfo=None)
+
+    monkeypatch.setattr("market_scanner.datetime", _FakeDT)
+
+    base_trade = {
+        "trade_id": "EURUSD_OPT_A_1",
+        "pair": "EURUSD",
+        "symbol": "EURUSD",
+        "ticker": "EURUSD=X",
+        "direction": "LONG",
+        "timeframe": "15M",
+        "entry": 1.08000,
+        "stop_loss": 1.07780,   # -22.0p initial SL
+        "take_profit": 1.08350, # +35.0p TP
+        "sl_pips": 22.0,
+        "tp_pips": 35.0,
+        "rr": 1.59,
+        "pip": 0.0001,
+        "digits": 5,
+        "opened_at": t_entry.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "status": "OPEN",
+        "ctrader_receipt": {"position_id": 123456, "account_id": 999111},
+    }
+    records = {"active_trades": {"EURUSD": dict(base_trade)}, "completed_trades": []}
+
+    check_active_trades(records)
+    assert sl_mods == []
+    assert records["active_trades"]["EURUSD"].get("be_active") is not True
+    assert records["active_trades"]["EURUSD"]["stop_loss"] == 1.07780
+
+    # Run 2 (now = 10:15:05): 10:10 bar (close at 10:15) completed >= +25.0p -> BE triggers!
+    _FakeDT._now = datetime(2026, 12, 17, 10, 15, 5, tzinfo=timezone.utc)
+    check_active_trades(records)
+    trade = records["active_trades"]["EURUSD"]
+    assert trade["be_active"] is True
+    assert trade["be_lock_pips"] == 1.5
+    assert trade["stop_loss"] == 1.08015  # entry + 1.5p
+    assert trade["sl_pips"] == 22.0       # preserved for R accounting
+    assert len(sl_mods) == 1
+    assert sl_mods[0]["pos_id"] == 123456
+    assert sl_mods[0]["sl"] == 1.08015
+    assert sl_mods[0]["acc_id"] == 999111
+    assert any("BREAK-EVEN LOCK ACTIVE (+1.5p)" in m for m in alerts)
+
+
+def test_option_a_bar_close_be_defers_when_ctrader_fails_and_retries(monkeypatch):
+    """If cTrader SL amend fails/defers, ledger keeps original SL and be_active=False until broker confirms."""
+    from market_scanner import check_active_trades
+
+    t_entry = datetime(2026, 12, 17, 10, 0, tzinfo=timezone.utc)
+    df_15m = pd.DataFrame({
+        "time": [t_entry, t_entry + timedelta(minutes=15)],
+        "open": [1.08000, 1.08200],
+        "high": [1.08210, 1.08290],
+        "low": [1.07990, 1.08190],
+        "close": [1.08200, 1.08270],  # Bar 1 closes +27.0p
+        "volume": [100, 100],
+    })
+
+    class _FakeDT(datetime):
+        _now = datetime(2026, 12, 17, 10, 31, 0, tzinfo=timezone.utc)
+        @classmethod
+        def now(cls, tz=None):
+            return cls._now if tz else cls._now.replace(tzinfo=None)
+
+    monkeypatch.setattr("market_scanner.datetime", _FakeDT)
+    monkeypatch.setattr("market_scanner.is_forex_market_open", lambda *a, **k: True)
+    monkeypatch.setattr("market_scanner.VOLATILITY_CUSHION_ENABLED", False)
+    monkeypatch.setattr("market_scanner.BAR_CLOSE_BE_ENABLED", True)
+    monkeypatch.setattr("market_scanner.fetch_candles", lambda *a, **k: df_15m)
+    monkeypatch.setattr("market_scanner.send_telegram_alert", lambda *a, **k: None)
+    monkeypatch.setattr("market_scanner.sync_worker", lambda *a, **k: None)
+    monkeypatch.setattr("market_scanner.save_trade_records", lambda *a, **k: None)
+    monkeypatch.setattr("market_scanner.record_trade_post_mortem", lambda *a, **k: None)
+    monkeypatch.setattr("market_scanner._check_news_exit_deferral", lambda *a, **k: None)
+
+    mod_status = {"status": "DEFERRED_NEWS_WINDOW"}
+    monkeypatch.setattr("market_scanner._safe_modify_ctrader_position", lambda **kw: dict(mod_status))
+
+    records = {
+        "active_trades": {
+            "EURUSD": {
+                "trade_id": "EURUSD_BE_RETRY",
+                "pair": "EURUSD",
+                "symbol": "EURUSD",
+                "ticker": "EURUSD=X",
+                "direction": "LONG",
+                "timeframe": "15M",
+                "entry": 1.08000,
+                "stop_loss": 1.07780,
+                "take_profit": 1.08350,
+                "sl_pips": 22.0,
+                "tp_pips": 35.0,
+                "rr": 1.59,
+                "pip": 0.0001,
+                "digits": 5,
+                "opened_at": t_entry.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "status": "OPEN",
+                "ctrader_receipt": {"position_id": 654321, "account_id": 999111},
+            }
+        },
+        "completed_trades": [],
+    }
+
+    check_active_trades(records)
+    assert records["active_trades"]["EURUSD"].get("be_active") is not True
+    assert records["active_trades"]["EURUSD"]["stop_loss"] == 1.07780
+
+    # Once broker confirms amendment, BE commits cleanly
+    mod_status["status"] = "AMENDED"
+    check_active_trades(records)
+    assert records["active_trades"]["EURUSD"]["be_active"] is True
+    assert records["active_trades"]["EURUSD"]["stop_loss"] == 1.08015
+
+
+def test_option_a_be_sl_hit_resolves_as_break_even_not_loss(monkeypatch):
+    """When an active trade with be_active=True hits its +1.5p SL, record outcome='BREAK_EVEN' (+0.07R)."""
+    from market_scanner import check_active_trades
+
+    t_entry = datetime(2026, 12, 17, 10, 0, tzinfo=timezone.utc)
+    # Single completed 15M bar retracing down to touch BE stop_loss (1.08015) after TP wasn't reached
+    df_hit_be = pd.DataFrame({
+        "time": [t_entry, t_entry + timedelta(minutes=15)],
+        "open": [1.08260, 1.08150],
+        "high": [1.08280, 1.08160],
+        "low": [1.08140, 1.08010],   # touches 1.08015 BE SL
+        "close": [1.08150, 1.08020],
+        "volume": [100, 100],
+    })
+
+    class _FakeDT(datetime):
+        _now = datetime(2026, 12, 17, 10, 31, 0, tzinfo=timezone.utc)
+        @classmethod
+        def now(cls, tz=None):
+            return cls._now if tz else cls._now.replace(tzinfo=None)
+
+    alerts = []
+    monkeypatch.setattr("market_scanner.datetime", _FakeDT)
+    monkeypatch.setattr("market_scanner.is_forex_market_open", lambda *a, **k: True)
+    monkeypatch.setattr("market_scanner.VOLATILITY_CUSHION_ENABLED", False)
+    monkeypatch.setattr("market_scanner.BAR_CLOSE_BE_ENABLED", True)
+    monkeypatch.setattr("market_scanner.fetch_candles", lambda *a, **k: df_hit_be)
+    monkeypatch.setattr("market_scanner.send_telegram_alert", lambda msg, **k: alerts.append(msg))
+    monkeypatch.setattr("market_scanner.sync_worker", lambda *a, **k: None)
+    monkeypatch.setattr("market_scanner.save_trade_records", lambda *a, **k: None)
+    monkeypatch.setattr("market_scanner.record_trade_post_mortem", lambda *a, **k: None)
+
+    records = {
+        "active_trades": {
+            "EURUSD": {
+                "trade_id": "EURUSD_BE_EXIT",
+                "pair": "EURUSD",
+                "symbol": "EURUSD",
+                "ticker": "EURUSD=X",
+                "direction": "LONG",
+                "timeframe": "15M",
+                "entry": 1.08000,
+                "stop_loss": 1.08015,
+                "take_profit": 1.08350,
+                "sl_pips": 22.0,
+                "tp_pips": 35.0,
+                "rr": 1.59,
+                "pip": 0.0001,
+                "digits": 5,
+                "opened_at": t_entry.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "status": "OPEN",
+                "be_active": True,
+                "be_lock_pips": 1.5,
+            }
+        },
+        "completed_trades": [],
+    }
+
+    check_active_trades(records)
+    assert "EURUSD" not in records["active_trades"]
+    assert len(records["completed_trades"]) == 1
+    done = records["completed_trades"][0]
+    assert done["outcome"] == "BREAK_EVEN"
+    assert done["realized_pips"] == 1.5
+    assert done["realized_r"] == 0.07
+    assert any("BREAK-EVEN EXIT" in m for m in alerts)
+
+
+def test_option_a_alert_message_displays_bar_close_be_lock(monkeypatch):
+    """format_alert_message displays Option A Bar-Close BE Lock (+25.0p Close -> +1.5p)."""
+    import market_scanner
+
+    monkeypatch.setattr("market_scanner.VOLATILITY_CUSHION_ENABLED", False)
+    monkeypatch.setattr("market_scanner.BAR_CLOSE_BE_ENABLED", True)
+    monkeypatch.setattr("market_scanner.BAR_CLOSE_BE_TRIGGER_PIPS", 25.0)
+    monkeypatch.setattr("market_scanner.BAR_CLOSE_BE_LOCK_PIPS", 1.5)
+
+    signal = {
+        "pair": "EURUSD",
+        "symbol": "EURUSD",
+        "direction": "LONG",
+        "timeframe": "15M",
+        "entry": 1.08000,
+        "stop_loss": 1.07780,
+        "take_profit": 1.08350,
+        "sl_pips": 22.0,
+        "tp_pips": 35.0,
+        "rr": 1.59,
+        "digits": 5,
+        "trigger_name": "EMA20_PB",
+        "divergence": 2.15,
+        "session_name": "London Open",
+        "manual_account_equity": 2500.0,
+    }
+    msg = market_scanner.format_alert_message(signal)
+    assert "BE Lock (+25.0p Close):" in msg
+    assert "Move SL to +1.5p after 15M close" in msg
+
+
 def test_check_active_trades_pending_cancel(monkeypatch):
     """Verifies /cancel immediately closes cTrader position and marks trade CANCELLED with 0.0 PnL."""
     t_entry = datetime.now(timezone.utc) - timedelta(hours=1)

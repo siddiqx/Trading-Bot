@@ -130,6 +130,9 @@ from core.config import (
     VOLATILITY_CUSHION_TIER2_R,
     VOLATILITY_CUSHION_TIER2_SL_PIPS,
     VOLATILITY_CUSHION_RUNNER_TP_PIPS,
+    BAR_CLOSE_BE_ENABLED,
+    BAR_CLOSE_BE_TRIGGER_PIPS,
+    BAR_CLOSE_BE_LOCK_PIPS,
     DAILY_LOSS_CIRCUIT_BREAKER_COUNT,
     DAILY_LOSS_CIRCUIT_BREAKER_R,
     NEWS_FILTER_ENABLED,
@@ -960,6 +963,27 @@ def _safe_modify_ctrader_position(
         return modify_ctrader_position(**mod_kwargs)
 
 
+def _is_completed_15m_be_bar(row_time: Any, now_utc: datetime, median_bar_seconds: float) -> bool:
+    """Return True if a row timestamp corresponds to a completed 15M candle close (<= now_utc)."""
+    try:
+        ts = pd.to_datetime(row_time)
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        else:
+            ts = ts.astimezone(timezone.utc)
+    except Exception:
+        return False
+
+    if median_bar_seconds >= 840.0:
+        # Native 15M (or coarser) bar series: bar closes 15m after open timestamp
+        return (ts + timedelta(minutes=15)) <= now_utc
+
+    # 5M bar series: only the bar closing on a 15-minute boundary (:00, :15, :30, :45) finishes the 15M candle
+    step_sec = 300 if median_bar_seconds >= 240.0 else max(60, int(round(median_bar_seconds)))
+    bar_close = ts + timedelta(seconds=step_sec)
+    return (bar_close.minute % 15 == 0) and (bar_close <= now_utc)
+
+
 def check_active_trades(records: dict):
     """Monitors live market prices against active trades for Take Profit and Stop Loss."""
     if not is_forex_market_open():
@@ -1184,6 +1208,16 @@ def check_active_trades(records: dict):
         ema_exit_price = None
         cancelled_before_fill = False
 
+        now_curr_utc = datetime.now(timezone.utc)
+        median_bar_sec = 900.0
+        if len(df) >= 2 and "time" in df.columns:
+            try:
+                diffs = pd.to_datetime(df["time"]).diff().dropna().dt.total_seconds()
+                if not diffs.empty:
+                    median_bar_sec = float(diffs.median())
+            except Exception:
+                pass
+
         # Chronological bar-by-bar evaluation to accurately determine order fill and exit triggers
         for row in df_trade.itertuples():
             b_high = row.high
@@ -1352,6 +1386,68 @@ def check_active_trades(records: dict):
                         hit_tp = True
                         break
 
+                # Option A: Institutional Bar-Close Break-Even Lock (+1.5p SL once a completed 15M candle closes >= +25.0p)
+                if (
+                    BAR_CLOSE_BE_ENABLED
+                    and not VOLATILITY_CUSHION_ENABLED
+                    and not trade.get("be_active", False)
+                    and hasattr(row, "close")
+                    and hasattr(row, "time")
+                ):
+                    b_close = float(row.close)
+                    fav_close_pips = ((b_close - entry) / pip) if is_long else ((entry - b_close) / pip)
+                    if (
+                        fav_close_pips >= BAR_CLOSE_BE_TRIGGER_PIPS
+                        and _is_completed_15m_be_bar(row.time, now_curr_utc, median_bar_sec)
+                    ):
+                        new_sl = round(
+                            entry + (BAR_CLOSE_BE_LOCK_PIPS * pip) if is_long else entry - (BAR_CLOSE_BE_LOCK_PIPS * pip),
+                            digits,
+                        )
+                        pos_id = trade.get("ctrader_position_id") or (trade.get("ctrader_receipt") or {}).get("position_id")
+                        acc_id = trade.get("account_id") or (trade.get("ctrader_receipt") or {}).get("account_id")
+                        has_real_pos = bool(pos_id and str(pos_id) != "9990001")
+                        broker_ok = True
+                        if has_real_pos:
+                            if _check_news_exit_deferral(pair, f"bar-close break-even SL amendment on #{pos_id}"):
+                                broker_ok = False
+                            else:
+                                try:
+                                    mod_res = _safe_modify_ctrader_position(
+                                        pos_id=int(pos_id),
+                                        sl=new_sl,
+                                        tp=tp,
+                                        acc_id=acc_id,
+                                        pair=pair,
+                                    )
+                                    mod_status = str((mod_res or {}).get("status") or "")
+                                    if mod_status not in ("AMENDED", "SIMULATED_AMENDMENT"):
+                                        broker_ok = False
+                                        logger.warning(
+                                            f"[Bar-Close BE] cTrader SL amendment deferred/failed for {pair} #{pos_id} "
+                                            f"(status={mod_status}); will retry next cycle."
+                                        )
+                                except Exception as ex:
+                                    broker_ok = False
+                                    logger.warning(f"cTrader Bar-Close BE amendment error for #{pos_id} (Account: {acc_id}): {ex}")
+
+                        if broker_ok:
+                            trade["stop_loss"] = new_sl
+                            sl = new_sl
+                            trade["be_active"] = True
+                            trade["be_lock_pips"] = float(BAR_CLOSE_BE_LOCK_PIPS)
+                            modified_pairs.append(pair)
+                            be_msg = (
+                                f"🛡️ <b>BREAK-EVEN LOCK ACTIVE (+{BAR_CLOSE_BE_LOCK_PIPS:.1f}p) · {pair} {trade.get('direction')}</b>\n"
+                                f"━━━━━━━━━━━━━━━━━━\n"
+                                f"• <b>15M Bar Close:</b> <code>+{fav_close_pips:.1f} pips</code> (≥ +{BAR_CLOSE_BE_TRIGGER_PIPS:.1f}p trigger)\n"
+                                f"• <b>New Stop Loss:</b> <code>{sl}</code> <i>(+{BAR_CLOSE_BE_LOCK_PIPS:.1f} pips · Spread/fee protected)</i>\n"
+                                f"━━━━━━━━━━━━━━━━━━\n"
+                                f"🔒 <i>Downside risk eliminated (-1.00R blocked). Full TP runner still active.</i>"
+                            )
+                            broadcast_trade_update(be_msg)
+                            logger.info(f"==> BAR-CLOSE BE LOCKED: {pair} {trade.get('direction')} SL moved to {sl} (+{BAR_CLOSE_BE_LOCK_PIPS:.1f}p at +{fav_close_pips:.1f}p close)")
+
 
                 # Intraday Trend Invalidation Rule:
                 # If trade held >= 24h (or 12h for 15M) and closes opposite to 20-EMA, exit early to protect capital
@@ -1405,7 +1501,7 @@ def check_active_trades(records: dict):
             hit_sl = False
             if trade.get("pending_exit_price"):
                 tp = float(trade["pending_exit_price"])
-        elif trade.get("pending_close") == "LOSS":
+        elif trade.get("pending_close") in ("LOSS", "BREAK_EVEN"):
             hit_sl = True
             hit_tp = False
             if trade.get("pending_exit_price"):
@@ -1661,12 +1757,18 @@ def check_active_trades(records: dict):
 
         elif hit_sl:
             exit_price = sl
-            init_sl_pips = float(trade.get("sl_pips", 16.0))
-            realized_pips = -init_sl_pips
-            realized_r = -1.00
-            outcome = "LOSS"
-
-            logger.info(f"==> TRADE RESOLVED (STOP LOSS HIT): {pair} {trade.get('direction')} ({realized_pips} pips, {realized_r} R)")
+            orig_sl_pips = float(trade.get("sl_pips", CANONICAL_STOP_LOSS_PIPS) or CANONICAL_STOP_LOSS_PIPS)
+            raw_sl_diff = ((sl - entry) / pip) if is_long else ((entry - sl) / pip)
+            if trade.get("be_active") and raw_sl_diff >= -0.5:
+                realized_pips = float(round(raw_sl_diff, 1))
+                realized_r = float(round(raw_sl_diff / max(orig_sl_pips, 1e-9), 2))
+                outcome = "BREAK_EVEN"
+                logger.info(f"==> TRADE RESOLVED (BREAK-EVEN SL HIT): {pair} {trade.get('direction')} ({realized_pips:+.1f} pips, {realized_r:+.2f} R)")
+            else:
+                realized_pips = -abs(orig_sl_pips)
+                realized_r = -1.00
+                outcome = "LOSS"
+                logger.info(f"==> TRADE RESOLVED (STOP LOSS HIT): {pair} {trade.get('direction')} ({realized_pips} pips, {realized_r} R)")
 
             # Dispatch Market Close to cTrader to prevent orphaned live positions
             ctrader_close_res = _dispatch_trade_close(trade, pair, "SL", broker_already_closed)
@@ -4788,10 +4890,15 @@ def format_alert_message(sig: dict) -> str:
         max_mt5_px = round(entry_val + (mt5_slip_pips * pip_val), digits) if is_long else round(entry_val - (mt5_slip_pips * pip_val), digits)
         max_mt5_cmp = "≤" if is_long else "≥"
         max_mt5_line = f"• <b>Max MT5 Entry:</b> <code>{max_mt5_px:.{digits}f}</code> <i>(Enter only if {max_mt5_cmp} limit · ±{mt5_slip_pips:.1f}p spread/slippage)</i>\n"
-        be_r = float(VOLATILITY_CUSHION_TIER1_R)
-        be_pips = round(sl_pips_val * be_r, 1)
-        be_px = round(entry_val + (be_pips * pip_val), digits) if is_long else round(entry_val - (be_pips * pip_val), digits)
-        be_line = f"• <b>BE Trigger (+{be_r:.2f}R):</b> <code>{be_px:.{digits}f}</code> <i>(Move SL to entry at +{be_pips:.1f}p)</i>\n"
+        if BAR_CLOSE_BE_ENABLED and not VOLATILITY_CUSHION_ENABLED:
+            be_pips = float(BAR_CLOSE_BE_TRIGGER_PIPS)
+            be_px = round(entry_val + (be_pips * pip_val), digits) if is_long else round(entry_val - (be_pips * pip_val), digits)
+            be_line = f"• <b>BE Lock (+{be_pips:.1f}p Close):</b> <code>{be_px:.{digits}f}</code> <i>(Move SL to +{BAR_CLOSE_BE_LOCK_PIPS:.1f}p after 15M close)</i>\n"
+        else:
+            be_r = float(VOLATILITY_CUSHION_TIER1_R)
+            be_pips = round(sl_pips_val * be_r, 1)
+            be_px = round(entry_val + (be_pips * pip_val), digits) if is_long else round(entry_val - (be_pips * pip_val), digits)
+            be_line = f"• <b>BE Trigger (+{be_r:.2f}R):</b> <code>{be_px:.{digits}f}</code> <i>(Move SL to entry at +{be_pips:.1f}p)</i>\n"
         details_block = manual_line
         footer_line = ""
     else:

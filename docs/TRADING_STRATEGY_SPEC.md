@@ -110,9 +110,8 @@ $$\text{SL} = \text{clamp}\Big(\text{SL}_{\text{Floor}}, \, \text{SL}_{\text{Cap
 ### Calibrated Take Profit & Dynamic Target Expansion
 - **Canonical Take Profit:** $1:1.50$ to $1:1.59$ Risk-to-Reward ratio ($33.0 - 35.0$ pips Forex, $\$30.00 - \$52.50$/oz Gold).
 - **Dynamic Target Expansion (Option 1):** When pairwise divergence reaches extreme institutional flow ($|D| \ge 2.50\sigma$), the profit target expands automatically from $1:1.50\text{R}$ to $1:1.75\text{R}$ (`EXPANDED_TAKE_PROFIT_RR = 1.75`). This allows winning trades riding heavy momentum to capture additional alpha before reversing.
-- **Volatility Cushion Trailing:**
-  - **Tier 1 (+1.20R):** SL advanced to $-0.50$R (halves risk while retaining a wide breathing buffer).
-  - **Tier 2 (+1.50R):** SL advanced to $+0.50$R (guarantees profit) and runner TP extended to $+2.00$R.
+- **Bar-Close Break-Even Protection (Option A — Active Default):** Once a completed 15M candle closes $\ge +25.0\text{ pips}$ in profit (`BAR_CLOSE_BE_ENABLED = true`, `BAR_CLOSE_BE_TRIGGER_PIPS = 25.0`), Stop Loss automatically advances to `entry ± 1.5p` (`BAR_CLOSE_BE_LOCK_PIPS = 1.5`) via native cTrader SL amendment, covering spread/commission and eliminating post-`+25p` `-1.00R` reversals (`80.8%` rolling prop challenge pass rate vs `71.7%` baseline).
+- **Volatility Cushion Trailing (`VOLATILITY_CUSHION_ENABLED = false`):** Legacy multi-tier intra-bar trailing disabled in favor of Option A Bar-Close Break-Even.
 - **Pessimistic Stop Loss Priority:** If an intra-candle spike touches both Stop Loss and Take Profit, Stop Loss takes absolute precedence (**LOSS**).
 - **Macro 48-Hour Timeout:** Positions held $\ge 48$ hours without hitting TP or SL are closed at market to free capital.
 

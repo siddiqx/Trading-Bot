@@ -110,6 +110,12 @@ VOLATILITY_CUSHION_TIER2_R: float = 1.50       # At +1.5R (+33.0 pips), advance 
 VOLATILITY_CUSHION_TIER2_SL_PIPS: float = -11.0 # Lock in +11.0 pips (+0.5R guaranteed profit)
 VOLATILITY_CUSHION_RUNNER_TP_PIPS: float = 44.0 # Extended runner TP (+2.0R)
 
+# Option A: Institutional Bar-Close Break-Even Lock (+80.8% prop pass rate vs 71.7% baseline)
+# Advances Stop Loss to entry ± 1.5 pips ONLY after a completed 15M candle closes >= +25.0 pips in profit.
+BAR_CLOSE_BE_ENABLED: bool = os.getenv("BAR_CLOSE_BE_ENABLED", "true").lower() in ("true", "1", "yes")
+BAR_CLOSE_BE_TRIGGER_PIPS: float = float(os.getenv("BAR_CLOSE_BE_TRIGGER_PIPS", "25.0"))
+BAR_CLOSE_BE_LOCK_PIPS: float = float(os.getenv("BAR_CLOSE_BE_LOCK_PIPS", "1.5"))
+
 # Economic News Filter Parameters (Forex Factory Real-Time Calendar)
 NEWS_FILTER_ENABLED: bool = True
 NEWS_FILTER_BUFFER_MINUTES: int = 30
