@@ -960,6 +960,7 @@ export default {
         const ledger = await getLedger(env);
         const kvExp = resolveKv(env);
         let manualEq = STORED_MANUAL_EQUITY;
+        let exportedAlertedExits = [];
         if (kvExp) {
           try {
             const rawEq = await kvExp.get("manual_account_equity");
@@ -967,6 +968,8 @@ export default {
               const parsedEq = parseFloat(rawEq);
               if (Number.isFinite(parsedEq) && parsedEq > 0) manualEq = parsedEq;
             }
+            const rawExits = await kvExp.get("alerted_exits", "json");
+            if (Array.isArray(rawExits)) exportedAlertedExits = rawExits;
           } catch (e) {}
         }
         return new Response(JSON.stringify({
@@ -974,6 +977,7 @@ export default {
           resolved_ledger: ledger,
           active_trades: ledger.active,
           completed_trades: ledger.completed,
+          alerted_exits: exportedAlertedExits,
           manual_account_equity: manualEq
         }, null, 2), {
           status: 200,
@@ -1077,15 +1081,26 @@ export default {
         // Start with current active trades in cloud, then overlay incoming active trades
         const mergedActive = { ...currentActive, ...incomingActive };
 
-        // Deduplicate and merge completed trades
-        const seenIds = new Set((currentCompleted || []).map(t => t.trade_id));
+        // Deduplicate and merge completed trades (preserving exit_alert_sent flag updates)
+        const idxById = new Map();
         const mergedCompleted = [...(currentCompleted || [])];
+        for (let i = 0; i < mergedCompleted.length; i++) {
+          const id = mergedCompleted[i] && mergedCompleted[i].trade_id;
+          if (id && !idxById.has(id)) idxById.set(id, i);
+        }
         for (const ct of incomingCompleted) {
-          if (ct && ct.trade_id && !seenIds.has(ct.trade_id)) {
+          if (!ct || !ct.trade_id) continue;
+          if (!idxById.has(ct.trade_id)) {
+            idxById.set(ct.trade_id, mergedCompleted.length);
             mergedCompleted.push(ct);
-            seenIds.add(ct.trade_id);
+          } else if (ct.exit_alert_sent === true) {
+            const existingIdx = idxById.get(ct.trade_id);
+            if (mergedCompleted[existingIdx] && mergedCompleted[existingIdx].exit_alert_sent !== true) {
+              mergedCompleted[existingIdx] = { ...mergedCompleted[existingIdx], exit_alert_sent: true };
+            }
           }
         }
+        const seenIds = new Set(idxById.keys());
 
         // Purge any active trade that is channel-only, already completed/closed, or Gold (managed by sync_gold_trades)
         for (const [k, at] of Object.entries(mergedActive)) {
@@ -1101,6 +1116,15 @@ export default {
           try {
             await kv.put("active_trades", JSON.stringify(kvActive));
             await kv.put("completed_trades", JSON.stringify(kvCompleted));
+            if (Array.isArray(payload.alerted_exits) && payload.alerted_exits.length > 0) {
+              let existingExits = [];
+              try {
+                const rawExits = await kv.get("alerted_exits", "json");
+                if (Array.isArray(rawExits)) existingExits = rawExits;
+              } catch (e) {}
+              const mergedExits = Array.from(new Set([...existingExits, ...payload.alerted_exits.map(String)])).slice(-200);
+              await kv.put("alerted_exits", JSON.stringify(mergedExits));
+            }
             if (payload.volume_summary) {
               await kv.put("volume_summary", JSON.stringify(payload.volume_summary));
             }

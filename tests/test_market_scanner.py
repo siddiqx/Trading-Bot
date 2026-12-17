@@ -630,6 +630,68 @@ def test_watchdog_loop_prevention_on_already_closed(monkeypatch):
     assert len(close_calls) == 1  # No repeated close order!
 
 
+def test_watchdog_never_resends_exit_alert_across_fresh_ci_runner_state(monkeypatch):
+    """Verify state['alerted_exits'] prevents duplicate SL/TP alerts on fresh KV-backed runs."""
+    from market_scanner import reconcile_and_close_orphaned_ctrader_positions
+
+    state = {"alerted_signals": [], "alerted_exits": []}
+    broadcasts = []
+
+    def mock_broadcast(*args, **kwargs):
+        broadcasts.append(args[0].get("trade_id"))
+        return {"admin_sent": True, "vip_sent": False, "public_sent": False}
+
+    monkeypatch.setattr("market_scanner.broadcast_trade_exit", mock_broadcast)
+    monkeypatch.setattr("market_scanner.save_state", lambda s: None)
+    monkeypatch.setattr("market_scanner.save_trade_records", lambda recs: None)
+    monkeypatch.setattr("market_scanner.sync_worker", lambda recs: True)
+
+    fresh_records_run1 = {
+        "active_trades": {},
+        "completed_trades": [
+            {
+                "trade_id": "USDCAD_WATCHDOG_SL_1",
+                "pair": "USDCAD",
+                "direction": "LONG",
+                "entry": 1.44679,
+                "exit_price": 1.44459,
+                "outcome": "LOSS",
+                "realized_pips": -22.0,
+                "realized_r": -1.0,
+                "ctrader_position_id": 311248134,
+                "ctrader_close_receipt": {"status": "ALREADY_CLOSED"},
+                "closed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            }
+        ],
+    }
+
+    assert reconcile_and_close_orphaned_ctrader_positions(fresh_records_run1, state=state) is True
+    assert broadcasts == ["USDCAD_WATCHDOG_SL_1"]
+    assert "USDCAD_WATCHDOG_SL_1" in state["alerted_exits"]
+
+    # Simulate fresh ephemeral CI runner: empty records['alerted_exits'] and missing exit_alert_sent on KV trade
+    fresh_records_run2 = {
+        "active_trades": {},
+        "completed_trades": [
+            {
+                "trade_id": "USDCAD_WATCHDOG_SL_1",
+                "pair": "USDCAD",
+                "direction": "LONG",
+                "entry": 1.44679,
+                "exit_price": 1.44459,
+                "outcome": "LOSS",
+                "realized_pips": -22.0,
+                "realized_r": -1.0,
+                "ctrader_position_id": 311248134,
+                "ctrader_close_receipt": {"status": "ALREADY_CLOSED"},
+                "closed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            }
+        ],
+    }
+    assert reconcile_and_close_orphaned_ctrader_positions(fresh_records_run2, state=state) is False
+    assert broadcasts == ["USDCAD_WATCHDOG_SL_1"]  # Strictly 1 alert total, zero spam!
+
+
 
 
 def test_gold_config_excluded_from_scanner_symbols():

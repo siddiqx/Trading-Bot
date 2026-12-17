@@ -324,10 +324,13 @@ def ensure_telegram_webhook_active() -> bool:
 def _normalize_scanner_state(data: Any) -> dict:
     """Guarantee required scanner state keys exist even when loaded from partial caches/DB rows."""
     if not isinstance(data, dict):
-        return {"alerted_signals": []}
+        return {"alerted_signals": [], "alerted_exits": []}
     alerted = data.get("alerted_signals")
     if not isinstance(alerted, list):
         data["alerted_signals"] = list(alerted) if isinstance(alerted, (set, tuple)) else []
+    exits = data.get("alerted_exits")
+    if not isinstance(exits, list):
+        data["alerted_exits"] = list(exits) if isinstance(exits, (set, tuple)) else []
     return data
 
 
@@ -355,8 +358,9 @@ def save_state(state):
     try:
         from core.persistence import atomic_write_json, is_postgres_configured, save_scanner_state
         state = _normalize_scanner_state(state)
-        # Keep last 500 signal IDs to prevent file bloat while covering long-term dedup
+        # Keep last 500 signal/exit IDs to prevent file bloat while covering long-term dedup
         state["alerted_signals"] = state["alerted_signals"][-500:]
+        state["alerted_exits"] = state["alerted_exits"][-500:]
         atomic_write_json(STATE_FILE, state, indent=2)
         if not (os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules):
             if is_postgres_configured():
@@ -494,6 +498,13 @@ def load_trade_records() -> dict:
 
                         records["active_trades"] = merged_active
                         records["completed_trades"] = merged_completed
+                        cloud_alerted_exits = cloud_data.get("alerted_exits")
+                        if isinstance(cloud_alerted_exits, list):
+                            merged_exits = list(dict.fromkeys(
+                                [str(x) for x in cloud_alerted_exits if x] +
+                                [str(x) for x in (records.get("alerted_exits") or []) if x]
+                            ))[-500:]
+                            records["alerted_exits"] = merged_exits
                         cloud_manual_eq = cloud_data.get("manual_account_equity")
                         if cloud_manual_eq is not None:
                             try:
@@ -647,6 +658,7 @@ def sync_worker(records, overwrite_active: bool = False, ccrs_radar: Optional[Di
             "event": "sync_trades",
             "active_trades": records.get("active_trades", {}),
             "completed_trades": records.get("completed_trades", []),
+            "alerted_exits": (records.get("alerted_exits") or [])[-200:],
             "volume_summary": volume_summary,
             "overwrite_active": False  # ALWAYS MERGE, NEVER BLINDLY OVERWRITE
         }
@@ -1757,15 +1769,20 @@ def check_active_trades(records: dict):
         sync_worker(records)
 
 
-def reconcile_and_close_orphaned_ctrader_positions(records: dict) -> bool:
+def reconcile_and_close_orphaned_ctrader_positions(records: dict, state: dict | None = None) -> bool:
     """
     Fail-Safe Institutional Broker Reconciliation Engine.
     Guarantees zero orphaned positions on cTrader by reconciling all trades with live position IDs.
-    Ensures every exit sends an alert and executes an atomic broker close order.
+    Ensures every exit sends an alert once and executes an atomic broker close order.
     """
     modified = False
+    state_modified = False
     completed = records.get("completed_trades", [])
     alerted_exits = records.setdefault("alerted_exits", [])
+    state_exits = state.setdefault("alerted_exits", []) if isinstance(state, dict) else None
+    already_alerted_set = {str(x) for x in alerted_exits if x}
+    if state_exits:
+        already_alerted_set.update(str(x) for x in state_exits if x)
 
     for tr in completed:
         # Only inspect recent trades (within last 48 hours) to prevent processing historic ledger
@@ -1802,9 +1819,17 @@ def reconcile_and_close_orphaned_ctrader_positions(records: dict) -> bool:
             except Exception as ex:
                 logger.error(f"[Broker Watchdog] Error auto-closing orphaned position #{pos_id}: {ex}")
 
-        # Also guarantee missing Telegram exit alert is dispatched!
-        tid = tr.get("trade_id", "")
-        if tid and not is_channel_only_trade(tr) and tid not in alerted_exits and tr.get("outcome") in ("WIN", "LOSS", "TIMEOUT", "BREAK_EVEN"):
+        # Guarantee missing Telegram exit alert is dispatched at most once (persisted in state + KV + completed record)
+        tid = str(tr.get("trade_id") or "").strip()
+        is_backfill = (tr.get("ctrader_receipt") or {}).get("status") == "JOURNAL_BACKFILL"
+        if (
+            tid
+            and not is_channel_only_trade(tr)
+            and not is_backfill
+            and tr.get("exit_alert_sent") is not True
+            and tid not in already_alerted_set
+            and tr.get("outcome") in ("WIN", "LOSS", "TIMEOUT", "BREAK_EVEN")
+        ):
             logger.info(f"[Broker Watchdog] Dispatching missing exit alert for {tid}...")
             try:
                 dispatch_res = broadcast_trade_exit(
@@ -1817,11 +1842,19 @@ def reconcile_and_close_orphaned_ctrader_positions(records: dict) -> bool:
                     records=records
                 )
                 if any(dispatch_res.values()):
-                    alerted_exits.append(tid)
+                    already_alerted_set.add(tid)
+                    if tid not in alerted_exits:
+                        alerted_exits.append(tid)
+                    if isinstance(state_exits, list) and tid not in state_exits:
+                        state_exits.append(tid)
+                        state_modified = True
+                    tr["exit_alert_sent"] = True
                     modified = True
             except Exception as alert_ex:
                 logger.error(f"[Broker Watchdog] Error sending missing exit alert for {tid}: {alert_ex}")
 
+    if state_modified and isinstance(state, dict):
+        save_state(state)
     if modified:
         save_trade_records(records)
         sync_worker(records)
@@ -2542,6 +2575,14 @@ def broadcast_trade_exit(
             results["admin_sent"] = _safe_send_telegram_photo(tp_chart_bytes, base_msg, specific_chat_id=admin_id, protect_content=False)
         else:
             results["admin_sent"] = _safe_send_telegram_alert(base_msg, specific_chat_id=admin_id, protect_content=False)
+
+    if any(results.values()) and isinstance(trade, dict):
+        trade["exit_alert_sent"] = True
+        tid = str(trade.get("trade_id") or "").strip()
+        if tid and isinstance(records, dict):
+            exits_list = records.setdefault("alerted_exits", [])
+            if tid not in exits_list:
+                exits_list.append(tid)
 
     if _is_personal_trade_broadcast_isolated():
         logger.info(
@@ -5415,12 +5456,16 @@ def _execute_scan_cycle_body():
     except Exception as e:
         logger.warning(f"Error checking scheduled radar/academy content: {e}")
 
-    # 0.5 Broker Watchdog: Reconcile orphaned cTrader positions & guarantee missing exit alerts
-    reconcile_and_close_orphaned_ctrader_positions(records)
+    # 0.5 Broker Watchdog: Reconcile orphaned cTrader positions & guarantee missing exit alerts (synced with Postgres state)
+    reconcile_and_close_orphaned_ctrader_positions(records, state=state)
 
     # 1. Monitor active floating positions for Take Profit / Stop Loss hits
     check_active_trades(records)
-    reconcile_and_close_orphaned_ctrader_positions(records)
+    reconcile_and_close_orphaned_ctrader_positions(records, state=state)
+    # Keep Postgres state["alerted_exits"] synchronized with any newly closed exits from check_active_trades
+    for _exit_id in (records.get("alerted_exits") or []):
+        if _exit_id and _exit_id not in state.setdefault("alerted_exits", []):
+            state["alerted_exits"].append(_exit_id)
     active_trades_map = records.get("active_trades", {})
     telemetry["active_trades_count"] = len(active_trades_map)
 
