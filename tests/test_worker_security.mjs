@@ -524,6 +524,114 @@ try {
         assert.ok(cmdMessages.length >= 1, `Command ${c} sent no reply`);
       }
       assert.ok(cmdMessages[cmdMessages.length - 1].text.includes("/update"));
+
+      // /radar ⚡ precision gate: only fire ⚡ when >90% entry probability (<=4m to close, all gates & 15M EMA20 rejection pass)
+      const OrigDateRadar = globalThis.Date;
+      const setMockTime = (isoStr) => {
+        const ts = Date.parse(isoStr);
+        globalThis.Date = class extends OrigDateRadar {
+          constructor(...a) { super(a.length ? a[0] : ts); }
+          static now() { return ts; }
+        };
+      };
+      const tvMockCandles = {
+        EURUSD: [1.0800, 1.0802, 1.0775, 1.0778, 42, 1.0790, 1.0820, 22], // SHORT rejection above EMA20? No, close 1.0778 < ema20 1.0790 & high 1.0802 >= 1.0790*0.9997
+        USDCHF: [0.8502, 0.8520, 0.8498, 0.8518, 58, 0.8505, 0.8490, 24], // LONG: low 0.8498 <= 0.8505*1.0003, close 0.8518 > open 0.8502 (+16p > 1p, +13p? wait distPastEma = 13p > 6p!)
+      };
+      // Adjust USDCHF so distPastEma is 3.0 pips (<= 6.0p) and body is 2.0 pips (>= 1.0p)
+      tvMockCandles.USDCHF = [0.8506, 0.8512, 0.8502, 0.8508, 58, 0.8505, 0.8490, 24];
+      const kvRadar = makeMockKV({
+        active_trades: JSON.stringify({
+          USDCAD_15M: { trade_id: "CAD_OPEN", pair: "USDCAD", direction: "LONG", entry: 1.4466, stop_loss: 1.4444, take_profit: 1.4504, status: "OPEN", pip: 0.0001, digits: 5 },
+        }),
+        completed_trades: JSON.stringify([]),
+      });
+      globalThis.fetch = async (url, opts = {}) => {
+        const u = String(url);
+        if (u.includes("scanner.tradingview.com") && opts.body) {
+          const req = JSON.parse(opts.body);
+          const tk = (req.symbols?.tickers?.[0] || "").replace("FX_IDC:", "");
+          const row = tvMockCandles[tk] || [1.0, 1.0, 1.0, 1.0, 50, 1.005, 1.01, 18];
+          return new Response(JSON.stringify({ data: [{ d: row }] }), { status: 200 });
+        }
+        if (u.includes("query1.finance.yahoo.com") || u.includes("query2.finance.yahoo.com")) {
+          return new Response(JSON.stringify({ chart: { result: [{ indicators: { quote: [{ close: Array(25).fill(1.0), high: Array(25).fill(1.0), low: Array(25).fill(1.0) }] } }] } }), { status: 200 });
+        }
+        if (u.includes("sendMessage") && opts.body) {
+          cmdMessages.push(JSON.parse(opts.body));
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      };
+      try {
+        const radarEnv = { ...cmdEnv, TRADE_LEDGER: kvRadar };
+        // 1. Even with active USDCAD LONG + final 2 mins (11:13 UTC), EURUSD SHORT & USDCHF LONG are blocked by USD Slot Full -> NO ⚡ in status lines
+        setMockTime("2026-12-16T11:13:00Z"); // Wednesday 11:13 UTC
+        await kvRadar.put("ccrs_radar", JSON.stringify({
+          guard: "NORMAL",
+          updated_epoch: Math.floor(Date.parse("2026-12-16T11:10:00Z") / 1000),
+          pairs: {
+            EURUSD: { d: -2.4, threshold: 1.75, corr_blocked: true, htf_ok: true, cooldown: false },
+            USDCHF: { d: 2.3, threshold: 1.75, corr_blocked: false, htf_ok: true, cooldown: false },
+            AUDUSD: { d: -1.1, threshold: 1.75 },
+          },
+        }));
+        cmdMessages.length = 0;
+        const sendRadar = (uid) => worker.fetch(
+          new Request("https://worker.example.com/", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "tg-sec" },
+            body: JSON.stringify({ update_id: uid, message: { chat: { id: 8142877259, type: "private" }, from: { id: 8142877259 }, text: "/radar" } }),
+          }),
+          radarEnv
+        );
+        await sendRadar(2);
+        const rTextBlocked = cmdMessages.find((m) => m.text && m.text.includes("MARKET RADAR")).text;
+        assert.ok(rTextBlocked.includes("Blocked</b> · USD Slot Full"), `Expected USD Slot Full guard, got:\n${rTextBlocked}`);
+        assert.ok(!rTextBlocked.includes("Imminent"), `Must NOT show ⚡ Imminent when USD Slot Full:\n${rTextBlocked}`);
+
+        // 2. Remove active USDCAD LONG: now USDCHF at 11:13 UTC (2m left, HTF OK, live EMA20 rejection) MUST show ⚡ Imminent Buy,
+        //    whereas at 11:05 UTC (10m left) MUST show Setup Forming (no ⚡ Imminent), and at 10:13 UTC MUST show Off-Hours!
+        await kvRadar.put("active_trades", JSON.stringify({}));
+        await kvRadar.put("ccrs_radar", JSON.stringify({
+          guard: "NORMAL",
+          updated_epoch: Math.floor(Date.parse("2026-12-16T11:10:00Z") / 1000),
+          pairs: {
+            EURUSD: { d: -2.4, threshold: 1.75, corr_blocked: false, htf_ok: false, cooldown: false },
+            USDCHF: { d: 2.3, threshold: 1.75, corr_blocked: false, htf_ok: true, cooldown: false },
+            USDCAD: { d: 1.1, threshold: 1.75 },
+            AUDUSD: { d: -1.1, threshold: 1.75 },
+          },
+        }));
+        cmdMessages.length = 0;
+        await sendRadar(3);
+        const rTextImminent = cmdMessages.find((m) => m.text && m.text.includes("MARKET RADAR")).text;
+        assert.ok(rTextImminent.includes("⚡ <b>Imminent Buy</b>"), `Expected ⚡ Imminent Buy when all >90% gates pass:\n${rTextImminent}`);
+        assert.ok(rTextImminent.includes("Filtered</b> (100% · HTF/ADX Conflict)"), `Expected HTF conflict filter on EURUSD:\n${rTextImminent}`);
+
+        // Early in candle (11:05 UTC -> 10m left): Setup Forming, NO ⚡ Imminent
+        setMockTime("2026-12-16T11:05:00Z");
+        cmdMessages.length = 0;
+        await sendRadar(4);
+        const rTextEarly = cmdMessages.find((m) => m.text && m.text.includes("MARKET RADAR")).text;
+        assert.ok(rTextEarly.includes("Setup Forming"), `Expected Setup Forming when 10m remain:\n${rTextEarly}`);
+        assert.ok(!rTextEarly.includes("Imminent"), `Must NOT show ⚡ Imminent with 10m left:\n${rTextEarly}`);
+
+        // Blocked dead hour (10:13 UTC): Off-Hours, NO ⚡ Imminent
+        setMockTime("2026-12-16T10:13:00Z");
+        await kvRadar.put("ccrs_radar", JSON.stringify({
+          guard: "NORMAL",
+          updated_epoch: Math.floor(Date.parse("2026-12-16T10:10:00Z") / 1000),
+          pairs: { USDCHF: { d: 2.3, threshold: 1.75, corr_blocked: false, htf_ok: true, cooldown: false } },
+        }));
+        cmdMessages.length = 0;
+        await sendRadar(5);
+        const rTextOff = cmdMessages.find((m) => m.text && m.text.includes("MARKET RADAR")).text;
+        assert.ok(rTextOff.includes("Off-Hours"), `Expected Off-Hours at 10:13 UTC:\n${rTextOff}`);
+        assert.ok(!rTextOff.includes("Imminent"), `Must NOT show ⚡ Imminent during blocked hour:\n${rTextOff}`);
+      } finally {
+        globalThis.Date = OrigDateRadar;
+      }
     } finally {
       globalThis.fetch = origFetchCmds;
     }

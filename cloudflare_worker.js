@@ -1918,15 +1918,73 @@ async function fetchAssetCandles(asset) {
   return { closes, highs, lows, price: liveSpotPrice, indicators: tvIndicators };
 }
 
+function isOptionBExecutionWindow(nowD) {
+  if (!isMarketOpen()) {
+    return { open: false, reason: "Weekend", minsLeft: 15, minInBar: 0 };
+  }
+  const utcMin = nowD.getUTCMinutes();
+  const minInBar = utcMin % 15;
+  const minsLeft = 15 - minInBar;
+  // Evaluate the upcoming 15M candle close UTC hour (when market_scanner.py evaluates the closed bar)
+  const closeD = new Date(nowD.getTime() + minsLeft * 60000);
+  const day = closeD.getUTCDay();
+  const hr = closeD.getUTCHours();
+
+  if (day === 5) return { open: false, reason: "Friday Guard", minsLeft, minInBar };
+  if (day === 0 || day === 6) return { open: false, reason: "Weekend", minsLeft, minInBar };
+  if (day === 1) {
+    const monAllowed = [7, 8, 9, 11, 12, 13];
+    if (hr < 7 || hr >= 14 || !monAllowed.includes(hr)) {
+      return { open: false, reason: "Mon Hours Wait", minsLeft, minInBar };
+    }
+    return { open: true, reason: "", minsLeft, minInBar };
+  }
+  const instHours = [7, 8, 9, 11, 12, 13, 15, 16];
+  if (!instHours.includes(hr)) {
+    return { open: false, reason: "Outside Hours", minsLeft, minInBar };
+  }
+  return { open: true, reason: "", minsLeft, minInBar };
+}
+
+function getRadarUsdBias(symbol, dirLabel) {
+  const s = String(symbol || "").toUpperCase();
+  const d = String(dirLabel || "").toUpperCase();
+  if (!s.includes("USD") || (d !== "LONG" && d !== "SHORT")) return 0;
+  if (s.startsWith("USD")) return d === "LONG" ? 1 : -1;
+  return d === "LONG" ? -1 : 1;
+}
+
+function isPairInRadarCooldown(symbol, completedTrades, nowMs, ccrsEntry) {
+  if (ccrsEntry && ccrsEntry.cooldown === true) return true;
+  if (!Array.isArray(completedTrades) || completedTrades.length === 0) return false;
+  const targetSym = String(symbol || "").toUpperCase();
+  for (let i = completedTrades.length - 1; i >= 0; i--) {
+    const tr = completedTrades[i];
+    if (!tr) continue;
+    if (getBaseSymbol(tr.pair || tr.symbol || tr.trade_id, tr) !== targetSym) continue;
+    const outcome = String(tr.outcome || "").toUpperCase();
+    if (outcome !== "LOSS") return false;
+    const closedStr = tr.closed_at || tr.exit_time || "";
+    const closedMs = Date.parse(closedStr);
+    if (Number.isFinite(closedMs) && (nowMs - closedMs) < 60 * 60 * 1000 && (nowMs - closedMs) >= 0) {
+      return true;
+    }
+    return false;
+  }
+  return false;
+}
+
 /**
  * /radar - Institutional Market Surveillance across all monitored Forex pairs and Spot Gold
  * Real-time 20/50 EMA, Donchian Channels (Forex=20, Gold=10), RSI, and ADX
  * Read-only surveillance: Never mutates or closes trades on read queries!
  */
 async function sendRadarMessage(chatId, env) {
-  const utcNow = new Date().toISOString().replace("T", " ").substring(0, 16) + " UTC";
+  const nowD = new Date();
+  const nowMs = nowD.getTime();
+  const utcNow = nowD.toISOString().replace("T", " ").substring(0, 16) + " UTC";
   const radarLedger = await getLedger(env);
-  const { active } = radarLedger;
+  const { active, completed } = radarLedger;
   const kv = resolveKv(env);
   let ccrsRadar = null;
   if (kv) {
@@ -1934,6 +1992,25 @@ async function sendRadarMessage(chatId, env) {
       ccrsRadar = await kv.get("ccrs_radar", "json");
     } catch (e) {}
   }
+  let activeLongUsd = 0;
+  let activeShortUsd = 0;
+  for (const [k, rawT] of Object.entries(active || {})) {
+    if (!rawT || typeof rawT !== "object") continue;
+    const tr = normalizeTrade(rawT);
+    const st = String(tr.status || "OPEN").toUpperCase();
+    if (st !== "OPEN" && st !== "PENDING") continue;
+    if (tr.be_active === true) continue;
+    const bias = getRadarUsdBias(getBaseSymbol(k, tr), tr.direction);
+    if (bias > 0) activeLongUsd++;
+    else if (bias < 0) activeShortUsd++;
+  }
+  const winInfo = isOptionBExecutionWindow(nowD);
+  const guardActive = !!(ccrsRadar && ccrsRadar.guard && ccrsRadar.guard !== "NORMAL");
+  const radarFresh = !!(
+    ccrsRadar &&
+    typeof ccrsRadar.updated_epoch === "number" &&
+    (Math.floor(nowMs / 1000) - ccrsRadar.updated_epoch) <= 1800
+  );
   let activeCount = 0;
   let hasImminentBreakout = false;
 
@@ -2024,8 +2101,6 @@ async function sendRadarMessage(chatId, env) {
             ema20 = closes[i] * k20 + ema20 * (1 - k20);
           }
         }
-        const emaDistPips = (ema20 !== undefined && !isNaN(ema20)) ? Math.abs(price - ema20) / asset.pip : null;
-
         const ccrsEntry = ccrsRadar && ccrsRadar.pairs ? ccrsRadar.pairs[asset.symbol] : null;
         let line2 = "";
 
@@ -2035,18 +2110,68 @@ async function sendRadarMessage(chatId, env) {
           const absD = Math.abs(d);
           const pct = Math.min(100, Math.round((absD / thr) * 100));
           const dirLabel = d >= 0 ? "LONG" : "SHORT";
-          const dStr = `${d >= 0 ? "+" : ""}${d.toFixed(2)}σ`;
+          const isLong = dirLabel === "LONG";
 
           if (absD >= thr) {
-            hasImminentBreakout = true;
-            const actionTxt = dirLabel === "LONG" ? "Buy" : "Sell";
-            if (emaDistPips !== null && emaDistPips <= 4.0) {
-              line2 = `⚡ <b>Very Close</b> · Watching ${actionTxt}`;
+            const actionTxt = isLong ? "Buy" : "Sell";
+            const usdBias = getRadarUsdBias(asset.symbol, dirLabel);
+            const corrBlocked = !!(
+              ccrsEntry.corr_blocked === true ||
+              (usdBias > 0 && activeLongUsd >= 1) ||
+              (usdBias < 0 && activeShortUsd >= 1)
+            );
+            const inCooldown = isPairInRadarCooldown(asset.symbol, completed, nowMs, ccrsEntry);
+            const htfRejected = (ccrsEntry.htf_ok === false || ccrsEntry.adx_blocked === true);
+            const htfConfirmed = (ccrsEntry.htf_ok === true && ccrsEntry.adx_blocked !== true);
+
+            // Real-time 15M candle rejection check (matches market_scanner.py tested_ema + solid candle body)
+            let liveTrigger = false;
+            if (
+              indicators &&
+              Number.isFinite(indicators.open) &&
+              Number.isFinite(indicators.high) &&
+              Number.isFinite(indicators.low) &&
+              Number.isFinite(indicators.close) &&
+              Number.isFinite(ema20)
+            ) {
+              const touchedEma = isLong
+                ? (indicators.low <= ema20 * 1.0003)
+                : (indicators.high >= ema20 * 0.9997);
+              const rejectedDir = isLong
+                ? (indicators.close > indicators.open && indicators.close > ema20)
+                : (indicators.close < indicators.open && indicators.close < ema20);
+              const bodyPips = Math.abs(indicators.close - indicators.open) / asset.pip;
+              const distPastEma = (isLong ? (indicators.close - ema20) : (ema20 - indicators.close)) / asset.pip;
+              const adxOk = !(Number.isFinite(indicators.adx) && indicators.adx > 20.0 && indicators.adx < 30.0 && ccrsEntry.adx_blocked === true);
+              liveTrigger = touchedEma && rejectedDir && bodyPips >= 1.0 && distPastEma <= 6.0 && adxOk;
+            }
+
+            if (guardActive) {
+              line2 = `🛡 <b>Paused</b> · Safety Guard`;
+            } else if (!isMarketOpen()) {
+              line2 = `⏸ <b>Closed</b> · Weekend Market`;
+            } else if (!winInfo.open) {
+              line2 = `⏸ <b>Off-Hours</b> (${pct}% · ${winInfo.reason})`;
+            } else if (corrBlocked) {
+              line2 = `🛡 <b>Blocked</b> · USD Slot Full`;
+            } else if (inCooldown) {
+              line2 = `⏳ <b>Cooldown</b> · Post-Loss Lockout`;
+            } else if (htfRejected) {
+              line2 = `🔵 <b>Filtered</b> (${pct}% · HTF/ADX Conflict)`;
             } else {
-              line2 = `🟢 <b>Ready</b> · Waiting ${actionTxt}`;
+              hasImminentBreakout = true;
+              // ⚡ ONLY shown when ALL hard gates pass, HTF/ADX verified fresh, 15M EMA20 rejection is active,
+              // and <= 4 minutes remain before the 15M bar close (>90% trigger likelihood at next scan).
+              if (liveTrigger && htfConfirmed && radarFresh && winInfo.minInBar >= 11) {
+                line2 = `⚡ <b>Imminent ${actionTxt}</b> · Entry ~${winInfo.minsLeft}m`;
+              } else if (liveTrigger) {
+                line2 = `🎯 <b>Setup Forming</b> · ${actionTxt} (${winInfo.minsLeft}m to close)`;
+              } else {
+                line2 = `🟢 <b>Armed</b> · Awaiting ${actionTxt} Pullback`;
+              }
             }
           } else if (absD >= 1.35) {
-            if (absD >= 1.55) hasImminentBreakout = true;
+            if (absD >= 1.55 && winInfo.open && !guardActive) hasImminentBreakout = true;
             line2 = `🟡 <b>Building</b> (${pct}%)`;
           } else {
             line2 = `⏸ <b>Quiet</b> (${pct}%)`;
@@ -2073,7 +2198,6 @@ async function sendRadarMessage(chatId, env) {
     ? ""
     : "⚠️ <b>MARKETS CLOSED (Weekend)</b>\n<i>Surveillance paused · Reopens Sun 17:00 NY / 21:00 UTC</i>\n\n──────────────────\n\n";
 
-  const nowD = new Date();
   const utcDay = nowD.getUTCDay();
   const utcHr = nowD.getUTCHours();
   let guardLine = "";

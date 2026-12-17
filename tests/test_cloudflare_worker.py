@@ -209,3 +209,30 @@ def test_load_trade_records_non_200_falls_back_to_postgres_and_preserves_unsynce
     finally:
         if saved_pytest is not None:
             sys.modules["pytest"] = saved_pytest
+
+
+def test_build_ccrs_radar_payload_includes_preflight_gates():
+    from datetime import datetime, timezone
+    import market_scanner
+
+    now = datetime(2026, 12, 16, 11, 17, tzinfo=timezone.utc)
+    records = {
+        "active_trades": {
+            "USDCAD_15M": {"trade_id": "CAD_1", "pair": "USDCAD", "direction": "LONG", "status": "OPEN"},
+        },
+        "completed_trades": [],
+    }
+    matrix = {
+        "latest_div": {
+            "EURUSD": -2.4,  # Long USD -> corr_blocked because USDCAD LONG is active
+            "USDCAD": 2.6,   # Long USD -> corr_blocked because USDCAD LONG is active
+            "AUDUSD": -1.2,  # Below threshold
+        },
+    }
+    payload = market_scanner.build_ccrs_radar_payload(matrix, guard_status="NORMAL", now_utc=now, records=records)
+    assert payload is not None
+    assert payload["updated_epoch"] == int(now.timestamp())
+    assert payload["pairs"]["EURUSD"]["corr_blocked"] is True
+    assert payload["pairs"]["EURUSD"]["cooldown"] is False
+    assert payload["pairs"]["EURUSD"]["htf_ok"] is True
+    assert "corr_blocked" not in payload["pairs"]["AUDUSD"]

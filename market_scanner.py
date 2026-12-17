@@ -544,28 +544,90 @@ def build_ccrs_radar_payload(
     ccrs_matrix: Optional[Dict[str, Any]],
     guard_status: str = "NORMAL",
     now_utc: Optional[datetime] = None,
+    records: Optional[Dict[str, Any]] = None,
+    adx_blocked_pairs: Optional[set] = None,
 ) -> Optional[Dict[str, Any]]:
     """Builds a compact CCRS macro-readiness snapshot for Cloudflare Worker /radar."""
     if not ccrs_matrix:
         return None
     divs = ccrs_matrix.get("latest_div") or ccrs_matrix.get("divergences") or {}
+    pair_dfs = ccrs_matrix.get("pair_dfs") or {}
+    active_map = (records.get("active_trades") or {}) if isinstance(records, dict) else {}
+    adx_blocked = adx_blocked_pairs or set()
+    ref_utc = now_utc or datetime.now(timezone.utc)
     pairs_out: Dict[str, Any] = {}
     for pair_key, d_raw in divs.items():
         try:
             d_val = float(d_raw)
         except (TypeError, ValueError):
             continue
-        pairs_out[pair_key] = {
+        entry_meta: Dict[str, Any] = {
             "d": round(d_val, 2),
-            "threshold": 1.75,
+            "threshold": round(float(CCRS_Z_THRESHOLD), 2),
         }
+        if pair_key not in DEWHITELISTED_PAIRS and abs(d_val) >= CCRS_Z_THRESHOLD:
+            is_long = d_val >= 0
+            sig_dir = "LONG" if is_long else "SHORT"
+            if isinstance(records, dict):
+                try:
+                    sig_bias = get_usd_directional_bias(pair_key, sig_dir)
+                    corr_blocked = bool(
+                        sig_bias != 0
+                        and count_usd_direction_exposure(active_map, sig_bias) >= MAX_CONCURRENT_USD_EXPOSURE
+                    )
+                except Exception:
+                    corr_blocked = False
+                try:
+                    in_cooldown, _ = is_pair_in_post_loss_cooldown(records, pair_key, cooldown_minutes=60.0)
+                except Exception:
+                    in_cooldown = False
+                entry_meta["corr_blocked"] = corr_blocked
+                entry_meta["cooldown"] = bool(in_cooldown)
+
+            if pair_key in adx_blocked:
+                entry_meta["adx_blocked"] = True
+
+            # Pre-verify 1H HTF & 4H trend confluence strictly from in-memory 1H matrix bars (zero extra HTTP fetches)
+            htf_ok = True
+            if abs(d_val) < CCRS_EXTREME_DIVERGENCE_THRESHOLD:
+                df_1h = pair_dfs.get(pair_key)
+                if df_1h is not None and hasattr(df_1h, "empty") and not df_1h.empty and len(df_1h) >= 50:
+                    try:
+                        df_h = compute_indicators(df_1h.copy(), donchian_len=20)
+                        df_h["close_time"] = df_h["time"] + pd.Timedelta(hours=1)
+                        closed_h = df_h[df_h["close_time"] <= ref_utc]
+                        if len(closed_h) >= 5:
+                            ch = closed_h.iloc[-1]
+                            htf_1h_ok = bool(
+                                (ch["close"] > ch["ema50"] and ch["ema20"] >= ch["ema50"])
+                                if is_long
+                                else (ch["close"] < ch["ema50"] and ch["ema20"] <= ch["ema50"])
+                            )
+                        else:
+                            htf_1h_ok = True
+                    except Exception:
+                        htf_1h_ok = True
+                    try:
+                        ticker = (SYMBOLS.get(pair_key) or {}).get("ticker", f"{pair_key}=X")
+                        conf_4h_ok, _ = check_4h_trend_confluence(
+                            ticker=ticker,
+                            is_long=is_long,
+                            pair_div=d_val,
+                            df_1h=df_1h,
+                        )
+                    except Exception:
+                        conf_4h_ok = True
+                    htf_ok = bool(htf_1h_ok and conf_4h_ok)
+            entry_meta["htf_ok"] = htf_ok
+        pairs_out[pair_key] = entry_meta
     if not pairs_out:
         return None
-    ts = (now_utc or datetime.now(timezone.utc)).strftime("%Y-%m-%d %H:%M UTC")
+    ts = ref_utc.strftime("%Y-%m-%d %H:%M UTC")
     return {
         "pairs": pairs_out,
         "guard": str(guard_status or "NORMAL"),
         "updated_utc": ts,
+        "updated_epoch": int(ref_utc.timestamp()),
     }
 
 
@@ -5770,6 +5832,7 @@ def _execute_scan_cycle_body():
         ccrs_matrix if "ccrs_matrix" in locals() else None,
         guard_status=telemetry.get("circuit_breaker") or "NORMAL",
         now_utc=scan_start,
+        records=records,
     )
     sync_worker(records, ccrs_radar=ccrs_radar)  # Single final sync — covers all new trades and resolutions
     telemetry["active_trades_count"] = len(records.get("active_trades", {}))
