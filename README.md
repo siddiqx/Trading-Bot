@@ -7,7 +7,7 @@
 ![cTrader Open API](https://img.shields.io/badge/cTrader-Automated_Execution-green?logo=tradingview)
 ![License](https://img.shields.io/badge/License-Proprietary-red)
 ![System Version](https://img.shields.io/badge/System-v3.3.0--Production--Complete-success)
-![Test Suite](https://img.shields.io/badge/Tests-419%20Passing-brightgreen)
+![Test Suite](https://img.shields.io/badge/Tests-435%20Passing-brightgreen)
 
 An institutional-grade, **24/7 autonomous systematic algorithmic trading bot, trade journal, and execution gateway** engineered for Forex markets.
 
@@ -62,7 +62,8 @@ The engine operates fully serverless in the cloud with **zero hardware dependenc
 ## 2. Core Capabilities
 
 * **Automated 24/7 Cloud Surveillance:** Autonomous market surveillance runs on closed candle bars every 15 minutes during global market hours.
-* **Macro Regime & Execution Decoupling:** Combines higher-timeframe 7-currency relative strength (CCRS) macro flow analysis ($|D| \ge 1.75\sigma$) with lower-timeframe 15M precision execution timing (20-EMA retests & Donchian liquidity sweeps).
+* **Macro Regime & Execution Decoupling:** Combines higher-timeframe 7-currency relative strength (CCRS) macro flow analysis ($|D| \ge 1.75\sigma$) with lower-timeframe 15M precision execution timing (`20-EMA` equilibrium pullbacks & `PB_2PH` confirmations during Clean Hours `[7, 11, 12, 15, 16]` UTC; `CCRS_ENABLE_SWEEP_TRIGGER=false`).
+* **Option A Bar-Close Break-Even & SafeBoost 4-Tier Risk:** Automatically locks SL at `entry ± 1.5p` once a completed 15M candle closes `>= +25.0p` (with fast Cloudflare Edge notifications), while SafeBoost 4-tier drawdown sizing (`1.00% → 0.60% → 0.30% → 0.15%` Eval; `0.75% → 0.50% → 0.25% → 0.15%` Funded) protects prop drawdown caps.
 * **Direct Broker Execution:** Native TLS Open API Protobuf client for cTrader with atomic server-side Stop Loss and Take Profit protection.
 * **Multi-Account Auto-Discovery:** Seamlessly discovers and concurrently executes across linked challenge and funded accounts in parallel with independent dynamic lot sizing.
 * **Capital Defense Hard Clamp:** Strict monetary risk validation prevents any order from exceeding target risk budgets, protecting prop firm accounts from drawdown violations.
@@ -153,7 +154,7 @@ trading-bot/
 │   ├── run_canonical_backtest.py# 70/30 out-of-sample backtest engine
 │   ├── forward_test_tracker.py  # Forward validation performance tracker
 │   └── simulate_prop_firm_5k.py # Prop firm challenge simulation
-├── tests/                       # Automated unit test suite (419 tests)
+├── tests/                       # Automated unit test suite (435 Python tests + Edge JS checks)
 ├── cloudflare_worker.js         # Cloudflare Edge Worker & Telegram router
 ├── market_scanner.py            # 24/7 Market Scanner & position reconciler
 ├── wrangler.toml                # Cloudflare Workers deployment & cron configuration
@@ -177,7 +178,7 @@ Configure the following secrets in **GitHub Repository ➔ Settings ➔ Secrets 
 * `CTRADER_ENV`: `demo` or `live`.
 * `CTRADER_CLIENT_ID`, `CTRADER_CLIENT_SECRET`, `CTRADER_ACCESS_TOKEN`: cTrader Open API credentials.
 * `CTRADER_ACCOUNT_IDS`: Set `auto` to auto-discover all active challenge accounts.
-* `RISK_MODE`: `dynamic_rank3` (phase-asymmetric risk) or `flat`.
+* `RISK_MODE`: `safeboost` (4-tier DD-gated default), `dynamic_rank3`, or `flat`.
 * `ACCOUNT_STAGE`: `EVALUATION` or `FUNDED`.
 
 ### B. Telegram Edge Router (Cloudflare Workers)
@@ -195,8 +196,8 @@ Configure the following secrets in **GitHub Repository ➔ Settings ➔ Secrets 
 # Activate virtual environment
 source .venv_linux/bin/activate  # On Windows: .venv\Scripts\Activate.ps1
 
-# Run complete test suite (419 unit tests)
-pytest
+# Run complete test suite (435 Python tests + Worker Edge checks)
+pytest && node --test tests/test_worker_security.mjs
 
 # Verify broker connection, token scopes & account permissions
 python scripts/check_ctrader_account.py
@@ -217,11 +218,11 @@ python market_scanner.py --test
 
 | Verification Dimension | Status | Evidence / Metric |
 | :--- | :---: | :--- |
-| **Project Lifecycle** | **COMPLETE** | Production-grade v3.3.0+ institutional CCRS signal engine, Cloudflare Edge KV cockpit (`/update`), and prop-compliant manual MT5 alerts finalized. |
-| **Unit Test Coverage** | **100% PASS** | **425 automated unit tests** passing with zero regressions across all modules. |
-| **Cloud Surveillance** | **OPERATIONAL** | GitHub Actions scheduled execution running every 15 minutes during market hours (`INSTITUTIONAL_HOURS = [7, 8, 9, 11, 12, 13, 15, 16]`, Mon–Thu entries). |
-| **Edge Synchronization** | **OPERATIONAL** | Real-time atomic ledger synchronization between Python engine and Cloudflare KV. |
-| **Broker & Prop Security** | **ENFORCED** | `PRIVATE_PROP_ISOLATION_MODE` channel isolation, `Max MT5 Entry` slippage guard, `+1.20R` breakeven trigger hints, and atomic server SL/TP. |
+| **Project Lifecycle** | **COMPLETE** | Production-grade v3.3.0+ institutional CCRS signal engine, Option A Bar-Close BE (`+1.5p` @ `+25.0p` close), SafeBoost 4-tier sizing, Cloudflare Edge KV cockpit (`/update`), and prop-compliant MT5 alerts finalized. |
+| **Unit Test Coverage** | **100% PASS** | **435 Python unit tests (`pytest`)** + **Cloudflare Edge JS checks (`test_worker_security.mjs`)** passing with zero regressions. |
+| **Cloud Surveillance** | **OPERATIONAL** | GitHub Actions & Cloudflare Edge crons running every 15 minutes during market hours (Clean Hours `INSTITUTIONAL_HOURS = [7, 11, 12, 15, 16]` UTC; Mon `[7, 11, 12]`; Fri blocked). |
+| **Edge Synchronization** | **OPERATIONAL** | Real-time atomic ledger synchronization between Python engine and Cloudflare KV (`exit_alert_sent` & `be_active` race protection). |
+| **Broker & Prop Security** | **ENFORCED** | `PRIVATE_PROP_ISOLATION_MODE` channel isolation, `Max MT5 Entry` slippage guard, SafeBoost 4-tier DD protection, Option A Bar-Close BE alerts, and atomic server SL/TP. |
 | **Secrets & Privacy** | **VERIFIED** | Zero hardcoded API keys or tokens in git tracked files. Strict environment variable isolation. |
 
 ---

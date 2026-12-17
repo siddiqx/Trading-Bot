@@ -570,6 +570,22 @@ This document tracks verified defects, architectural discrepancies, and security
   - Passed `env` consistently to all `sendTelegramMessage` calls in `cloudflare_worker.js`.
   - Added regression coverage in `tests/test_worker_security.mjs` and `tests/test_commercial_broadcast.py`.
 
+---
+
+### ISSUE-BE-01 & ISSUE-RISK-05: Option A Pre-BE Candle Retroactive Stop, KV Sync Race & Manual Tier Inference (`2026-12-17`)
+
+* **Severity:** **High** (Premature False `BREAK_EVEN` Exit, KV Sync Race & Incorrect `$2,500` Manual DD Calculation)
+* **Status:** **REMEDIATED, DEPLOYED & VERIFIED (2026-12-17)** — Verified across `435` Python unit tests (`pytest`), `test_worker_security.mjs`, and live Wrangler deployment (`8aa22937`).
+* **Affected Files:** `core/config.py`, `core/ctrader_executor.py`, `market_scanner.py`, `cloudflare_worker.js`, `.github/workflows/scanner.yml`, `tests/test_market_scanner.py`, `tests/test_ctrader_executor.py`, `tests/test_worker_security.mjs`
+* **Root Causes Resolved:**
+  1. *Retroactive Historic Candle BE Exit:* Once Option A BE moved `stop_loss` to `entry ± 1.5p`, re-scanning earlier candles from `opened_at` tested historic wicks (`row.time < be_activated_at`) against the newly raised SL, causing false `BREAK_EVEN` closes and misleading broker reconciliation classifications.
+  2. *Edge vs. CI State Sync Race & Duplicate Alerts:* Stale scanner payloads could overwrite KV `be_active` / `be_alert_sent` / `stop_loss`, and Worker cron exits did not propagate `exit_alert_sent: true` back to KV `completed_trades`.
+  3. *Manual Equity Cross-Account `INITIAL_BALANCE` Distortion:* CI workflows set `INITIAL_BALANCE=5000.0` for cTrader while `MANUAL_ACCOUNT_EQUITY=2500.0`, which caused manual SafeBoost resolution to calculate `-50%` DD (`0.15%` risk) on `$2,500` accounts unless isolated via `infer_prop_initial_balance(manual_eq)`.
+* **Remediations Implemented:**
+  - Persisted `be_activated_at` upon BE lock across Python & Worker; bars strictly prior to `be_activated_at` evaluate against initial `22.0p` SL in both main loop and broker reconciliation, and closed broker positions skip BE amendment cleanly.
+  - Added fast Edge Option A BE monitoring (`fetchCompleted15MBars`), KV `be_active`/`be_activated_at`/`be_alert_sent` merge guards in `sync_trades`, and `exit_alert_sent: true` persistence in `autoResolveTrade`.
+  - Enabled Clean Hours `[7, 11, 12, 15, 16]` UTC and SafeBoost 4-tier default (`RISK_MODE=safeboost`, removed stale `RISK_PCT` GitHub secret), with isolated manual tier inference in `format_alert_message` and `/update`.
+
 
 
 

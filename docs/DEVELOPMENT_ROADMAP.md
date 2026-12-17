@@ -18,6 +18,7 @@ This document tracks the engineering milestones, remediation phases, and operati
 [Phase 9: Production 24/7 Deployment]  ───▶ [COMPLETED] 100%
 [Phase 10: Commercial VIP & Grand Audit]─▶ [COMPLETED] 100% Production Grade
 [Phase 11: Multi-Platform Auto-Posting]─▶ [COMPLETED] 100% Production Grade (337 tests)
+[Phase 12: Option A BE, Clean Hours & SafeBoost] ─▶ [COMPLETED] 100% Production Grade (435 tests)
 ```
 
 ---
@@ -70,10 +71,17 @@ This document tracks the engineering milestones, remediation phases, and operati
 
 ---
 
+## Phase 12: Option A Bar-Close BE, Clean Hours & SafeBoost Finalization (2026-12-17)
+* **Task BE-1 (Option A Bar-Close Break-Even & Edge Notifications):** **COMPLETED.** Added completed-15M-bar BE locking (`entry ± 1.5p` at `>= +25.0p` close) with cTrader SL sync, `be_activated_at` pre-BE candle guard, fast Cloudflare Worker cron monitoring, KV race protection, and deduplicated admin Telegram BE/close alerts.
+* **Task STRAT-6 (Clean Institutional Session Hours `[7, 11, 12, 15, 16]`):** **COMPLETED.** Eliminated empirically negative open/news chop hours (`08:00`, `09:00`, `13:00` UTC) across `core/config.py`, `market_scanner.py`, `cloudflare_worker.js`, and tests.
+* **Task RISK-5 (SafeBoost 4-Tier Drawdown-Gated Sizing):** **COMPLETED.** Enabled `RISK_MODE=safeboost` default (`1.00% → 0.60% → 0.30% → 0.15%` Eval; `0.75% → 0.50% → 0.25% → 0.15%` Funded) across Python, cTrader executor, Worker `/update`, GitHub Actions workflow & Secrets, with independent prop-tier auto-inference for `$2,500` manual balances.
+* **Task TEST-4 (Full Regression & Production-Parity Audit):** **COMPLETED.** Expanded suite to **435 passing Python unit tests (`pytest`)** + **Cloudflare Edge JS checks (`test_worker_security.mjs`)** and completed full production-parity historical & secret hygiene audits.
+
+---
+
 ## Final Project Status: COMPLETED & OPERATIONAL (Active Development Closed)
 
 All active engineering and research milestones are 100% fulfilled. The project transitions from active development into autonomous cloud operations and monitoring:
-1. **24/7 Cloud Engine:** GitHub Actions cron runner executes scans every 15 minutes during market hours.
-2. **Commercial Engine:** Dual-channel distribution, automated weekly public teasers, and Whop member management.
-3. **Execution Guardrails:** Live cTrader broker execution stays protected behind `ENABLE_CTRADER_EXECUTION=false` until real capital deployment is approved.
-4. **Maintenance Mode:** Codebase is locked and frozen; future work restricted strictly to routine operational checks.
+1. **24/7 Cloud Engine:** GitHub Actions cron runner and Cloudflare Edge Worker execute scans and trade monitoring every 15 minutes during market hours.
+2. **Prop Protection & Execution:** Option A Bar-Close BE, Clean Hours `[7, 11, 12, 15, 16]`, SafeBoost 4-tier sizing, 25-trade auto-audit, and live broker guardrails (`ENABLE_CTRADER_EXECUTION=false` locally by default).
+3. **Maintenance Mode:** Codebase is locked, verified (`435 passed` + JS Edge checks), and deployed; future work restricted strictly to routine operational checks and periodic 25-trade checkpoints.

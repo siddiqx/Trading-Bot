@@ -65,7 +65,7 @@ For every coding task:
 1. **Context Initialization:** Read [`docs/PROJECT_CONTEXT.md`](docs/PROJECT_CONTEXT.md) and examine the affected source files.
 2. **Minimum Safe Change:** Formulate the smallest, cleanest, self-contained change that resolves the issue without introducing regressions.
 3. **Pre-Change Alignment:** Explain the proposed modification, its architectural consequences, affected files, and validation plan.
-4. **Validation:** Execute relevant automated unit tests (`pytest`). All 425 tests must pass with zero regressions.
+4. **Validation:** Execute relevant automated unit tests (`pytest` + `node --test tests/test_worker_security.mjs`). All 435 Python tests and Edge checks must pass with zero regressions.
 5. **Documentation Synchronization:** If code changes alter the strategy, configuration, architecture, or issue status, immediately update the corresponding document in `docs/`.
 
 ---
@@ -73,8 +73,8 @@ For every coding task:
 ## 6. Key Commands Quick Reference
 
 ```bash
-# Run complete test suite (425 unit tests)
-pytest
+# Run complete test suite (435 unit tests + Edge Worker checks)
+pytest && node --test tests/test_worker_security.mjs
 
 # Verify cTrader Open API credentials, token scopes, and broker access permissions
 python scripts/check_ctrader_account.py
