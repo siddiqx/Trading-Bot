@@ -590,6 +590,42 @@ def test_weekend_slot_publishes_instagram_5k_journal_when_enabled(db_session, mo
     assert res_later["weekend_instagram_journal"]["reason"] == "cooldown_20h_spacing"
 
 
+def test_youtube_scheduler_excludes_low_performing_traps_and_avoids_concept_repeats(db_session, monkeypatch):
+    from core.marketing.content_curriculum import (
+        PLAYLIST_STRATEGIES,
+        PLAYLIST_TRAPS,
+        get_next_unposted_topic_for_playlist,
+        get_topics_for_playlist,
+    )
+    from core.marketing.content_scheduler import run_automated_content_schedule
+
+    monkeypatch.delenv("ENABLE_YOUTUBE_AUTOPOST", raising=False)
+    monkeypatch.setattr(
+        "core.marketing.shorts_generator.generate_trading_short_video",
+        lambda **kwargs: (b"fake_mp4_bytes", {"ig_caption": "cap", "title": (kwargs.get("strategy_topic") or {}).get("title", "Setup")}),
+    )
+
+    for day in range(1, 10):
+        dt_am = datetime(2026, 12, day, 12, 15, tzinfo=timezone.utc)
+        res_am = run_automated_content_schedule(now_utc=dt_am, session=db_session, slot="morning")
+        for item in res_am["daily_published"]:
+            assert item["playlist"] != PLAYLIST_TRAPS
+
+        dt_pm = datetime(2026, 12, day, 22, 15, tzinfo=timezone.utc)
+        res_pm = run_automated_content_schedule(now_utc=dt_pm, session=db_session, slot="evening")
+        if res_pm["education_published"]:
+            assert res_pm["education_published"]["playlist"] != PLAYLIST_TRAPS
+
+    strat_topics = get_topics_for_playlist(PLAYLIST_STRATEGIES)
+    first = strat_topics[0]
+    first_concept = first["topic_key"].rsplit("_", 1)[0]
+    # Pick next topic with the first topic posted; should not pick another pair of the exact same concept
+    for seed in range(len(strat_topics)):
+        nxt = get_next_unposted_topic_for_playlist(PLAYLIST_STRATEGIES, [first["topic_key"]], day_seed=seed)
+        assert nxt["topic_key"].rsplit("_", 1)[0] != first_concept
+
+
+
 def test_youtube_and_instagram_descriptions_stay_human_and_unbloated():
     from core.marketing.content_curriculum import CURRICULUM_TOPICS
     from core.marketing.shorts_generator import apply_viral_format_to_script, get_script_for_pair_and_style

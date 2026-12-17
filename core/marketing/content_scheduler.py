@@ -421,9 +421,10 @@ def run_automated_content_schedule(
     rotated_pool = pool[day_offset:] + pool[:day_offset]
     pair_a, pair_b = rotated_pool[0], rotated_pool[1] if len(rotated_pool) > 1 else rotated_pool[0]
 
-    # Balanced daily YouTube playlist rotation ($5K journal reserved exclusively for Instagram)
-    action_playlists = [PLAYLIST_STRATEGIES, PLAYLIST_QUIZ, PLAYLIST_TRAPS]
-    edu_playlists = [PLAYLIST_ICT_COURSE, PLAYLIST_HOW_TO, PLAYLIST_TRAPS]
+    # Balanced daily YouTube playlist rotation focused on proven high-retention formats
+    # ($5K journal reserved exclusively for Instagram; negative-framing traps excluded)
+    action_playlists = [PLAYLIST_STRATEGIES, PLAYLIST_QUIZ, PLAYLIST_HOW_TO]
+    edu_playlists = [PLAYLIST_ICT_COURSE, PLAYLIST_HOW_TO, PLAYLIST_STRATEGIES]
     yt_format_choices = [m for m in VIRAL_FORMAT_MODES if m != "challenge_diary"] or ["strategy_blueprint"]
 
     run_daily = slot_norm in ("all", "morning")
@@ -475,9 +476,10 @@ def run_automated_content_schedule(
             elif not yt_allowed:
                 yt_res = {"ok": False, "skipped": True, "reason": "cooldown_8h_spacing"}
             else:
+                yt_title = hook_title if "#shorts" in hook_title.lower() else f"{hook_title} #Shorts"
                 yt_res = publish_to_youtube_shorts(
                     v_bytes,
-                    title=f"{hook_title} #Shorts",
+                    title=yt_title,
                     description=caption,
                     playlist_title=target_playlist,
                     first_comment=build_unique_youtube_first_comment(topic_pair, topic_meth, is_educational=False),
@@ -607,9 +609,10 @@ def run_automated_content_schedule(
                 elif not yt_allowed:
                     yt_res = {"ok": False, "skipped": True, "reason": "cooldown_8h_spacing"}
                 else:
+                    yt_title = headline if "#shorts" in headline.lower() else f"{headline} #Shorts"
                     yt_res = publish_to_youtube_shorts(
                         v_bytes,
-                        title=f"{headline} #Shorts",
+                        title=yt_title,
                         description=caption,
                         playlist_title=target_edu_playlist,
                         first_comment=build_unique_youtube_first_comment(pair, methodology, is_educational=True),

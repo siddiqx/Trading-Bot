@@ -503,5 +503,15 @@ def get_next_unposted_topic_for_playlist(
     if playlist_title in (PLAYLIST_ICT_COURSE, PLAYLIST_HOW_TO):
         return dict(unposted[0])
 
-    idx = day_seed % len(unposted)
-    return dict(unposted[idx])
+    # Avoid repeating the same base concept across a second pair while fresh concepts remain
+    posted_concepts = {
+        k.rsplit("_", 1)[0] for k in posted_set if "_" in str(k)
+    }
+    fresh_concepts = [
+        t for t in unposted
+        if str(t.get("topic_key", "")).rsplit("_", 1)[0] not in posted_concepts
+    ]
+    pool = fresh_concepts or unposted
+
+    idx = day_seed % len(pool)
+    return dict(pool[idx])
