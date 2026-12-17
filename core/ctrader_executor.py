@@ -1449,7 +1449,7 @@ def execute_ctrader_order(sig: Dict[str, Any], account_id: Optional[int] = None)
         explicit_risk_pct=(sig_risk_pct if sig_risk_pct > 0.0 else None),
         account_id=target_account_id,
         default_risk_pct=PROP_FIRM_RISK_PCT,
-        prefer_dynamic_over_signal=(sig.get("risk_mode") == "dynamic_rank3"),
+        prefer_dynamic_over_signal=(sig.get("risk_mode") in ("safeboost", "dynamic_safeboost", "dynamic_rank3", "rank3", "dynamic")),
     )
     target_budget = effective_equity * (effective_risk_pct / 100.0)
     logger.info(

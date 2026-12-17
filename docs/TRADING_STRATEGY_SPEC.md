@@ -73,7 +73,7 @@ $$Z_c[t] = \frac{R_c[t] - \mu_{c, 200}[t]}{\sigma_{c, 200}[t] + \epsilon}$$
 ## 3. Signal Generation & Precision Execution Rules
 
 ### Forex Signal Trigger Conditions (15M Closed Candle)
-Surveillance evaluates completed 15M candle bars during institutional volume hours (07:00–17:00 UTC):
+Surveillance evaluates completed 15M candle bars strictly during Clean Institutional Volume Hours (`[7, 11, 12, 15, 16]` UTC; excluding toxic `08:00`, `09:00`, `10:00`, `13:00`, `14:00` open/chop windows):
 1. **Macro Flow Direction ($|D| \ge 1.75\sigma$):**
    - Long Bias: $D(A/B) \ge +1.75\sigma$ (Base accumulation / Quote distribution).
    - Short Bias: $D(A/B) \le -1.75\sigma$ (Base distribution / Quote accumulation).
@@ -120,9 +120,10 @@ $$\text{SL} = \text{clamp}\Big(\text{SL}_{\text{Floor}}, \, \text{SL}_{\text{Cap
 ## 5. Portfolio Risk Controls & Prop Firm Safeguards
 
 1. **Reference Equity Account:** $\$5,000.00\text{ USD}$ reference equity (scalable to $\$25k, \$50k, \$100k$).
-2. **Nominal Risk Allocation:** Defaults to fixed percentage sizing (`RISK_MODE=flat`, using `RISK_PCT` env pin or `PROP_FIRM_RISK_PCT = 0.75%`) calculated against canonical **22.0-pip** stop risk and live broker equity. Phase-Asymmetric Dynamic Drawdown Sizing is available via opt-in (`RISK_MODE=dynamic_rank3`):
-   - **Evaluation Stage:** `1.25%` above `-1.5%` DD (accelerates challenge target), `0.75%` between `-1.5%` and `-4.0%` DD, and `0.40%` below `-4.0%` DD (capital crash guard).
-   - **Funded Stage:** `0.75%` above `-3.0%` DD and `0.50%` below `-3.0%` DD (preserves funded capital and payouts).
+2. **Nominal Risk Allocation (SafeBoost 4-Tier Default — `RISK_MODE=safeboost`):**
+   - **Evaluation Stage:** `1.00%` above `-2.5%` DD → `0.60%` (`-2.5%` to `-4.5%` DD) → `0.30%` (`-4.5%` to `-6.5%` DD) → `0.15%` below `-6.5%` DD (provides ~22 net losses of anti-ruin runway without slowing healthy months).
+   - **Funded Stage:** `0.75%` above `-2.5%` DD → `0.50%` (`-2.5%` to `-5.0%` DD) → `0.25%` (`-5.0%` to `-7.0%` DD) → `0.15%` below `-7.0%` DD.
+   - Legacy `dynamic_rank3` (`1.25%/0.75%/0.40%`) and `flat` (`RISK_PCT=0.75%`) modes remain selectable via `RISK_MODE`.
 3. **Position Sizing Formula:**
    $$\text{Lots} = \text{floor}\left(\frac{\text{Live Broker Equity} \times \text{EffectiveRiskPct}}{\text{SL\_Distance} \times \text{UnitCostPerLot}}, \, \text{Step}=0.01\right)$$
    - Evaluated dynamically over TLS against live broker equity prior to order submission.

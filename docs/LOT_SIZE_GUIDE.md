@@ -125,9 +125,9 @@ Navigate to **GitHub Repository $\rightarrow$ Settings $\rightarrow$ Secrets and
 
 ---
 
-## 6. Rank 3 Phase-Asymmetric Dynamic Sizing Architecture (Production Default)
+## 6. SafeBoost 4-Tier Dynamic Sizing Architecture (Production Default)
 
-To maximize evaluation speed while prioritizing funded capital survival, the bot implements **Rank 3 Phase-Asymmetric Dynamic Drawdown Sizing** in `core/config.py` (`resolve_effective_risk_pct`) and `core/ctrader_executor.py`.
+To accelerate evaluation velocity while defending `-10%` static drawdown limits, the bot defaults to **SafeBoost 4-Tier Drawdown-Gated Risk Sizing** (`RISK_MODE=safeboost`) in `core/config.py` (`resolve_safeboost_risk_pct`, `resolve_effective_risk_pct`) and `core/ctrader_executor.py`.
 
 ### 6.1 Drawdown Tier Matrix
 
@@ -135,18 +135,21 @@ $$\text{Drawdown \%} = \frac{\text{Live Equity} - \text{Initial Balance}}{\text{
 
 | Account Stage | Current Drawdown Range | Effective Risk % | $5,000 Risk Budget | Win Payout (+1.59R) | Strategic Rationale |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| **`EVALUATION`** | **DD $\ge -1.50\%$** (Profit or mild DD) | **`1.25%`** | **$62.50** | **+$99.38** | Fast-tracks Step 1 (8–10% target in ~5–6 net wins) and Step 2 (5% in ~3 net wins). |
-| **`EVALUATION`** | **$-1.50\% > \text{DD} \ge -4.00\%$** (Moderate DD) | **`0.75%`** | **$37.50** | **+$59.63** | Preserves buffer below 5.0% max daily loss ceiling. |
-| **`EVALUATION`** | **$\text{DD} < -4.00\%$** (Near Max DD) | **`0.40%`** | **$20.00** | **+$31.80** | Crash guard: requires 15 consecutive stop-outs to breach 10.0% max limit. |
-| **`FUNDED`** | **DD $\ge -3.00\%$** (Buffer zone) | **`0.75%`** | **$37.50** | **+$59.63** | Balanced risk maximizing monthly payout expectancy while ensuring long-term funded survival. |
-| **`FUNDED`** | **$\text{DD} < -3.00\%$** (Defense zone) | **`0.50%`** | **$25.00** | **+$39.75** | Maximum safety dampener protecting funded account status. |
+| **`EVALUATION`** | **DD $\ge -2.50\%$** (Healthy / Profit) | **`1.00%`** | **$50.00** | **+$79.50** | Reaches +8% Step 1 in ~6 net wins while capping max daily DD < 2.2%. |
+| **`EVALUATION`** | **$-2.50\% > \text{DD} \ge -4.50\%$** (Caution) | **`0.60%`** | **$30.00** | **+$47.70** | Soft-throttles equity drift smoothly. |
+| **`EVALUATION`** | **$-4.50\% > \text{DD} \ge -6.50\%$** (Defense) | **`0.30%`** | **$15.00** | **+$23.85** | Cuts adverse variance in half while awaiting trend recovery. |
+| **`EVALUATION`** | **$\text{DD} < -6.50\%$** (Crash Guard) | **`0.15%`** | **$7.50** | **+$11.93** | ~22 consecutive net losses of runway above 10% hard breach. |
+| **`FUNDED`** | **DD $\ge -2.50\%$** (Buffer zone) | **`0.75%`** | **$37.50** | **+$59.63** | Balanced payout velocity (~+2%/mo in active regimes). |
+| **`FUNDED`** | **$-2.50\% > \text{DD} \ge -5.00\%$** (Caution) | **`0.50%`** | **$25.00** | **+$39.75** | Preserves funded license smoothly. |
+| **`FUNDED`** | **$-5.00\% > \text{DD} \ge -7.00\%$** (Defense) | **`0.25%`** | **$12.50** | **+$19.88** | Deep drawdown protection prior to payout reset. |
+| **`FUNDED`** | **$\text{DD} < -7.00\%$** (Crash Guard) | **`0.15%`** | **$7.50** | **+$11.93** | Survival dampener protecting funded account status. |
 
 ### 6.2 Sizing Configuration Parameters
 
 ```bash
 # In .env or GitHub Actions Secrets:
-RISK_MODE=dynamic_rank3       # "dynamic_rank3" (default) or "flat" (fallback to fixed RISK_PCT)
-ACCOUNT_STAGE=EVALUATION      # "EVALUATION" (1.25%/0.75%/0.40%) or "FUNDED" (0.75%/0.50%)
+RISK_MODE=safeboost           # "safeboost" (default), "dynamic_rank3", or "flat" (fixed RISK_PCT)
+ACCOUNT_STAGE=EVALUATION      # "EVALUATION" (1.00%/0.60%/0.30%/0.15%) or "FUNDED" (0.75%/0.50%/0.25%/0.15%)
 INITIAL_BALANCE=5000.0        # Initial starting account tier (auto-inferred from live equity if omitted)
 ```
 

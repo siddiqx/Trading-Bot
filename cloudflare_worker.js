@@ -172,12 +172,12 @@ const CANONICAL_TP_PIPS = 35.0;
 const CANONICAL_RR = 1.59;
 
 const PAIR_SCHEDULES = {
-  "EURUSD": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 8, 9, 11, 12, 13, 15, 16] },
-  "USDCHF": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 8, 9, 11, 12, 13, 15, 16] },
-  "AUDUSD": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 8, 9, 11, 12, 13, 15, 16] },
-  "USDCAD": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 8, 9, 11, 12, 13, 15, 16] },
-  "USDJPY": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 8, 9, 11, 12, 13, 15, 16] },
-  "GBPUSD": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 8, 9, 11, 12, 13, 15, 16] },
+  "EURUSD": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 11, 12, 15, 16] },
+  "USDCHF": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 11, 12, 15, 16] },
+  "AUDUSD": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 11, 12, 15, 16] },
+  "USDCAD": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 11, 12, 15, 16] },
+  "USDJPY": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 11, 12, 15, 16] },
+  "GBPUSD": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 11, 12, 15, 16] },
   "XAUUSD": { sl_pips: 250.0, tp_rr: 1.50, bank_pct: 0.0, hours: [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] }
 };
 const _OLD_PAIR_SCHEDULES = {
@@ -1695,7 +1695,36 @@ async function handleTelegramUpdate(update, env) {
           await kvBal.put("manual_account_updated_at", new Date().toISOString());
         } catch (e) {}
       }
-      const riskPct = parseFloat((env && env.MANUAL_RISK_PCT) || "0.75") || 0.75;
+      const explicitManualPct = parseFloat((env && env.MANUAL_RISK_PCT) || "");
+      let riskPct = 1.00;
+      let tierLabel = "";
+      if (Number.isFinite(explicitManualPct) && explicitManualPct > 0) {
+        riskPct = explicitManualPct;
+      } else if (String((env && env.RISK_MODE) || "").trim().toLowerCase() === "flat") {
+        riskPct = parseFloat((env && env.RISK_PCT) || "0.75") || 0.75;
+      } else {
+        const cfgInit = parseFloat((env && env.INITIAL_BALANCE) || "");
+        const propTiers = [2500, 5000, 10000, 15000, 20000, 25000, 50000, 100000, 200000];
+        let baseBal = Number.isFinite(cfgInit) && cfgInit > 0 ? cfgInit : roundedEq;
+        if (!(Number.isFinite(cfgInit) && cfgInit > 0)) {
+          let bestDist = Infinity;
+          for (const tierBal of propTiers) {
+            if (roundedEq >= 0.88 * tierBal && roundedEq <= 1.12 * tierBal) {
+              const d = Math.abs(roundedEq - tierBal) / tierBal;
+              if (d < bestDist) { bestDist = d; baseBal = tierBal; }
+            }
+          }
+        }
+        const ddPct = baseBal > 0 ? ((roundedEq - baseBal) / baseBal) * 100.0 : 0.0;
+        const stage = String((env && env.ACCOUNT_STAGE) || "EVALUATION").trim().toUpperCase();
+        const isFunded = stage === "FUNDED" || stage === "LIVE" || stage === "PAYOUT";
+        const sbTiers = isFunded
+          ? [[-2.5, 0.75, "FUNDED_NORMAL"], [-5.0, 0.50, "FUNDED_CAUTION"], [-7.0, 0.25, "FUNDED_DEFENSE"], [-Infinity, 0.15, "FUNDED_CRASH_GUARD"]]
+          : [[-2.5, 1.00, "EVAL_SAFEBOOST"], [-4.5, 0.60, "EVAL_CAUTION"], [-6.5, 0.30, "EVAL_DEFENSE"], [-Infinity, 0.15, "EVAL_CRASH_GUARD"]];
+        for (const [minDd, pctVal, tName] of sbTiers) {
+          if (ddPct >= minDd) { riskPct = pctVal; tierLabel = ` · ${tName}`; break; }
+        }
+      }
       const riskBudget = roundedEq * (riskPct / 100.0);
       const sampleEurLots = Math.floor((riskBudget / 220.0) * 100) / 100;
       await sendTelegramMessage(
@@ -1703,7 +1732,7 @@ async function handleTelegramUpdate(update, env) {
         `✅ <b>MANUAL BALANCE UPDATED</b>\n` +
         `━━━━━━━━━━━━━━━━━━\n` +
         `• <b>New Live Balance:</b> <b>$${roundedEq.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>\n` +
-        `• <b>Risk Budget (${riskPct.toFixed(2)}%):</b> <code>$${riskBudget.toFixed(2)} USD</code>\n` +
+        `• <b>Risk Budget (${riskPct.toFixed(2)}%${tierLabel}):</b> <code>$${riskBudget.toFixed(2)} USD</code>\n` +
         `• <b>Est. EUR/USD Size (22p SL):</b> <b>${sampleEurLots.toFixed(2)} Lots</b>\n` +
         `━━━━━━━━━━━━━━━━━━\n` +
         `🔄 <i>Next scanner cycle will size all manual lot alerts to this balance.</i>`,
@@ -2096,13 +2125,13 @@ function isOptionBExecutionWindow(nowD) {
   if (day === 5) return { open: false, reason: "Friday Guard", minsLeft, minInBar };
   if (day === 0 || day === 6) return { open: false, reason: "Weekend", minsLeft, minInBar };
   if (day === 1) {
-    const monAllowed = [7, 8, 9, 11, 12, 13];
+    const monAllowed = [7, 11, 12];
     if (hr < 7 || hr >= 14 || !monAllowed.includes(hr)) {
       return { open: false, reason: "Mon Hours Wait", minsLeft, minInBar };
     }
     return { open: true, reason: "", minsLeft, minInBar };
   }
-  const instHours = [7, 8, 9, 11, 12, 13, 15, 16];
+  const instHours = [7, 11, 12, 15, 16];
   if (!instHours.includes(hr)) {
     return { open: false, reason: "Outside Hours", minsLeft, minInBar };
   }
@@ -3046,7 +3075,7 @@ async function sendStrategyMessage(chatId, env = null) {
 ` +
     `• <b>Execution Timeframe:</b> 15-Minute (15M) closed candles
 ` +
-    `• <b>Active Windows:</b> London & NY Sessions (07:00–16:00 UTC, excl 10 & 14; Mon 07:00–14:00)
+    `• <b>Active Windows:</b> Clean London &amp; NY Windows (07, 11–12, 15–16 UTC; Mon 07, 11–12 UTC)
 ` +
     `• <b>Confluence Models:</b> 20-EMA Pullbacks & Two-Phase Pullback Rejections
 ` +
@@ -3062,7 +3091,7 @@ async function sendStrategyMessage(chatId, env = null) {
 ` +
     `<b>4. Prop Firm Risk Management</b>
 ` +
-    `• <b>Position Risk:</b> <code>0.75% Live Balance</code> (Dynamic per-account sizing)
+    `• <b>SafeBoost 4-Tier Risk:</b> <code>1.00% → 0.60% @ -2.5% → 0.30% @ -4.5% → 0.15% @ -6.5% DD</code> (Funded: <code>0.75% → 0.50% @ -2.5% → 0.25% @ -5.0% → 0.15% @ -7.0%</code>)
 ` +
     `• <b>Daily Circuit Breaker:</b> 2-loss lockout (-1.00% daily loss cap)
 ` +

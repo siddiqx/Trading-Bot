@@ -278,6 +278,7 @@ def test_dynamic_equity_fluctuations_adaptive_sizing(monkeypatch):
     """Verify that sizing adapts dynamically to account drawdown and profit states."""
     import core.ctrader_executor as ce
     monkeypatch.setattr(ce, "ENABLE_CTRADER_EXECUTION", False)
+    monkeypatch.setenv("RISK_MODE", "flat")
     monkeypatch.setenv("RISK_PCT", "1.00")
 
     # Drawdown state ($4,800 equity): $48 budget -> 0.21 lots ($46.20 risk)
@@ -319,6 +320,7 @@ def test_dynamic_075_live_broker_balance_adaptation(monkeypatch):
     import core.ctrader_executor as ce
     monkeypatch.setattr(ce, "ENABLE_CTRADER_EXECUTION", True)
     monkeypatch.delenv("ACCOUNT_EQUITY", raising=False)
+    monkeypatch.setenv("RISK_MODE", "flat")
     monkeypatch.setenv("RISK_PCT", "0.75")
 
     # Mock live broker response returning $10,350.50 settled balance
@@ -1717,21 +1719,67 @@ def test_create_connected_tls_socket_fails_closed_on_proxy_error_and_masks_creds
     assert "alice" not in caplog.text
 
 
-def test_default_risk_mode_is_flat_fixed_22p(monkeypatch):
-    """Verify default configuration uses fixed % flat risk (not 1.25% dynamic boost) and canonical 22.0p SL."""
+def test_default_risk_mode_is_safeboost_4tier(monkeypatch):
+    """Verify default configuration uses SafeBoost 4-tier sizing (1.00/0.60/0.30/0.15 Eval; 0.75/0.50/0.25/0.15 Funded) and preserves RISK_MODE=flat override."""
     from core.config import CANONICAL_STOP_LOSS_PIPS, PROP_FIRM_RISK_PCT, RISK_MODE_DEFAULT, resolve_effective_risk_pct
     from core.instrument_validator import calculate_position_size
 
     monkeypatch.delenv("RISK_MODE", raising=False)
     monkeypatch.delenv("ENABLE_DYNAMIC_RISK", raising=False)
     monkeypatch.delenv("RISK_PCT", raising=False)
+    monkeypatch.delenv("ACCOUNT_STAGE", raising=False)
+    monkeypatch.delenv("INITIAL_BALANCE", raising=False)
 
-    assert RISK_MODE_DEFAULT == "flat"
+    assert RISK_MODE_DEFAULT == "safeboost"
     assert CANONICAL_STOP_LOSS_PIPS == 22.0
+
+    # EVALUATION 4-tier thresholds on $5,000 initial:
     risk_pct, meta = resolve_effective_risk_pct(current_equity=5000.0)
-    assert meta["mode"] == "flat"
-    assert risk_pct == PROP_FIRM_RISK_PCT
-    assert calculate_position_size(5000.0, risk_pct, CANONICAL_STOP_LOSS_PIPS, "EURUSD") == 0.17
+    assert meta["mode"] == "safeboost" and meta["tier"] == "EVAL_SAFEBOOST" and meta["stage"] == "EVALUATION"
+    assert risk_pct == 1.00
+    assert calculate_position_size(5000.0, risk_pct, CANONICAL_STOP_LOSS_PIPS, "EURUSD") == 0.22
+
+    # >= -2.5% ($4,875) -> 1.00% | -2.5% > DD >= -4.5% ($4,775) -> 0.60%
+    p, m = resolve_effective_risk_pct(current_equity=4875.0)
+    assert p == 1.00 and m["tier"] == "EVAL_SAFEBOOST"
+    p, m = resolve_effective_risk_pct(current_equity=4874.0)
+    assert p == 0.60 and m["tier"] == "EVAL_CAUTION"
+    p, m = resolve_effective_risk_pct(current_equity=4775.0)
+    assert p == 0.60 and m["tier"] == "EVAL_CAUTION"
+
+    # -4.5% > DD >= -6.5% ($4,675) -> 0.30% | < -6.5% ($4,674) -> 0.15%
+    p, m = resolve_effective_risk_pct(current_equity=4774.0)
+    assert p == 0.30 and m["tier"] == "EVAL_DEFENSE"
+    p, m = resolve_effective_risk_pct(current_equity=4675.0)
+    assert p == 0.30 and m["tier"] == "EVAL_DEFENSE"
+    p, m = resolve_effective_risk_pct(current_equity=4674.0)
+    assert p == 0.15 and m["tier"] == "EVAL_CRASH_GUARD"
+
+    # FUNDED 4-tier thresholds on $5,000 initial: 0.75% / 0.50% (@ -2.5%) / 0.25% (@ -5.0%) / 0.15% (@ -7.0%)
+    monkeypatch.setenv("ACCOUNT_STAGE", "FUNDED")
+    p, m = resolve_effective_risk_pct(current_equity=5000.0)
+    assert p == 0.75 and m["tier"] == "FUNDED_NORMAL" and m["stage"] == "FUNDED"
+    p, m = resolve_effective_risk_pct(current_equity=4874.0)
+    assert p == 0.50 and m["tier"] == "FUNDED_CAUTION"
+    p, m = resolve_effective_risk_pct(current_equity=4749.0)
+    assert p == 0.25 and m["tier"] == "FUNDED_DEFENSE"
+    p, m = resolve_effective_risk_pct(current_equity=4649.0)
+    assert p == 0.15 and m["tier"] == "FUNDED_CRASH_GUARD"
+
+    # Explicit RISK_MODE=safeboost takes precedence even if legacy RISK_PCT is present
+    monkeypatch.setenv("RISK_MODE", "safeboost")
+    monkeypatch.setenv("RISK_PCT", "0.75")
+    monkeypatch.setenv("ACCOUNT_STAGE", "EVALUATION")
+    risk_sb_override, meta_sb_override = resolve_effective_risk_pct(current_equity=5000.0)
+    assert risk_sb_override == 1.00 and meta_sb_override["mode"] == "safeboost"
+
+    # Explicit flat override still resolves 0.75% cleanly
+    monkeypatch.delenv("RISK_PCT", raising=False)
+    monkeypatch.setenv("RISK_MODE", "flat")
+    risk_flat, meta_flat = resolve_effective_risk_pct(current_equity=5000.0)
+    assert meta_flat["mode"] == "flat"
+    assert risk_flat == PROP_FIRM_RISK_PCT
+    assert calculate_position_size(5000.0, risk_flat, CANONICAL_STOP_LOSS_PIPS, "EURUSD") == 0.17
 
 
 def test_dispatch_close_over_socket_checks_execution_type(monkeypatch):

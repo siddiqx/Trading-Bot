@@ -1361,25 +1361,30 @@ def test_friday_weekend_hold_guard():
 
 
 def test_monday_session_window_guard():
-    """Verifies Monday bounds (07:00-14:00 UTC) and INSTITUTIONAL_HOURS parity."""
+    """Verifies Monday bounds (07:00-14:00 UTC) and Clean INSTITUTIONAL_HOURS parity."""
     from core.config import INSTITUTIONAL_HOURS, MONDAY_ENTRY_START_HOUR_UTC, MONDAY_ENTRY_CUTOFF_HOUR_UTC
 
     assert MONDAY_ENTRY_START_HOUR_UTC == 7
     assert MONDAY_ENTRY_CUTOFF_HOUR_UTC == 14
-    assert INSTITUTIONAL_HOURS == [7, 8, 9, 11, 12, 13, 15, 16]
+    assert INSTITUTIONAL_HOURS == [7, 11, 12, 15, 16]
 
     # Monday 06:00 UTC (pre-London excluded)
     mon_early = datetime(2026, 11, 9, 6, 0, tzinfo=timezone.utc)
     assert mon_early.weekday() == 0
     assert mon_early.hour < MONDAY_ENTRY_START_HOUR_UTC
 
-    # Monday 11:00 UTC & 13:00 UTC (London + NY open overlap - allowed)
+    # Monday 08:00 & 09:00 UTC excluded under Clean Hours (toxic London open chop)
+    assert 8 not in INSTITUTIONAL_HOURS
+    assert 9 not in INSTITUTIONAL_HOURS
+    assert 13 not in INSTITUTIONAL_HOURS
+
+    # Monday 11:00 UTC (London + NY overlap - allowed)
     mon_london = datetime(2026, 11, 9, 11, 0, tzinfo=timezone.utc)
     assert mon_london.weekday() == 0
     assert MONDAY_ENTRY_START_HOUR_UTC <= mon_london.hour < MONDAY_ENTRY_CUTOFF_HOUR_UTC
     assert mon_london.hour in INSTITUTIONAL_HOURS
 
-    # Monday 15:00 UTC (NY afternoon - blocked)
+    # Monday 15:00 UTC (NY afternoon - blocked on Monday despite 15 in INSTITUTIONAL_HOURS)
     mon_late = datetime(2026, 11, 9, 15, 0, tzinfo=timezone.utc)
     assert mon_late.weekday() == 0
     assert mon_late.hour >= MONDAY_ENTRY_CUTOFF_HOUR_UTC
@@ -3322,6 +3327,15 @@ def test_format_alert_message_manual_2500_overlay_and_clean_prices(monkeypatch):
     assert "Bot Position Size" not in msg_kv
     assert "Macro Flow" not in msg_kv
     assert "Broker Client" not in msg_kv
+
+    # When MANUAL_RISK_PCT is unset, SafeBoost 4-tier resolves dynamic DD-gated risk on manual equity ($4,700 -> -6.0% on $5k -> 0.30% EVAL_DEFENSE)
+    monkeypatch.delenv("MANUAL_RISK_PCT", raising=False)
+    monkeypatch.delenv("RISK_PCT", raising=False)
+    monkeypatch.delenv("RISK_MODE", raising=False)
+    sig_sb = dict(sig, manual_account_equity=4700.0)
+    msg_sb = ms.format_alert_message(sig_sb)
+    assert "Manual Lot ($4,700):</b> <b>0.06 Lots</b>" in msg_sb
+    assert "0.30% Risk · EVAL_DEFENSE" in msg_sb
 
 
 def test_load_state_normalizes_missing_alerted_signals(monkeypatch, tmp_path):

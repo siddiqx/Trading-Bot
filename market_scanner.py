@@ -4928,13 +4928,23 @@ def format_alert_message(sig: dict) -> str:
         manual_eq = float(raw_manual_eq) if raw_manual_eq else float(MANUAL_ACCOUNT_EQUITY)
     if manual_eq > 0.0:
         raw_manual_pct = (os.environ.get("MANUAL_RISK_PCT") or "").strip()
-        manual_pct = float(raw_manual_pct) if raw_manual_pct else float(MANUAL_RISK_PCT)
+        manual_tier_tag = ""
+        if raw_manual_pct:
+            manual_pct = float(raw_manual_pct)
+        else:
+            manual_pct, manual_meta = resolve_effective_risk_pct(
+                current_equity=manual_eq,
+                default_risk_pct=MANUAL_RISK_PCT,
+            )
+            m_tier = str(manual_meta.get("tier") or "")
+            if m_tier and m_tier not in ("FLAT", "ENV_RISK_PCT", "EXPLICIT"):
+                manual_tier_tag = f" · {m_tier}"
         try:
             manual_lots = calculate_position_size(manual_eq, manual_pct, sl_pips_val, pair, entry_val if entry_val > 0 else None)
             manual_risk_usd = calculate_monetary_risk(manual_lots, sl_pips_val, pair, entry_val if entry_val > 0 else None)
             manual_line = (
                 f"• <b>Manual Lot (${manual_eq:,.0f}):</b> <b>{manual_lots:.2f} Lots</b> "
-                f"(<code>${manual_risk_usd:.2f} USD</code> · {manual_pct:.2f}% Risk)\n"
+                f"(<code>${manual_risk_usd:.2f} USD</code> · {manual_pct:.2f}% Risk{manual_tier_tag})\n"
             )
         except Exception:
             pass

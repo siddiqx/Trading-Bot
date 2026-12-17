@@ -161,8 +161,9 @@ DEFAULT_MAX_LOT: float = 100.0            # Institutional max lot ceiling
 # ==============================================================================
 # 4. PAIR SPECIFICATIONS AND INSTITUTIONAL KILLZONE HOURS (UTC)
 # ==============================================================================
-# Institutional Volume Hours (UTC): excludes 06:00, 10:00 (European pre-lunch), 14:00 (US open whipsaw), and 17:00 (post-Fix chop)
-INSTITUTIONAL_HOURS: List[int] = [7, 8, 9, 11, 12, 13, 15, 16]
+# Clean Institutional Volume Hours (UTC): excludes 06:00 (early chop), 08:00 (London open whipsaw: -19.2R),
+# 09:00 (mid-morning chop: -7.3R), 10:00 (pre-lunch lull), 13:00 (US macro spike: -7.5R), 14:00 (US open), 17:00 (post-Fix)
+INSTITUTIONAL_HOURS: List[int] = [7, 11, 12, 15, 16]
 
 PAIR_CONFIGS: Dict[str, Dict[str, Any]] = {
     "EURUSD": {
@@ -280,22 +281,37 @@ MAX_GOLD_SLIPPAGE_POINTS: float = float(os.getenv("MAX_GOLD_SLIPPAGE_POINTS", "5
 CTRADER_ORDER_TYPE: str = os.getenv("CTRADER_ORDER_TYPE", "MARKET").strip().upper()
 
 # ==============================================================================
-# 7. FIXED RISK DEFAULT & OPTIONAL RANK 3 DYNAMIC SIZING
+# 7. SAFEBOOST 4-TIER DEFAULT & LEGACY RANK 3 / FLAT RISK MODES
 # ==============================================================================
-RISK_MODE_DEFAULT: str = "flat"
+RISK_MODE_DEFAULT: str = "safeboost"
 ACCOUNT_STAGE_DEFAULT: str = "EVALUATION"
 PROP_STANDARD_TIER_BALANCES: Tuple[float, ...] = (
     2500.0, 5000.0, 10000.0, 15000.0, 20000.0, 25000.0, 50000.0, 100000.0, 200000.0
 )
 
-# Evaluation (Phase 1 & Phase 2): accelerate above -1.5% DD, throttle hard in drawdown
+# SafeBoost 4-Tier Drawdown-Gated Risk Sizing (Active Default):
+# Evaluation: 1.00% (>= -2.5% DD) -> 0.60% (-2.5%..-4.5%) -> 0.30% (-4.5%..-6.5%) -> 0.15% (< -6.5% DD)
+# Funded:     0.75% (>= -2.5% DD) -> 0.50% (-2.5%..-5.0%) -> 0.25% (-5.0%..-7.0%) -> 0.15% (< -7.0% DD)
+SAFEBOOST_EVAL_TIERS: Tuple[Tuple[float, float, str], ...] = (
+    (-2.5, 1.00, "EVAL_SAFEBOOST"),
+    (-4.5, 0.60, "EVAL_CAUTION"),
+    (-6.5, 0.30, "EVAL_DEFENSE"),
+    (float("-inf"), 0.15, "EVAL_CRASH_GUARD"),
+)
+SAFEBOOST_FUNDED_TIERS: Tuple[Tuple[float, float, str], ...] = (
+    (-2.5, 0.75, "FUNDED_NORMAL"),
+    (-5.0, 0.50, "FUNDED_CAUTION"),
+    (-7.0, 0.25, "FUNDED_DEFENSE"),
+    (float("-inf"), 0.15, "FUNDED_CRASH_GUARD"),
+)
+
+# Legacy Rank 3 (3-Tier Evaluation/Funded): opt-in via RISK_MODE=dynamic_rank3
 RANK3_EVAL_BOOST_RISK_PCT: float = 1.25
 RANK3_EVAL_CAUTION_RISK_PCT: float = 0.75
 RANK3_EVAL_CRASH_GUARD_RISK_PCT: float = 0.40
 RANK3_EVAL_CAUTION_DD_PCT: float = -1.5
 RANK3_EVAL_CRASH_DD_PCT: float = -4.0
 
-# Funded Stage: protect payout license with conservative base & drawdown step-down
 RANK3_FUNDED_NORMAL_RISK_PCT: float = 0.75
 RANK3_FUNDED_DD_GUARD_RISK_PCT: float = 0.50
 RANK3_FUNDED_GUARD_DD_PCT: float = -3.0
@@ -336,6 +352,40 @@ def infer_prop_initial_balance(current_equity: float, configured_initial: float 
     return float(best_tier) if best_tier is not None else float(current_equity)
 
 
+def resolve_safeboost_risk_pct(
+    current_equity: float,
+    initial_balance: float = 0.0,
+    account_stage: str = ACCOUNT_STAGE_DEFAULT,
+) -> Tuple[float, Dict[str, Any]]:
+    """Compute SafeBoost 4-tier anti-ruin risk % and diagnostic metadata."""
+    base_bal = infer_prop_initial_balance(current_equity, initial_balance)
+    dd_pct = ((current_equity - base_bal) / base_bal) * 100.0 if base_bal > 0.0 else 0.0
+
+    raw_stage = str(account_stage or ACCOUNT_STAGE_DEFAULT).strip().upper()
+    if raw_stage in ("FUNDED", "LIVE", "PAYOUT"):
+        norm_stage = "FUNDED"
+        tiers = SAFEBOOST_FUNDED_TIERS
+    else:
+        norm_stage = "EVALUATION"
+        tiers = SAFEBOOST_EVAL_TIERS
+
+    risk_pct = tiers[-1][1]
+    tier = tiers[-1][2]
+    for min_dd, pct_val, tier_name in tiers:
+        if dd_pct >= min_dd:
+            risk_pct = pct_val
+            tier = tier_name
+            break
+
+    return risk_pct, {
+        "mode": "safeboost",
+        "stage": norm_stage,
+        "tier": tier,
+        "initial_balance": round(base_bal, 2),
+        "dd_pct": round(dd_pct, 2),
+    }
+
+
 def resolve_rank3_risk_pct(
     current_equity: float,
     initial_balance: float = 0.0,
@@ -367,7 +417,7 @@ def resolve_rank3_risk_pct(
             tier = "EVAL_CRASH_GUARD"
 
     return risk_pct, {
-        "mode": RISK_MODE_DEFAULT,
+        "mode": "dynamic_rank3",
         "stage": norm_stage,
         "tier": tier,
         "initial_balance": round(base_bal, 2),
@@ -382,13 +432,13 @@ def resolve_effective_risk_pct(
     default_risk_pct: float = PROP_FIRM_RISK_PCT,
     prefer_dynamic_over_signal: bool = False,
 ) -> Tuple[float, Dict[str, Any]]:
-    """Resolve effective risk % dynamically for live equity, honoring explicit flat overrides.
+    """Resolve effective risk % dynamically for live equity, defaulting to SafeBoost 4-tier sizing.
 
     Precedence:
     1. Caller-supplied explicit flat risk (`explicit_risk_pct > 0` when `prefer_dynamic_over_signal=False`).
-    2. Explicit flat mode (`RISK_MODE=flat` or `ENABLE_DYNAMIC_RISK=false`).
-    3. Dynamic Rank 3 mode when `RISK_MODE` is `dynamic`/`dynamic_rank3`/`rank3`.
-    4. When `RISK_MODE` is unset: honor explicit `RISK_PCT` env pin if provided; otherwise run Rank 3.
+    2. Explicit flat mode (`RISK_MODE=flat`/`fixed` or `ENABLE_DYNAMIC_RISK=false`).
+    3. Legacy Rank 3 mode (`RISK_MODE=dynamic_rank3`/`rank3`).
+    4. Active Default (`RISK_MODE` unset or `safeboost`/`dynamic_safeboost`/`dynamic`): SafeBoost 4-tier sizing.
     """
     if explicit_risk_pct is not None and float(explicit_risk_pct) > 0.0 and not prefer_dynamic_over_signal:
         return float(explicit_risk_pct), {
@@ -408,8 +458,7 @@ def resolve_effective_risk_pct(
     except ValueError:
         env_risk_val = 0.0
 
-    explicit_dynamic = enable_dyn and (risk_mode in ("dynamic", "dynamic_rank3", "rank3"))
-    use_flat = not explicit_dynamic
+    use_flat = (not enable_dyn) or (risk_mode in ("flat", "fixed")) or (env_risk_val > 0.0 and not risk_mode)
     if use_flat:
         flat_val = env_risk_val if env_risk_val > 0.0 else float(default_risk_pct)
         return flat_val, {
@@ -431,7 +480,14 @@ def resolve_effective_risk_pct(
     except ValueError:
         configured_init = 0.0
 
-    return resolve_rank3_risk_pct(
+    if risk_mode in ("dynamic_rank3", "rank3"):
+        return resolve_rank3_risk_pct(
+            current_equity=float(current_equity),
+            initial_balance=configured_init,
+            account_stage=account_stage,
+        )
+
+    return resolve_safeboost_risk_pct(
         current_equity=float(current_equity),
         initial_balance=configured_init,
         account_stage=account_stage,

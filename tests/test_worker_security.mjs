@@ -507,7 +507,23 @@ try {
       assert.equal(await kvCmds.get("manual_account_equity"), "2650");
       assert.ok(cmdMessages.some((m) => m.text.includes("Invalid Balance")));
 
-      // /export_trades exposes manual_account_equity
+      // SafeBoost dynamic /update check when MANUAL_RISK_PCT is unset ($4,700 -> -6.0% DD on $5,000 -> 0.30% EVAL_DEFENSE -> 0.06 Lots)
+      const sbEnv = { ...cmdEnv };
+      delete sbEnv.MANUAL_RISK_PCT;
+      cmdMessages.length = 0;
+      const rSbUpd = await worker.fetch(
+        new Request("https://worker.example.com/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "tg-sec" },
+          body: JSON.stringify({ update_id: 99, message: { chat: { id: 8142877259, type: "private" }, from: { id: 8142877259 }, text: "/update 4700" } }),
+        }),
+        sbEnv
+      );
+      assert.equal(rSbUpd.status, 200);
+      assert.ok(cmdMessages.some((m) => m.text.includes("$4,700.00") && m.text.includes("0.30% · EVAL_DEFENSE") && m.text.includes("0.06 Lots")), `Expected SafeBoost 0.30% EVAL_DEFENSE reply, got: ${JSON.stringify(cmdMessages)}`);
+
+      // /export_trades exposes manual_account_equity (now 4700 -> restore 2650 via /update 2650 for consistency)
+      await sendTgCmd("/update 2650");
       const rExpBal = await worker.fetch(
         new Request("https://worker.example.com/export_trades", { headers: { Authorization: "Bearer adm-sec" } }),
         cmdEnv
@@ -525,6 +541,8 @@ try {
         if (c === "/strategy") {
           assert.ok(cmdMessages[0].text.includes("Bar-Close Break-Even"), "Expected Option A Bar-Close BE section in /strategy");
           assert.ok(cmdMessages[0].text.includes("+25.0p") && cmdMessages[0].text.includes("+1.5p"), "Expected +25.0p trigger and +1.5p lock in /strategy");
+          assert.ok(cmdMessages[0].text.includes("07, 11–12, 15–16 UTC"), "Expected Clean Hours in /strategy");
+          assert.ok(cmdMessages[0].text.includes("SafeBoost 4-Tier Risk"), "Expected SafeBoost 4-Tier in /strategy");
         }
       }
       assert.ok(cmdMessages[cmdMessages.length - 1].text.includes("/update"));
@@ -621,18 +639,20 @@ try {
         assert.ok(rTextEarly.includes("Setup Forming"), `Expected Setup Forming when 10m remain:\n${rTextEarly}`);
         assert.ok(!rTextEarly.includes("Imminent"), `Must NOT show ⚡ Imminent with 10m left:\n${rTextEarly}`);
 
-        // Blocked dead hour (10:13 UTC): Off-Hours, NO ⚡ Imminent
-        setMockTime("2026-12-16T10:13:00Z");
-        await kvRadar.put("ccrs_radar", JSON.stringify({
-          guard: "NORMAL",
-          updated_epoch: Math.floor(Date.parse("2026-12-16T10:10:00Z") / 1000),
-          pairs: { USDCHF: { d: 2.3, threshold: 1.75, corr_blocked: false, htf_ok: true, cooldown: false } },
-        }));
-        cmdMessages.length = 0;
-        await sendRadar(5);
-        const rTextOff = cmdMessages.find((m) => m.text && m.text.includes("MARKET RADAR")).text;
-        assert.ok(rTextOff.includes("Off-Hours"), `Expected Off-Hours at 10:13 UTC:\n${rTextOff}`);
-        assert.ok(!rTextOff.includes("Imminent"), `Must NOT show ⚡ Imminent during blocked hour:\n${rTextOff}`);
+        // Blocked Clean Hours exclusions (08:13 UTC & 13:13 UTC): Off-Hours, NO ⚡ Imminent
+        for (const blockedTs of ["2026-12-16T08:13:00Z", "2026-12-16T13:13:00Z", "2026-12-16T10:13:00Z"]) {
+          setMockTime(blockedTs);
+          await kvRadar.put("ccrs_radar", JSON.stringify({
+            guard: "NORMAL",
+            updated_epoch: Math.floor((Date.parse(blockedTs) - 180000) / 1000),
+            pairs: { USDCHF: { d: 2.3, threshold: 1.75, corr_blocked: false, htf_ok: true, cooldown: false } },
+          }));
+          cmdMessages.length = 0;
+          await sendRadar(5);
+          const rTextOff = cmdMessages.find((m) => m.text && m.text.includes("MARKET RADAR")).text;
+          assert.ok(rTextOff.includes("Off-Hours"), `Expected Off-Hours at ${blockedTs}:\n${rTextOff}`);
+          assert.ok(!rTextOff.includes("Imminent"), `Must NOT show ⚡ Imminent at ${blockedTs}:\n${rTextOff}`);
+        }
       } finally {
         globalThis.Date = OrigDateRadar;
       }
