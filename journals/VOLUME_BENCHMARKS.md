@@ -2,15 +2,15 @@
 
 Comparative analytics evaluating performance across sequential 100-trade volumes to measure strategy improvements.
 
-- **Global Trades Evaluated**: `25`
-- **Global Win Rate**: `26.2%` (11 Wins / 31 Losses)
+- **Global Trades Evaluated**: `26`
+- **Global Win Rate**: `25.6%` (11 Wins / 32 Losses)
 - **Active Volume**: `VOL_01`
 
 ### 📈 Comparative Volume Benchmark Table
 
 | Volume | Range | Completed | Win Rate | Net Pips | Net R | Profit Factor | Avg Loss MFE | Top Failure Mode | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Volume 01** | #1 – #100 | `42/100` | **26.2%** | `-215.0p` | `-16.06R` | `0.59` | `+6.0p` | `STRUCTURAL_INVALIDATION` | `IN_PROGRESS` |
+| **Volume 01** | #1 – #100 | `43/100` | **25.6%** | `-237.0p` | `-17.06R` | `0.57` | `+6.6p` | `STRUCTURAL_INVALIDATION` | `IN_PROGRESS` |
 
 ---
 

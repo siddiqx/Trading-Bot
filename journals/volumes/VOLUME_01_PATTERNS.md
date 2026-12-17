@@ -632,3 +632,28 @@
 
 ---
 
+### #26 · USDCAD (15M) — 🛑 LOSS (-1.00R)
+
+- **Global Sequence**: Trade `#26`
+- **Direction**: `LONG` | **Outcome**: `LOSS` (`-22.0 pips` / `-1.0R`)
+- **Execution Range**: Entry ` 1.44662 ` ➔ Exit ` 1.44442 `
+- **Targets**: Stop Loss ` 1.44442 ` | Take Profit ` 1.45047 `
+- **Holding Time**: `18.06 hours` (72 bars)
+- **Window**: `2026-12-16 15:30:00 UTC` ➔ `2026-12-17 09:33:40 UTC`
+
+#### 📊 Excursion & Market Regime
+| Metric | Value | Detail |
+| :--- | :--- | :--- |
+| **Max Favorable Excursion (MFE)** | `+26.1 pips` | Reached `+1.19R` (67.8% of TP) |
+| **Max Adverse Excursion (MAE)** | `-29.2 pips` | Deepest drawdown `-1.33R` |
+| **Session** | `London/New York Overlap` | Institutional Market Timing |
+| **Entry RSI (14)** | `50.0` | Momentum Baseline |
+| **EMA Alignment** | `BULLISH_EXPANDING` | Structural Trend Bias |
+
+#### 🔬 Post-Mortem Diagnosis: `PREMATURE_REVERSAL`
+> **Analysis**: Position reached +26.1 pips (+1.19R / 67.8% of TP) before aggressive counter-trend reversal hit stop-loss.
+>
+> **Actionable Takeaway**: Incorporate a Breakeven Protection rule once position reaches +0.8R or 50% TP distance.
+
+---
+
