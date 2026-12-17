@@ -431,6 +431,7 @@ def resolve_effective_risk_pct(
     account_id: Optional[Any] = None,
     default_risk_pct: float = PROP_FIRM_RISK_PCT,
     prefer_dynamic_over_signal: bool = False,
+    initial_balance: Optional[float] = None,
 ) -> Tuple[float, Dict[str, Any]]:
     """Resolve effective risk % dynamically for live equity, defaulting to SafeBoost 4-tier sizing.
 
@@ -473,12 +474,15 @@ def resolve_effective_risk_pct(
     stage_override = _lookup_account_env_override("ACCOUNT_STAGES", account_id)
     account_stage = stage_override or os.environ.get("ACCOUNT_STAGE") or ACCOUNT_STAGE_DEFAULT
 
-    init_override = _lookup_account_env_override("INITIAL_BALANCES", account_id)
-    raw_init = init_override if init_override is not None else (os.environ.get("INITIAL_BALANCE") or "")
-    try:
-        configured_init = float(raw_init) if str(raw_init).strip() else 0.0
-    except ValueError:
-        configured_init = 0.0
+    if initial_balance is not None and float(initial_balance) > 0.0:
+        configured_init = float(initial_balance)
+    else:
+        init_override = _lookup_account_env_override("INITIAL_BALANCES", account_id)
+        raw_init = init_override if init_override is not None else (os.environ.get("INITIAL_BALANCE") or "")
+        try:
+            configured_init = float(raw_init) if str(raw_init).strip() else 0.0
+        except ValueError:
+            configured_init = 0.0
 
     if risk_mode in ("dynamic_rank3", "rank3"):
         return resolve_rank3_risk_pct(

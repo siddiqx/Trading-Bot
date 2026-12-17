@@ -3329,9 +3329,16 @@ def test_format_alert_message_manual_2500_overlay_and_clean_prices(monkeypatch):
     assert "Broker Client" not in msg_kv
 
     # When MANUAL_RISK_PCT is unset, SafeBoost 4-tier resolves dynamic DD-gated risk on manual equity ($4,700 -> -6.0% on $5k -> 0.30% EVAL_DEFENSE)
+    # Even if CI sets INITIAL_BALANCE=5000.0 for cTrader, a $2,500 manual account must NOT miscompute -50% DD!
     monkeypatch.delenv("MANUAL_RISK_PCT", raising=False)
     monkeypatch.delenv("RISK_PCT", raising=False)
     monkeypatch.delenv("RISK_MODE", raising=False)
+    monkeypatch.setenv("INITIAL_BALANCE", "5000.0")
+    sig_sb_2500 = dict(sig, manual_account_equity=2500.0)
+    msg_sb_2500 = ms.format_alert_message(sig_sb_2500)
+    assert "Manual Lot ($2,500):</b> <b>0.11 Lots</b>" in msg_sb_2500
+    assert "1.00% Risk · EVAL_SAFEBOOST" in msg_sb_2500
+
     sig_sb = dict(sig, manual_account_equity=4700.0)
     msg_sb = ms.format_alert_message(sig_sb)
     assert "Manual Lot ($4,700):</b> <b>0.06 Lots</b>" in msg_sb

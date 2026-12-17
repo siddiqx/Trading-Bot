@@ -121,6 +121,7 @@ from core.config import (
     PROP_FIRM_RISK_BUDGET_USD,
     MANUAL_ACCOUNT_EQUITY,
     MANUAL_RISK_PCT,
+    infer_prop_initial_balance,
     resolve_effective_risk_pct,
     STRATEGY_NAME,
     STRATEGY_VERSION,
@@ -4932,9 +4933,12 @@ def format_alert_message(sig: dict) -> str:
         if raw_manual_pct:
             manual_pct = float(raw_manual_pct)
         else:
+            raw_manual_init = (os.environ.get("MANUAL_INITIAL_BALANCE") or "").strip()
+            manual_init = float(raw_manual_init) if raw_manual_init else infer_prop_initial_balance(manual_eq)
             manual_pct, manual_meta = resolve_effective_risk_pct(
                 current_equity=manual_eq,
                 default_risk_pct=MANUAL_RISK_PCT,
+                initial_balance=manual_init,
             )
             m_tier = str(manual_meta.get("tier") or "")
             if m_tier and m_tier not in ("FLAT", "ENV_RISK_PCT", "EXPLICIT"):
