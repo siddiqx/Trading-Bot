@@ -446,11 +446,18 @@ def load_trade_records() -> dict:
                                 if (
                                     isinstance(local_match, dict)
                                     and local_match.get("trade_id") == entry_copy.get("trade_id")
-                                    and local_match.get("pending_close")
-                                    and not entry_copy.get("pending_close")
                                 ):
-                                    entry_copy["pending_close"] = local_match.get("pending_close")
-                                    entry_copy["pending_exit_price"] = local_match.get("pending_exit_price")
+                                    if local_match.get("pending_close") and not entry_copy.get("pending_close"):
+                                        entry_copy["pending_close"] = local_match.get("pending_close")
+                                        entry_copy["pending_exit_price"] = local_match.get("pending_exit_price")
+                                    if local_match.get("be_alert_sent") and not entry_copy.get("be_alert_sent"):
+                                        entry_copy["be_alert_sent"] = True
+                                    if local_match.get("be_active") and not entry_copy.get("be_active"):
+                                        entry_copy["be_active"] = True
+                                        entry_copy["be_lock_pips"] = local_match.get("be_lock_pips", BAR_CLOSE_BE_LOCK_PIPS)
+                                        entry_copy["stop_loss"] = local_match.get("stop_loss", entry_copy.get("stop_loss"))
+                                        if local_match.get("be_activated_at"):
+                                            entry_copy["be_activated_at"] = local_match.get("be_activated_at")
                                 merged_active[k] = entry_copy
 
                         # Only preserve local active trades that explicitly failed a prior cloud push
@@ -1218,6 +1225,14 @@ def check_active_trades(records: dict):
             except Exception:
                 pass
 
+        be_activated_ts = None
+        if trade.get("be_activated_at"):
+            try:
+                _be_ts = pd.to_datetime(trade["be_activated_at"])
+                be_activated_ts = _be_ts.replace(tzinfo=timezone.utc) if _be_ts.tzinfo is None else _be_ts.tz_convert(timezone.utc)
+            except Exception:
+                be_activated_ts = None
+
         # Chronological bar-by-bar evaluation to accurately determine order fill and exit triggers
         for row in df_trade.itertuples():
             b_high = row.high
@@ -1371,15 +1386,26 @@ def check_active_trades(records: dict):
                 # Stop Loss takes absolute precedence over Take Profit.
                 # Take Profit requires clearing retail broker Bid/Ask spread and feed variance (1.0 pip buffer),
                 # preventing false-positive win notifications on micro-wicks that never execute on broker accounts.
+                # Historic candles strictly prior to Option A BE activation keep initial SL so BE never triggers retroactively.
+                eval_sl = sl
+                if be_active and be_activated_ts is not None and hasattr(row, "time"):
+                    try:
+                        _r_ts = pd.to_datetime(row.time)
+                        _r_ts = _r_ts.replace(tzinfo=timezone.utc) if _r_ts.tzinfo is None else _r_ts.tz_convert(timezone.utc)
+                        if _r_ts < be_activated_ts:
+                            orig_sl_dist = float(trade.get("sl_pips") or CANONICAL_STOP_LOSS_PIPS) * pip
+                            eval_sl = round(entry - orig_sl_dist if is_long else entry + orig_sl_dist, digits)
+                    except Exception:
+                        pass
                 if is_long:
-                    if b_low <= sl:
+                    if b_low <= eval_sl:
                         hit_sl = True
                         break
                     elif b_high >= (tp + spread_buffer):
                         hit_tp = True
                         break
                 else:
-                    if b_high >= sl:
+                    if b_high >= eval_sl:
                         hit_sl = True
                         break
                     elif b_low <= (tp - spread_buffer):
@@ -1407,6 +1433,14 @@ def check_active_trades(records: dict):
                         pos_id = trade.get("ctrader_position_id") or (trade.get("ctrader_receipt") or {}).get("position_id")
                         acc_id = trade.get("account_id") or (trade.get("ctrader_receipt") or {}).get("account_id")
                         has_real_pos = bool(pos_id and str(pos_id) != "9990001")
+                        if has_real_pos:
+                            _open_ids = _get_broker_open_ids(acc_id)
+                            if _open_ids is not None and int(pos_id) not in _open_ids:
+                                logger.info(
+                                    f"[Bar-Close BE] Broker position #{pos_id} is already closed on cTrader; "
+                                    f"skipping BE amendment and delegating directly to close reconciliation."
+                                )
+                                break
                         broker_ok = True
                         if has_real_pos:
                             if _check_news_exit_deferral(pair, f"bar-close break-even SL amendment on #{pos_id}"):
@@ -1435,18 +1469,38 @@ def check_active_trades(records: dict):
                             trade["stop_loss"] = new_sl
                             sl = new_sl
                             trade["be_active"] = True
+                            be_active = True
                             trade["be_lock_pips"] = float(BAR_CLOSE_BE_LOCK_PIPS)
+                            try:
+                                _act_ts = pd.to_datetime(row.time)
+                                _act_ts = _act_ts.replace(tzinfo=timezone.utc) if _act_ts.tzinfo is None else _act_ts.tz_convert(timezone.utc)
+                                _bar_step = int(median_bar_sec) if median_bar_sec > 0 else 900
+                                be_activated_ts = _act_ts + timedelta(seconds=_bar_step)
+                                trade["be_activated_at"] = be_activated_ts.strftime("%Y-%m-%dT%H:%M:%SZ")
+                            except Exception:
+                                pass
                             modified_pairs.append(pair)
+                            logger.info(f"==> BAR-CLOSE BE LOCKED: {pair} {trade.get('direction')} SL moved to {sl} (+{BAR_CLOSE_BE_LOCK_PIPS:.1f}p at +{fav_close_pips:.1f}p close)")
+
+                        if not trade.get("be_alert_sent"):
+                            trade["be_alert_sent"] = True
+                            if pair not in modified_pairs:
+                                modified_pairs.append(pair)
+                            sync_note = (
+                                "🟢 cTrader Auto-SL Synced (+1.5p)"
+                                if (has_real_pos and broker_ok)
+                                else ("⏳ cTrader Auto-SL Retrying — Set Manual SL Now" if has_real_pos else f"🔒 Ledger BE Locked (+{BAR_CLOSE_BE_LOCK_PIPS:.1f}p)")
+                            )
                             be_msg = (
-                                f"🛡️ <b>BREAK-EVEN LOCK ACTIVE (+{BAR_CLOSE_BE_LOCK_PIPS:.1f}p) · {pair} {trade.get('direction')}</b>\n"
+                                f"🛡️ <b>ACTION: SET BREAK-EVEN (+{BAR_CLOSE_BE_LOCK_PIPS:.1f}p) · {pair} {trade.get('direction')}</b>\n"
                                 f"━━━━━━━━━━━━━━━━━━\n"
                                 f"• <b>15M Bar Close:</b> <code>+{fav_close_pips:.1f} pips</code> (≥ +{BAR_CLOSE_BE_TRIGGER_PIPS:.1f}p trigger)\n"
-                                f"• <b>New Stop Loss:</b> <code>{sl}</code> <i>(+{BAR_CLOSE_BE_LOCK_PIPS:.1f} pips · Spread/fee protected)</i>\n"
+                                f"• <b>Move MT5 SL To:</b> <code>{new_sl}</code> <i>(+{BAR_CLOSE_BE_LOCK_PIPS:.1f} pips BE lock)</i>\n"
+                                f"• <b>Execution Sync:</b> <code>{sync_note}</code>\n"
                                 f"━━━━━━━━━━━━━━━━━━\n"
-                                f"🔒 <i>Downside risk eliminated (-1.00R blocked). Full TP runner still active.</i>"
+                                f"🔒 <i>Move Stop Loss to +1.5p now to eliminate -1.00R risk while letting TP run.</i>"
                             )
                             broadcast_trade_update(be_msg)
-                            logger.info(f"==> BAR-CLOSE BE LOCKED: {pair} {trade.get('direction')} SL moved to {sl} (+{BAR_CLOSE_BE_LOCK_PIPS:.1f}p at +{fav_close_pips:.1f}p close)")
 
 
                 # Intraday Trend Invalidation Rule:
@@ -1533,9 +1587,19 @@ def check_active_trades(records: dict):
                         # Check both latest price and full intra-trade price extrema against SL/TP
                         # (handles cases where cTrader fills TP/SL and price bounces before Yahoo 5m updates
                         # or touches exact TP without clearing the 1.0 pip third-party spread buffer).
+                        sl_df = df_trade
+                        if trade.get("be_active") and be_activated_ts is not None and not df_trade.empty and "time" in df_trade.columns:
+                            try:
+                                _df_ts = pd.to_datetime(df_trade["time"])
+                                _df_ts = _df_ts.dt.tz_localize(timezone.utc) if _df_ts.dt.tz is None else _df_ts.dt.tz_convert(timezone.utc)
+                                sl_df = df_trade[_df_ts >= be_activated_ts]
+                            except Exception:
+                                sl_df = df_trade
+                        sl_min_low = float(sl_df["low"].min()) if not sl_df.empty else latest_px
+                        sl_max_high = float(sl_df["high"].max()) if not sl_df.empty else latest_px
                         sl_touched = bool(sl and (
-                            (is_long and min_low <= float(sl)) or
-                            ((not is_long) and max_high >= float(sl)) or
+                            (is_long and sl_min_low <= float(sl)) or
+                            ((not is_long) and sl_max_high >= float(sl)) or
                             abs(latest_px - float(sl)) <= (2.5 * pip)
                         ))
                         tp_touched = bool(tp and (
@@ -1710,8 +1774,9 @@ def check_active_trades(records: dict):
                 trade_id = trade.get("trade_id", "")
                 alerted_exits = records.setdefault("alerted_exits", [])
                 if trade_id not in alerted_exits:
-                    broadcast_trade_exit(trade, outcome, exit_price, realized_pips, realized_r, pm_record=pm_record, records=records, df=df)
-                    alerted_exits.append(trade_id)
+                    exit_res = broadcast_trade_exit(trade, outcome, exit_price, realized_pips, realized_r, pm_record=pm_record, records=records, df=df)
+                    if any(exit_res.values()) and trade_id not in alerted_exits:
+                        alerted_exits.append(trade_id)
                 else:
                     logger.info(f"Exit alert already dispatched for {trade_id}. Suppressing duplicate.")
 
@@ -1750,8 +1815,9 @@ def check_active_trades(records: dict):
                 trade_id = trade.get("trade_id", "")
                 alerted_exits = records.setdefault("alerted_exits", [])
                 if trade_id not in alerted_exits:
-                    broadcast_trade_exit(trade, outcome, exit_price, realized_pips, realized_r, pm_record=pm_record, records=records, df=df)
-                    alerted_exits.append(trade_id)
+                    exit_res = broadcast_trade_exit(trade, outcome, exit_price, realized_pips, realized_r, pm_record=pm_record, records=records, df=df)
+                    if any(exit_res.values()) and trade_id not in alerted_exits:
+                        alerted_exits.append(trade_id)
                 else:
                     logger.info(f"Exit alert already dispatched for {trade_id}. Suppressing duplicate.")
 
@@ -1795,8 +1861,9 @@ def check_active_trades(records: dict):
                 trade_id = trade.get("trade_id", "")
                 alerted_exits = records.setdefault("alerted_exits", [])
                 if trade_id not in alerted_exits:
-                    broadcast_trade_exit(trade, outcome, exit_price, realized_pips, realized_r, pm_record=pm_record, records=records, df=df)
-                    alerted_exits.append(trade_id)
+                    exit_res = broadcast_trade_exit(trade, outcome, exit_price, realized_pips, realized_r, pm_record=pm_record, records=records, df=df)
+                    if any(exit_res.values()) and trade_id not in alerted_exits:
+                        alerted_exits.append(trade_id)
                 else:
                     logger.info(f"Exit alert already dispatched for {trade_id}. Suppressing duplicate.")
 
@@ -1854,15 +1921,16 @@ def check_active_trades(records: dict):
                     f"• <b>Exit Price:</b> <code>{exit_price}</code>\n"
                     f"• <b>Net Realized:</b> <b>{sign}{realized_pips:.1f} pips ({r_sign}{realized_r:.2f} R)</b>\n"
                     f"• <b>Reason:</b> Position held > {thresh_h}h with 20-EMA counter-trend close.\n"
-                    f"• <b>Action:</b> Position closed early to protect capital and prevent multi-day chop.\n"
+                    f"• <b>Action:</b> <b>CLOSE POSITION NOW</b> to protect capital and prevent multi-day chop.\n"
                     f"━━━━━━━━━━━━━━━━━━\n"
                     f"🔓 <i>Pair unlocked. Capital freed for fresh high-probability setups.</i>"
                 )
                 trade_id = trade.get("trade_id", "")
                 alerted_exits = records.setdefault("alerted_exits", [])
                 if trade_id not in alerted_exits:
-                    broadcast_trade_exit(trade, outcome, exit_price, realized_pips, realized_r, pm_record=pm_record, records=records, custom_msg=inval_msg, df=df)
-                    alerted_exits.append(trade_id)
+                    exit_res = broadcast_trade_exit(trade, outcome, exit_price, realized_pips, realized_r, pm_record=pm_record, records=records, custom_msg=inval_msg, df=df)
+                    if any(exit_res.values()) and trade_id not in alerted_exits:
+                        alerted_exits.append(trade_id)
                 else:
                     logger.info(f"Exit alert already dispatched for {trade_id}. Suppressing duplicate.")
 

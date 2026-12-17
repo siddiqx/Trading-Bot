@@ -749,6 +749,41 @@ async function triggerGitHubScanner(env) {
   return false;
 }
 
+async function fetchCompleted15MBars(asset) {
+  const yTicker = asset.ticker || (asset.symbol === "XAUUSD" ? "GC=F" : `${asset.symbol}=X`);
+  const nowMs = Date.now();
+  const browserHeaders = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+    "Accept": "application/json"
+  };
+  for (const host of ["query1.finance.yahoo.com", "query2.finance.yahoo.com"]) {
+    try {
+      const url = `https://${host}/v8/finance/chart/${yTicker}?range=2d&interval=15m`;
+      const res = await fetchWithTimeout(url, { headers: browserHeaders }, 2500);
+      if (res && res.ok) {
+        const json = await res.json();
+        const result = json?.chart?.result?.[0];
+        const tsList = result?.timestamp || [];
+        const closes = result?.indicators?.quote?.[0]?.close || [];
+        const bars = [];
+        for (let i = 0; i < Math.min(tsList.length, closes.length); i++) {
+          const ts = tsList[i];
+          const c = parseFloat(closes[i]);
+          if (typeof ts === "number" && !isNaN(c) && c > 0) {
+            const openMs = ts * 1000;
+            // Strict look-ahead guard: 15M candle only valid once bar has fully closed
+            if (openMs + 900000 <= nowMs) {
+              bars.push({ openMs, close: c });
+            }
+          }
+        }
+        if (bars.length > 0) return bars;
+      }
+    } catch (e) {}
+  }
+  return [];
+}
+
 /**
  * Universal active trade monitor & auto-resolution loop
  * Executed by Cloudflare Cron Trigger, external /cron pings, or Telegram /scan command
@@ -808,61 +843,133 @@ async function runActiveTradeChecks(env) {
           const isBEExit = !!(hitSL && t.be_active === true && ((isLong ? (t.stop_loss - t.entry) : (t.entry - t.stop_loss)) / pipVal) >= -0.5);
           const exitPrice = hitSL ? t.stop_loss : t.take_profit;
           const rawOutcome = hitSL ? (isBEExit ? "BREAK_EVEN" : "LOSS") : "WIN";
-          await autoResolveTrade(symbol, t, rawOutcome, exitPrice, env, ledger);
           resolved.push({ symbol, outcome: rawOutcome, exitPrice });
 
           // Alert De-duplication Watchdog: prevent duplicate broadcasts
           const tradeId = t.trade_id || `${symbol}_${t.opened_at}`;
           const alertKey = `alerted_exit_${tradeId}`;
-          let alreadyAlerted = false;
-          if (kv) {
+          let alreadyAlerted = !!(t.exit_alert_sent === true);
+          if (!alreadyAlerted && kv) {
             try {
               alreadyAlerted = !!(await kv.get(alertKey));
             } catch(e) {}
           }
-          if (alreadyAlerted) {
-            console.log(`[Watchdog] Exit alert already sent for ${tradeId}. Suppressing duplicate.`);
-            continue;
-          }
-          if (kv) {
-            try {
-              await kv.put(alertKey, "true", { expirationTtl: 86400 * 7 });
-            } catch(e) {}
-          }
 
-          const isWin = rawOutcome === "WIN";
-          const isBE = rawOutcome === "BREAK_EVEN";
-          const beDiffPips = isBE ? ((isLong ? (t.stop_loss - t.entry) : (t.entry - t.stop_loss)) / pipVal) : 0;
-          const finalR = isWin ? (t.rr || 1.50) : (isBE ? (Math.round((beDiffPips / slPips) * 100) / 100) : -1.00);
-          const finalPips = isWin ? (t.tp_pips || Math.round(slPips * 1.5 * 10) / 10) : (isBE ? (Math.round(beDiffPips * 10) / 10) : -(t.sl_pips || Math.round(slPips * 10) / 10));
-          const title = isWin
-            ? `TARGET REACHED: FULL TAKE PROFIT HIT (+${finalR.toFixed(2)}R)`
-            : (isBE ? `CAPITAL PRESERVED: BREAK-EVEN EXIT (+${finalPips.toFixed(1)}p)` : "STRUCTURAL EXIT: STOP LOSS HIT (-1.00R)");
-          const statusText = isWin ? "WIN (Liquidity Pool Swept)" : (isBE ? "BREAK_EVEN (Spread-Protected Stop)" : "LOSS (Structural Stop Hit)");
-          const icon = isWin ? "🎯" : (isBE ? "🛡️" : "🛑");
+          let exitAlertSentNow = alreadyAlerted;
+          if (!alreadyAlerted) {
+            const isWin = rawOutcome === "WIN";
+            const isBE = rawOutcome === "BREAK_EVEN";
+            const beDiffPips = isBE ? ((isLong ? (t.stop_loss - t.entry) : (t.entry - t.stop_loss)) / pipVal) : 0;
+            const finalR = isWin ? (t.rr || 1.50) : (isBE ? (Math.round((beDiffPips / slPips) * 100) / 100) : -1.00);
+            const finalPips = isWin ? (t.tp_pips || Math.round(slPips * 1.5 * 10) / 10) : (isBE ? (Math.round(beDiffPips * 10) / 10) : -(t.sl_pips || Math.round(slPips * 10) / 10));
+            const title = isWin
+              ? `TARGET REACHED: FULL TAKE PROFIT HIT (+${finalR.toFixed(2)}R)`
+              : (isBE ? `CAPITAL PRESERVED: BREAK-EVEN EXIT (+${finalPips.toFixed(1)}p)` : "STRUCTURAL EXIT: STOP LOSS HIT (-1.00R)");
+            const statusText = isWin ? "WIN (Liquidity Pool Swept)" : (isBE ? "BREAK_EVEN (Spread-Protected Stop)" : "LOSS (Structural Stop Hit)");
+            const icon = isWin ? "🎯" : (isBE ? "🛡️" : "🛑");
 
-          const sign = finalPips >= 0 ? "+" : "";
-          const rSign = finalR >= 0 ? "+" : "";
-          const text = 
-            `${icon} <b>${title}</b>\n` +
-            `━━━━━━━━━━━━━━━━━━\n` +
-            `📊 <b>Asset:</b> <b>${t.pair || symbol}</b> (${t.timeframe || "15M"})\n` +
-            `🧭 <b>Position:</b> <b>${t.direction} CLOSED</b>\n` +
-            `━━━━━━━━━━━━━━━━━━\n\n` +
-            `<b>📋 EXECUTION OUTCOME</b>\n` +
-            `• <b>Entry Price:</b> <code>${t.entry}</code>\n` +
-            `• <b>Exit Price:</b> <code>${exitPrice}</code>\n` +
-            `• <b>Net Realized:</b> <b>${sign}${finalPips.toFixed(1)} pips</b>\n` +
-            `• <b>Realized Return:</b> <b>${rSign}${finalR.toFixed(2)} R</b>\n` +
-            `• <b>Outcome:</b> <b>${statusText}</b>\n\n` +
-            `━━━━━━━━━━━━━━━━━━\n` +
-            `🕒 <code>${new Date().toISOString().replace("T", " ").substring(0, 16)} UTC</code>\n` +
-            `🔓 <i>Pair unlocked. Surveillance resumed.</i>`;
-          const notifyChatId = getAdminTelegramChatId(env);
-          if (notifyChatId) {
-            await sendTelegramMessage(notifyChatId, text, null, env);
+            const sign = finalPips >= 0 ? "+" : "";
+            const rSign = finalR >= 0 ? "+" : "";
+            const text =
+              `${icon} <b>${title}</b>\n` +
+              `━━━━━━━━━━━━━━━━━━\n` +
+              `📊 <b>Asset:</b> <b>${t.pair || symbol}</b> (${t.timeframe || "15M"})\n` +
+              `🧭 <b>Position:</b> <b>${t.direction} CLOSED</b>\n` +
+              `━━━━━━━━━━━━━━━━━━\n\n` +
+              `<b>📋 EXECUTION OUTCOME</b>\n` +
+              `• <b>Entry Price:</b> <code>${t.entry}</code>\n` +
+              `• <b>Exit Price:</b> <code>${exitPrice}</code>\n` +
+              `• <b>Net Realized:</b> <b>${sign}${finalPips.toFixed(1)} pips</b>\n` +
+              `• <b>Realized Return:</b> <b>${rSign}${finalR.toFixed(2)} R</b>\n` +
+              `• <b>Outcome:</b> <b>${statusText}</b>\n\n` +
+              `━━━━━━━━━━━━━━━━━━\n` +
+              `🕒 <code>${new Date().toISOString().replace("T", " ").substring(0, 16)} UTC</code>\n` +
+              `🔓 <i>Pair unlocked. Surveillance resumed.</i>`;
+            const notifyChatId = getAdminTelegramChatId(env);
+            if (notifyChatId) {
+              const sendRes = await sendTelegramMessage(notifyChatId, text, null, env);
+              if (sendRes && sendRes.ok !== false) {
+                exitAlertSentNow = true;
+                if (kv) {
+                  try { await kv.put(alertKey, "true", { expirationTtl: 86400 * 7 }); } catch(e) {}
+                }
+              }
+            } else {
+              console.error("Admin TELEGRAM_CHAT_ID missing or public-only in environment. Cannot dispatch exit alert.");
+            }
           } else {
-            console.error("Admin TELEGRAM_CHAT_ID missing or public-only in environment. Cannot dispatch exit alert.");
+            console.log(`[Watchdog] Exit alert already sent for ${tradeId}. Suppressing duplicate.`);
+          }
+
+          const resolvedInput = exitAlertSentNow ? { ...t, exit_alert_sent: true } : t;
+          await autoResolveTrade(symbol, resolvedInput, rawOutcome, exitPrice, env, ledger);
+        } else if (
+          t.status === "OPEN" &&
+          asset.symbol !== "XAUUSD" &&
+          t.be_active !== true &&
+          t.be_alert_sent !== true &&
+          !t.cushion_tier &&
+          !t.cushion_stage &&
+          t.opened_at
+        ) {
+          // Option A Fast Edge Monitor: Detect completed 15M candle close >= +25.0p immediately on Worker cron
+          const openedMs = Date.parse(t.opened_at);
+          if (!isNaN(openedMs)) {
+            const bars = await fetchCompleted15MBars(asset);
+            const triggerBar = bars.find(b => {
+              if (b.openMs < openedMs) return false;
+              const favPips = (isLong ? (b.close - t.entry) : (t.entry - b.close)) / pipVal;
+              return favPips >= 25.0;
+            });
+            if (triggerBar) {
+              const favClosePips = (isLong ? (triggerBar.close - t.entry) : (t.entry - triggerBar.close)) / pipVal;
+              const newSL = Number((isLong ? (t.entry + 1.5 * pipVal) : (t.entry - 1.5 * pipVal)).toFixed(digits));
+              const rawPosId = t.ctrader_position_id || (t.ctrader_receipt && t.ctrader_receipt.position_id);
+              const hasBrokerPosition = !!(rawPosId && String(rawPosId) !== "9990001");
+              const tradeId = t.trade_id || `${symbol}_${t.opened_at}`;
+              const beKey = `alerted_be_${tradeId}`;
+              let alreadyBeAlerted = false;
+              if (kv) {
+                try { alreadyBeAlerted = !!(await kv.get(beKey)); } catch(e) {}
+              }
+
+              t.be_alert_sent = true;
+              if (!hasBrokerPosition) {
+                t.stop_loss = newSL;
+                t.be_active = true;
+                t.be_lock_pips = 1.5;
+                t.be_activated_at = new Date(triggerBar.openMs + 900000).toISOString();
+              }
+              ledger.active[symbol] = t;
+              STORED_ACTIVE_TRADES[symbol] = t;
+              if (kv) {
+                try { await kv.put("active_trades", JSON.stringify(ledger.active)); } catch(e) {}
+              }
+
+              if (!alreadyBeAlerted) {
+                const syncStatus = hasBrokerPosition
+                  ? "⏳ Triggering cTrader SL Sync — Set MT5 SL Now"
+                  : "🔒 Ledger BE Locked (+1.5p)";
+                const beText =
+                  `🛡️ <b>ACTION: SET BREAK-EVEN (+1.5p) · ${t.pair || symbol} ${t.direction}</b>\n` +
+                  `━━━━━━━━━━━━━━━━━━\n` +
+                  `• <b>15M Bar Close:</b> <code>+${favClosePips.toFixed(1)} pips</code> (≥ +25.0p trigger)\n` +
+                  `• <b>Move MT5 SL To:</b> <code>${newSL.toFixed(digits)}</code> <i>(+1.5 pips BE lock)</i>\n` +
+                  `• <b>Execution Sync:</b> <code>${syncStatus}</code>\n` +
+                  `━━━━━━━━━━━━━━━━━━\n` +
+                  `🔒 <i>Move Stop Loss to +1.5p now to eliminate -1.00R risk while letting TP run.</i>`;
+                const notifyChatId = getAdminTelegramChatId(env);
+                if (notifyChatId) {
+                  const sendBeRes = await sendTelegramMessage(notifyChatId, beText, null, env);
+                  if (sendBeRes && sendBeRes.ok !== false && kv) {
+                    try { await kv.put(beKey, "true", { expirationTtl: 86400 * 7 }); } catch(e) {}
+                  }
+                }
+              }
+              if (hasBrokerPosition) {
+                await triggerGitHubScanner(env);
+              }
+            }
           }
         }
       }
@@ -1092,7 +1199,26 @@ export default {
         // KV active trades empty means zero active trades in cloud - do not resurrect from git
 
         // Start with current active trades in cloud, then overlay incoming active trades
-        const mergedActive = { ...currentActive, ...incomingActive };
+        // without allowing stale scanner runs to revert Option A BE lock or BE alert state
+        const mergedActive = { ...currentActive };
+        for (const [k, inT] of Object.entries(incomingActive)) {
+          const curT = mergedActive[k];
+          if (curT && inT && curT.trade_id && curT.trade_id === inT.trade_id) {
+            const merged = { ...curT, ...inT };
+            if (curT.be_active === true && inT.be_active !== true) {
+              merged.be_active = true;
+              merged.be_lock_pips = curT.be_lock_pips ?? 1.5;
+              merged.stop_loss = curT.stop_loss;
+              if (curT.be_activated_at) merged.be_activated_at = curT.be_activated_at;
+            }
+            if (curT.be_alert_sent === true) {
+              merged.be_alert_sent = true;
+            }
+            mergedActive[k] = merged;
+          } else {
+            mergedActive[k] = inT;
+          }
+        }
 
         // Deduplicate and merge completed trades (preserving exit_alert_sent flag updates)
         const idxById = new Map();

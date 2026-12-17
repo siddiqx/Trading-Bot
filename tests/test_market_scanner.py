@@ -2486,13 +2486,18 @@ def test_option_a_bar_close_be_waits_for_15m_close_and_syncs_ctrader(monkeypatch
     trade = records["active_trades"]["EURUSD"]
     assert trade["be_active"] is True
     assert trade["be_lock_pips"] == 1.5
+    assert trade["be_alert_sent"] is True
     assert trade["stop_loss"] == 1.08015  # entry + 1.5p
     assert trade["sl_pips"] == 22.0       # preserved for R accounting
     assert len(sl_mods) == 1
     assert sl_mods[0]["pos_id"] == 123456
     assert sl_mods[0]["sl"] == 1.08015
     assert sl_mods[0]["acc_id"] == 999111
-    assert any("BREAK-EVEN LOCK ACTIVE (+1.5p)" in m for m in alerts)
+    assert any("ACTION: SET BREAK-EVEN (+1.5p)" in m and "1.08015" in m for m in alerts)
+
+    # Run 3: repeat scan does NOT duplicate BE notification on Columbina Raiden Bot
+    check_active_trades(records)
+    assert len(alerts) == 1
 
 
 def test_option_a_bar_close_be_defers_when_ctrader_fails_and_retries(monkeypatch):
@@ -2519,8 +2524,10 @@ def test_option_a_bar_close_be_defers_when_ctrader_fails_and_retries(monkeypatch
     monkeypatch.setattr("market_scanner.is_forex_market_open", lambda *a, **k: True)
     monkeypatch.setattr("market_scanner.VOLATILITY_CUSHION_ENABLED", False)
     monkeypatch.setattr("market_scanner.BAR_CLOSE_BE_ENABLED", True)
+    alerts = []
     monkeypatch.setattr("market_scanner.fetch_candles", lambda *a, **k: df_15m)
     monkeypatch.setattr("market_scanner.send_telegram_alert", lambda *a, **k: None)
+    monkeypatch.setattr("market_scanner.broadcast_trade_update", lambda msg, **k: alerts.append(msg) or {"admin_sent": True})
     monkeypatch.setattr("market_scanner.sync_worker", lambda *a, **k: None)
     monkeypatch.setattr("market_scanner.save_trade_records", lambda *a, **k: None)
     monkeypatch.setattr("market_scanner.record_trade_post_mortem", lambda *a, **k: None)
@@ -2557,12 +2564,17 @@ def test_option_a_bar_close_be_defers_when_ctrader_fails_and_retries(monkeypatch
     check_active_trades(records)
     assert records["active_trades"]["EURUSD"].get("be_active") is not True
     assert records["active_trades"]["EURUSD"]["stop_loss"] == 1.07780
+    # Operator still gets notified right away on Columbina Raiden Bot to move MT5 SL
+    assert records["active_trades"]["EURUSD"]["be_alert_sent"] is True
+    assert len(alerts) == 1
+    assert "ACTION: SET BREAK-EVEN (+1.5p)" in alerts[0]
 
-    # Once broker confirms amendment, BE commits cleanly
+    # Once broker confirms amendment, BE commits cleanly without duplicate alert
     mod_status["status"] = "AMENDED"
     check_active_trades(records)
     assert records["active_trades"]["EURUSD"]["be_active"] is True
     assert records["active_trades"]["EURUSD"]["stop_loss"] == 1.08015
+    assert len(alerts) == 1
 
 
 def test_option_a_be_sl_hit_resolves_as_break_even_not_loss(monkeypatch):

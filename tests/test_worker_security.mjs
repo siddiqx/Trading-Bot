@@ -697,11 +697,117 @@ try {
         assert.equal(completedBE[0].outcome, "BREAK_EVEN");
         assert.equal(completedBE[0].realized_pips, 1.5);
         assert.equal(completedBE[0].realized_r, 0.07);
+        assert.equal(completedBE[0].exit_alert_sent, true);
         const exitMsg = beMessages.find((m) => m.text && m.text.includes("BREAK-EVEN EXIT"));
         assert.ok(exitMsg, `Expected BREAK-EVEN EXIT alert, got: ${JSON.stringify(beMessages)}`);
       } finally {
         globalThis.fetch = origFetchBE;
         globalThis.Date = OrigDateBE;
+      }
+
+      // Option A Fast Edge Monitor: Worker cron detects completed 15M >= +25.0p close and sends Columbina Raiden Bot BE action alert immediately
+      const OrigDateBeMon = globalThis.Date;
+      let monNowMs = Date.parse("2026-12-17T09:32:00Z"); // 09:30 bar still unclosed at 09:32; 09:15 bar closed at 09:30
+      globalThis.Date = class extends OrigDateBeMon {
+        constructor(...a) { super(a.length ? a[0] : monNowMs); }
+        static now() { return monNowMs; }
+      };
+      const kvBeMon = makeMockKV({
+        active_trades: JSON.stringify({
+          EURUSD_15M: {
+            trade_id: "EUR_EDGE_BE_1",
+            pair: "EURUSD",
+            direction: "LONG",
+            entry: 1.08000,
+            stop_loss: 1.07780,
+            take_profit: 1.08350,
+            sl_pips: 22.0,
+            tp_pips: 35.0,
+            rr: 1.59,
+            pip: 0.0001,
+            digits: 5,
+            status: "OPEN",
+            be_active: false,
+            opened_at: "2026-12-17T09:00:00Z",
+          },
+        }),
+        completed_trades: JSON.stringify([]),
+      });
+      const beActionMsgs = [];
+      let yahooBarsPayload = [
+        { ts: Math.floor(Date.parse("2026-12-17T09:00:00Z") / 1000), c: 1.08120 }, // +12p
+        { ts: Math.floor(Date.parse("2026-12-17T09:30:00Z") / 1000), c: 1.08280 }, // +28p UNCLOSED at 09:32 -> MUST ignore
+      ];
+      const origFetchBeMon = globalThis.fetch;
+      globalThis.fetch = async (url, opts = {}) => {
+        const u = String(url);
+        if (u.includes("scanner.tradingview.com/forex/scan")) {
+          return new Response(JSON.stringify({ data: [{ s: "FX_IDC:EURUSD", d: [1.08260] }] }), { status: 200 });
+        }
+        if (u.includes("finance.yahoo.com/v8/finance/chart")) {
+          return new Response(JSON.stringify({
+            chart: { result: [{ timestamp: yahooBarsPayload.map(b => b.ts), indicators: { quote: [{ close: yahooBarsPayload.map(b => b.c) }] } }] },
+          }), { status: 200 });
+        }
+        if (u.includes("sendMessage") && opts.body) {
+          beActionMsgs.push(JSON.parse(opts.body));
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      };
+      try {
+        const monEnv = {
+          TRADE_LEDGER: kvBeMon,
+          TELEGRAM_BOT_TOKEN: "tok",
+          TELEGRAM_CHAT_ID: "8142877259",
+          TELEGRAM_WEBHOOK_SECRET: "tg-sec",
+          WORKER_ADMIN_SECRET: "adm-sec",
+        };
+        // 1) Only unclosed 09:30 bar is >= +25p -> NO BE action alert yet
+        let waits = [];
+        await worker.scheduled({}, monEnv, { waitUntil: (p) => waits.push(Promise.resolve(p)) });
+        await Promise.all(waits);
+        assert.equal(beActionMsgs.length, 0);
+
+        // 2) Completed 09:15 bar closed >= +26.0p -> BE alert fires immediately on Columbina Raiden Bot!
+        yahooBarsPayload = [
+          { ts: Math.floor(Date.parse("2026-12-17T09:15:00Z") / 1000), c: 1.08260 }, // closed at 09:30 <= 09:32
+          { ts: Math.floor(Date.parse("2026-12-17T09:30:00Z") / 1000), c: 1.08280 },
+        ];
+        waits = [];
+        await worker.scheduled({}, monEnv, { waitUntil: (p) => waits.push(Promise.resolve(p)) });
+        await Promise.all(waits);
+        assert.equal(beActionMsgs.length, 1);
+        assert.ok(beActionMsgs[0].text.includes("ACTION: SET BREAK-EVEN (+1.5p)"));
+        assert.ok(beActionMsgs[0].text.includes("1.08015"));
+        const activeAfterBE = JSON.parse(await kvBeMon.get("active_trades"));
+        assert.equal(activeAfterBE.EURUSD_15M.be_active, true);
+        assert.equal(activeAfterBE.EURUSD_15M.be_alert_sent, true);
+        assert.equal(activeAfterBE.EURUSD_15M.stop_loss, 1.08015);
+
+        // 3) Stale scanner sync with be_active=false must NOT revert KV BE lock or be_alert_sent
+        const syncRes = await worker.fetch(
+          new Request("https://worker.example.com/", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: "Bearer adm-sec" },
+            body: JSON.stringify({
+              event: "sync_trades",
+              active_trades: {
+                EURUSD_15M: { trade_id: "EUR_EDGE_BE_1", pair: "EURUSD", direction: "LONG", entry: 1.08000, stop_loss: 1.07780, status: "OPEN", be_active: false },
+              },
+              completed_trades: [],
+            }),
+          }),
+          monEnv
+        );
+        assert.equal(syncRes.status, 200);
+        const activeAfterSync = JSON.parse(await kvBeMon.get("active_trades"));
+        assert.equal(activeAfterSync.EURUSD_15M.be_active, true);
+        assert.equal(activeAfterSync.EURUSD_15M.be_alert_sent, true);
+        assert.equal(activeAfterSync.EURUSD_15M.stop_loss, 1.08015);
+      } finally {
+        globalThis.fetch = origFetchBeMon;
+        globalThis.Date = OrigDateBeMon;
       }
     } finally {
       globalThis.fetch = origFetchCmds;
