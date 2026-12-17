@@ -398,7 +398,14 @@ def load_trade_records() -> dict:
     if os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules:
         return records
 
-    # Cloud-Native Synchronization: Pull latest active & completed trades from authenticated Cloudflare Worker KV
+    unsynced_ids = {
+        str(x) for x in (records.get("unsynced_trade_ids") or []) if str(x).strip()
+    }
+    local_active_snapshot = dict(records.get("active_trades", {}) or {})
+    local_completed_snapshot = list(records.get("completed_trades", []) or [])
+    cloud_synced = False
+
+    # Cloud-Native Synchronization: Pull authoritative active & completed trades from Cloudflare Worker KV
     try:
         worker_secret = (os.environ.get("WORKER_ADMIN_SECRET") or os.environ.get("WEBHOOK_SECRET") or "").strip()
         if worker_secret:
@@ -411,76 +418,113 @@ def load_trade_records() -> dict:
                 resp = client.get(export_url, headers=headers)
                 if resp.status_code == 200:
                     cloud_data = resp.json()
-                    cloud_ledger = cloud_data.get("resolved_ledger") or {}
-                cloud_active = cloud_ledger.get("active") or {}
-                cloud_completed = cloud_ledger.get("completed") or []
+                    cloud_ledger = cloud_data.get("resolved_ledger")
+                    if isinstance(cloud_ledger, dict):
+                        cloud_active = cloud_ledger.get("active") or {}
+                        cloud_completed = cloud_ledger.get("completed") or []
 
-                # Merge active trades: Never lose an active trade in the cloud
-                merged_active = {
-                    k: t for k, t in dict(records.get("active_trades", {})).items()
-                    if not is_channel_only_trade(t)
-                }
-                for k, t in cloud_active.items():
-                    if isinstance(t, dict) and t.get("status") in ["OPEN", "PENDING"]:
-                        if is_channel_only_trade(t):
-                            continue  # Channel-only setups are isolated in vip/public state, never Personal Bot
-                        pair = t.get("symbol") or t.get("pair") or k.split("_")[0]
-                        ticker = t.get("ticker", "")
-                        if is_gold_symbol(pair) or is_gold_symbol(ticker):
-                            continue  # Gold trades are isolated and managed exclusively by Gold Satellite scanner
-                        merged_active[k] = t
+                        # Authoritative base comes strictly from Cloudflare KV so stale local/CI cache
+                        # snapshots never resurrect previously cleaned/deleted trades.
+                        merged_active = {}
+                        for k, t in cloud_active.items():
+                            if isinstance(t, dict) and t.get("status") in ["OPEN", "PENDING"]:
+                                if is_channel_only_trade(t):
+                                    continue  # Channel-only setups are isolated in vip/public state, never Personal Bot
+                                pair = t.get("symbol") or t.get("pair") or k.split("_")[0]
+                                ticker = t.get("ticker", "")
+                                if is_gold_symbol(pair) or is_gold_symbol(ticker):
+                                    continue  # Gold trades are isolated and managed exclusively by Gold Satellite scanner
+                                entry_copy = dict(t)
+                                local_match = local_active_snapshot.get(k)
+                                if (
+                                    isinstance(local_match, dict)
+                                    and local_match.get("trade_id") == entry_copy.get("trade_id")
+                                    and local_match.get("pending_close")
+                                    and not entry_copy.get("pending_close")
+                                ):
+                                    entry_copy["pending_close"] = local_match.get("pending_close")
+                                    entry_copy["pending_exit_price"] = local_match.get("pending_exit_price")
+                                merged_active[k] = entry_copy
 
-                # Strip any legacy Gold trades mistakenly in Forex records active_trades
-                for k in list(merged_active.keys()):
-                    t = merged_active[k]
-                    pair = t.get("symbol") or t.get("pair") or k.split("_")[0]
-                    ticker = t.get("ticker", "")
-                    if is_gold_symbol(pair) or is_gold_symbol(ticker):
-                        del merged_active[k]
+                        # Only preserve local active trades that explicitly failed a prior cloud push
+                        if unsynced_ids:
+                            for k, t in local_active_snapshot.items():
+                                if not isinstance(t, dict) or is_channel_only_trade(t):
+                                    continue
+                                tid = str(t.get("trade_id") or "").strip()
+                                if tid and tid in unsynced_ids and k not in merged_active:
+                                    pair = t.get("symbol") or t.get("pair") or k.split("_")[0]
+                                    ticker = t.get("ticker", "")
+                                    if not (is_gold_symbol(pair) or is_gold_symbol(ticker)):
+                                        merged_active[k] = t
 
-                # Merge completed trades by unique trade_id
-                seen_ids = set()
-                merged_completed = []
-                for t in records.get("completed_trades", []):
-                    tid = t.get("trade_id")
-                    if tid and tid not in seen_ids:
-                        seen_ids.add(tid)
-                        merged_completed.append(t)
-                for t in cloud_completed:
-                    tid = t.get("trade_id")
-                    if tid and tid not in seen_ids:
-                        seen_ids.add(tid)
-                        merged_completed.append(t)
+                        # Merge completed trades with Cloudflare KV authoritative, keeping any explicit offline unsynced closes
+                        seen_ids = set()
+                        merged_completed = []
+                        for t in cloud_completed:
+                            if not isinstance(t, dict):
+                                continue
+                            tid = t.get("trade_id")
+                            if tid and tid not in seen_ids:
+                                seen_ids.add(tid)
+                                merged_completed.append(t)
+                        if unsynced_ids:
+                            for t in local_completed_snapshot:
+                                if not isinstance(t, dict):
+                                    continue
+                                tid = str(t.get("trade_id") or "").strip()
+                                if tid and tid in unsynced_ids and tid not in seen_ids:
+                                    seen_ids.add(tid)
+                                    merged_completed.append(t)
 
-                # Remove any completed trade from active positions, UNLESS it has an unclosed cTrader position
-                for tid in seen_ids:
-                    c_rec = next((x for x in merged_completed if x.get("trade_id") == tid), None)
-                    for k in list(merged_active.keys()):
-                        if merged_active[k].get("trade_id") == tid:
-                            pos_id = merged_active[k].get("ctrader_position_id") or (merged_active[k].get("ctrader_receipt") or {}).get("position_id")
-                            close_ok = c_rec and (c_rec.get("ctrader_close_receipt") or {}).get("status") in ("CLOSED", "SIMULATED_CLOSE")
-                            # Mock demo IDs (9990001) or rejected orders must never hold a completed trade in active
-                            if pos_id and str(pos_id) != "9990001" and not close_ok:
-                                logger.warning(f"[Broker Guard] Trade {tid} marked completed in cloud, but cTrader position #{pos_id} has not yet executed market close. Keeping in active trades for immediate broker execution.")
-                                merged_active[k]["pending_close"] = c_rec.get("outcome", "WIN") if c_rec else "WIN"
-                                merged_active[k]["pending_exit_price"] = c_rec.get("exit_price") if c_rec else None
-                            else:
-                                del merged_active[k]
+                        # Remove any completed trade from active positions, UNLESS it has an unclosed cTrader position
+                        for tid in seen_ids:
+                            c_rec = next((x for x in merged_completed if x.get("trade_id") == tid), None)
+                            for k in list(merged_active.keys()):
+                                if merged_active[k].get("trade_id") == tid:
+                                    pos_id = merged_active[k].get("ctrader_position_id") or (merged_active[k].get("ctrader_receipt") or {}).get("position_id")
+                                    close_ok = c_rec and (c_rec.get("ctrader_close_receipt") or {}).get("status") in ("CLOSED", "SIMULATED_CLOSE")
+                                    # Mock demo IDs (9990001) or rejected orders must never hold a completed trade in active
+                                    if pos_id and str(pos_id) != "9990001" and not close_ok:
+                                        logger.warning(f"[Broker Guard] Trade {tid} marked completed in cloud, but cTrader position #{pos_id} has not yet executed market close. Keeping in active trades for immediate broker execution.")
+                                        merged_active[k]["pending_close"] = c_rec.get("outcome", "WIN") if c_rec else "WIN"
+                                        merged_active[k]["pending_exit_price"] = c_rec.get("exit_price") if c_rec else None
+                                    else:
+                                        del merged_active[k]
 
-                records["active_trades"] = merged_active
-                records["completed_trades"] = merged_completed
-                cloud_manual_eq = cloud_data.get("manual_account_equity")
-                if cloud_manual_eq is not None:
-                    try:
-                        parsed_manual_eq = float(cloud_manual_eq)
-                        if parsed_manual_eq > 0.0:
-                            records["manual_account_equity"] = parsed_manual_eq
-                    except (TypeError, ValueError):
-                        pass
-                save_trade_records(records)
-                logger.info(f"Synchronized with Cloudflare KV: {len(merged_active)} active trade(s), {len(merged_completed)} completed.")
+                        records["active_trades"] = merged_active
+                        records["completed_trades"] = merged_completed
+                        cloud_manual_eq = cloud_data.get("manual_account_equity")
+                        if cloud_manual_eq is not None:
+                            try:
+                                parsed_manual_eq = float(cloud_manual_eq)
+                                if parsed_manual_eq > 0.0:
+                                    records["manual_account_equity"] = parsed_manual_eq
+                            except (TypeError, ValueError):
+                                pass
+                        cloud_synced = True
+                        save_trade_records(records)
+                        logger.info(f"Synchronized with Cloudflare KV: {len(merged_active)} active trade(s), {len(merged_completed)} completed.")
+                else:
+                    logger.warning(f"Cloudflare Worker /export_trades returned HTTP {resp.status_code}; using fallback ledger.")
     except Exception as e:
         logger.warning(f"Could not pull cloud ledger from Cloudflare Worker: {e}")
+
+    # Postgres fallback when Cloudflare KV is unavailable (e.g., fresh CI runner with transient Worker error)
+    if not cloud_synced and not records.get("active_trades") and not records.get("completed_trades"):
+        try:
+            from core.persistence import is_postgres_configured, load_trade_ledger
+            if is_postgres_configured():
+                pg_ledger = load_trade_ledger(engine="FOREX")
+                if pg_ledger.get("active_trades") or pg_ledger.get("completed_trades"):
+                    records["active_trades"] = pg_ledger.get("active_trades", {})
+                    records["completed_trades"] = pg_ledger.get("completed_trades", [])
+                    logger.info(
+                        f"Loaded fallback trade ledger from PostgreSQL: "
+                        f"{len(records['active_trades'])} active trade(s), {len(records['completed_trades'])} completed."
+                    )
+        except Exception as pg_e:
+            logger.debug(f"PostgreSQL trade ledger fallback skipped/failed: {pg_e}")
 
     return records
 
@@ -525,7 +569,7 @@ def build_ccrs_radar_payload(
     }
 
 
-def sync_worker(records, overwrite_active: bool = False, ccrs_radar: Optional[Dict[str, Any]] = None):
+def sync_worker(records, overwrite_active: bool = False, ccrs_radar: Optional[Dict[str, Any]] = None) -> bool:
     """Sync trade state to Cloudflare Worker KV. Retries once on transient failure."""
     try:
         volume_summary = None
@@ -557,13 +601,31 @@ def sync_worker(records, overwrite_active: bool = False, ccrs_radar: Optional[Di
                     r = client.post(WORKER_SYNC_URL, json=payload, headers=headers)
                     if r.status_code == 200:
                         logger.info("Worker sync successful.")
-                        return
+                        if records.pop("unsynced_trade_ids", None):
+                            save_trade_records(records)
+                        return True
                     logger.warning(f"Worker sync returned {r.status_code} (attempt {attempt+1})")
             except Exception as req_e:
                 logger.warning(f"Worker sync request error (attempt {attempt+1}): {req_e}")
             time.sleep(2)
     except Exception as e:
         logger.warning(f"Could not sync with worker: {e}")
+
+    # Track currently open + latest closed trade IDs as unsynced only on genuine network/sync failure
+    try:
+        unsynced = set(str(x) for x in (records.get("unsynced_trade_ids") or []) if str(x).strip())
+        for tr in (records.get("active_trades") or {}).values():
+            if isinstance(tr, dict) and tr.get("trade_id"):
+                unsynced.add(str(tr["trade_id"]))
+        for tr in (records.get("completed_trades") or [])[-5:]:
+            if isinstance(tr, dict) and tr.get("trade_id"):
+                unsynced.add(str(tr["trade_id"]))
+        if unsynced:
+            records["unsynced_trade_ids"] = sorted(unsynced)
+            save_trade_records(records)
+    except Exception:
+        pass
+    return False
 
 
 def sync_channel_trades_to_worker(state: dict, authoritative: bool = True):

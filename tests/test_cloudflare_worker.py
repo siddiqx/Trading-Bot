@@ -101,3 +101,111 @@ def test_load_trade_records_pulls_authenticated_export_endpoint(monkeypatch, tmp
     finally:
         if saved_pytest is not None:
             sys.modules["pytest"] = saved_pytest
+
+
+def test_load_trade_records_never_resurrects_deleted_trades_from_stale_local_cache(monkeypatch, tmp_path):
+    import json
+    import sys
+    from unittest.mock import MagicMock, patch
+    import market_scanner
+
+    ledger_path = tmp_path / "trade_records.json"
+    # Stale cache still holds a deleted active trade (AUDUSD_15M) and a purged completed trade (ZOMBIE_1)
+    ledger_path.write_text(json.dumps({
+        "active_trades": {
+            "AUDUSD_15M": {"trade_id": "AUDUSD_ZOMBIE", "pair": "AUDUSD", "status": "OPEN"},
+            "USDCAD_15M": {"trade_id": "USDCAD_KEEP", "pair": "USDCAD", "status": "OPEN", "pending_close": "WIN", "pending_exit_price": 1.4500},
+        },
+        "completed_trades": [
+            {"trade_id": "ZOMBIE_1", "pair": "EURUSD", "outcome": "LOSS"},
+            {"trade_id": "REAL_1", "pair": "USDCAD", "outcome": "WIN"},
+        ],
+    }))
+    monkeypatch.setattr(market_scanner, "TRADE_RECORDS_FILE", str(ledger_path))
+    monkeypatch.setenv("WORKER_ADMIN_SECRET", "exp-sec")
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+
+    fake_resp = MagicMock(status_code=200)
+    fake_resp.json.return_value = {
+        "resolved_ledger": {
+            "active": {"USDCAD_15M": {"trade_id": "USDCAD_KEEP", "pair": "USDCAD", "status": "OPEN"}},
+            "completed": [{"trade_id": "REAL_1", "pair": "USDCAD", "outcome": "WIN"}],
+        }
+    }
+    fake_client = MagicMock()
+    fake_client.__enter__.return_value = fake_client
+    fake_client.get.return_value = fake_resp
+
+    saved_pytest = sys.modules.pop("pytest", None)
+    try:
+        with patch("httpx.Client", return_value=fake_client), \
+             patch.object(market_scanner, "save_trade_records"):
+            recs = market_scanner.load_trade_records()
+
+        assert "AUDUSD_15M" not in recs["active_trades"]
+        assert "USDCAD_15M" in recs["active_trades"]
+        # Pending local close metadata is preserved for active cloud trades
+        assert recs["active_trades"]["USDCAD_15M"]["pending_close"] == "WIN"
+        comp_ids = [t["trade_id"] for t in recs["completed_trades"]]
+        assert comp_ids == ["REAL_1"]
+    finally:
+        if saved_pytest is not None:
+            sys.modules["pytest"] = saved_pytest
+
+
+def test_load_trade_records_non_200_falls_back_to_postgres_and_preserves_unsynced(monkeypatch, tmp_path):
+    import json
+    import sys
+    from unittest.mock import MagicMock, patch
+    import market_scanner
+    import core.persistence as persistence
+
+    ledger_path = tmp_path / "missing_trade_records.json"
+    monkeypatch.setattr(market_scanner, "TRADE_RECORDS_FILE", str(ledger_path))
+    monkeypatch.setenv("WORKER_ADMIN_SECRET", "exp-sec")
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+
+    fake_502 = MagicMock(status_code=502)
+    fake_client = MagicMock()
+    fake_client.__enter__.return_value = fake_client
+    fake_client.get.return_value = fake_502
+
+    pg_data = {
+        "active_trades": {"USDCAD_15M": {"trade_id": "PG_OPEN_1", "pair": "USDCAD", "status": "OPEN"}},
+        "completed_trades": [{"trade_id": "PG_DONE_1", "pair": "EURUSD", "outcome": "LOSS"}],
+    }
+
+    saved_pytest = sys.modules.pop("pytest", None)
+    try:
+        with patch("httpx.Client", return_value=fake_client), \
+             patch.object(persistence, "is_postgres_configured", return_value=True), \
+             patch.object(persistence, "load_trade_ledger", return_value=pg_data):
+            recs = market_scanner.load_trade_records()
+
+        assert "USDCAD_15M" in recs["active_trades"]
+        assert recs["completed_trades"][0]["trade_id"] == "PG_DONE_1"
+
+        # Now verify explicit offline unsynced trade survives an authoritative 200 pull until sync_worker clears it
+        ledger_path.write_text(json.dumps({
+            "active_trades": {"EURUSD_15M": {"trade_id": "OFFLINE_OPEN_1", "pair": "EURUSD", "status": "OPEN"}},
+            "completed_trades": [],
+            "unsynced_trade_ids": ["OFFLINE_OPEN_1"],
+        }))
+        fake_200 = MagicMock(status_code=200)
+        fake_200.json.return_value = {"resolved_ledger": {"active": {}, "completed": []}}
+        fake_client.get.return_value = fake_200
+        with patch("httpx.Client", return_value=fake_client), \
+             patch.object(market_scanner, "save_trade_records"):
+            recs2 = market_scanner.load_trade_records()
+        assert "EURUSD_15M" in recs2["active_trades"]
+
+        # sync_worker returning 200 clears unsynced_trade_ids
+        fake_post_200 = MagicMock(status_code=200)
+        fake_client.post.return_value = fake_post_200
+        with patch("httpx.Client", return_value=fake_client), \
+             patch.object(market_scanner, "save_trade_records"):
+            assert market_scanner.sync_worker(recs2) is True
+        assert "unsynced_trade_ids" not in recs2
+    finally:
+        if saved_pytest is not None:
+            sys.modules["pytest"] = saved_pytest

@@ -301,8 +301,8 @@ def _upsert_trade_row(
     row.ctrader_position_id = str(trade_dict.get("ctrader_position_id"))[:64] if trade_dict.get("ctrader_position_id") else None
     row.be_active = bool(trade_dict.get("be_active", False))
     row.cushion_stage = int(trade_dict.get("cushion_stage", 0) or 0)
-    row.opened_at = str(trade_dict.get("entry_time") or trade_dict.get("time") or "")[:64] or None
-    row.closed_at = str(trade_dict.get("exit_time") or "")[:64] or None
+    row.opened_at = str(trade_dict.get("opened_at") or trade_dict.get("entry_time") or trade_dict.get("time") or "")[:64] or None
+    row.closed_at = str(trade_dict.get("closed_at") or trade_dict.get("exit_time") or "")[:64] or None
     row.payload_json = payload_str
 
 
@@ -331,12 +331,19 @@ def save_trade_ledger(
             active_ids.add(t_id)
             _upsert_trade_row(db, tr, engine=eng, status="OPEN", slot_key=str(slot_key))
 
+        completed_ids = set()
         for tr in completed_list:
             if not isinstance(tr, dict):
                 continue
+            c_id = str(
+                tr.get("trade_id")
+                or tr.get("id")
+                or f"{eng}:{tr.get('slot_key') or tr.get('pair') or tr.get('symbol')}:{tr.get('entry_time') or tr.get('time') or ''}"
+            )[:128]
+            completed_ids.add(c_id)
             _upsert_trade_row(db, tr, engine=eng, status="CLOSED", slot_key=tr.get("slot_key"))
 
-        # Mark any DB OPEN rows for this engine that are no longer in active_map as CLOSED if not present
+        # Reconcile any DB OPEN rows no longer in active_map: close if in completed_ids, else delete orphan
         existing_open = (
             db.query(TradeRecordModel)
             .filter(TradeRecordModel.engine == eng, TradeRecordModel.status == "OPEN")
@@ -344,7 +351,10 @@ def save_trade_ledger(
         )
         for row in existing_open:
             if row.trade_id not in active_ids:
-                row.status = "CLOSED"
+                if row.trade_id in completed_ids or row.outcome is not None:
+                    row.status = "CLOSED"
+                else:
+                    db.delete(row)
         db.flush()
 
 

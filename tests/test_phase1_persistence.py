@@ -140,3 +140,71 @@ def test_migrate_json_to_db_idempotent(tmp_path, db_session):
     assert res2["forex_active"] == 1
     assert res2["gold_completed"] == 1
     assert res2["idempotency_keys"] == 0
+
+
+def test_save_trade_ledger_timestamps_and_deletes_purged_open_orphans(db_session):
+    from app.database.models import TradeRecordModel
+
+    save_trade_ledger(
+        {
+            "active_trades": {
+                "AUDUSD_15M": {
+                    "trade_id": "FX-ORPHAN",
+                    "pair": "AUDUSD",
+                    "direction": "SHORT",
+                    "entry": 0.64371,
+                    "stop_loss": 0.64591,
+                    "take_profit": 0.63986,
+                    "opened_at": "2026-12-15T15:15:00Z",
+                }
+            },
+            "completed_trades": [
+                {
+                    "trade_id": "FX-CLOSED-1",
+                    "pair": "USDCAD",
+                    "direction": "LONG",
+                    "entry": 1.44679,
+                    "stop_loss": 1.44459,
+                    "take_profit": 1.45064,
+                    "exit_price": 1.44459,
+                    "opened_at": "2026-12-16T11:15:00Z",
+                    "closed_at": "2026-12-16T13:03:32Z",
+                    "realized_r": -1.0,
+                    "outcome": "LOSS",
+                }
+            ],
+        },
+        engine="FOREX",
+        session=db_session,
+    )
+
+    closed_row = db_session.query(TradeRecordModel).filter_by(trade_id="FX-CLOSED-1").first()
+    assert closed_row.opened_at == "2026-12-16T11:15:00Z"
+    assert closed_row.closed_at == "2026-12-16T13:03:32Z"
+
+    # Purging FX-ORPHAN from active_trades without adding to completed_trades must delete it, not turn it into a phantom CLOSED row
+    save_trade_ledger(
+        {
+            "active_trades": {},
+            "completed_trades": [
+                {
+                    "trade_id": "FX-CLOSED-1",
+                    "pair": "USDCAD",
+                    "direction": "LONG",
+                    "entry": 1.44679,
+                    "stop_loss": 1.44459,
+                    "take_profit": 1.45064,
+                    "exit_price": 1.44459,
+                    "opened_at": "2026-12-16T11:15:00Z",
+                    "closed_at": "2026-12-16T13:03:32Z",
+                    "realized_r": -1.0,
+                    "outcome": "LOSS",
+                }
+            ],
+        },
+        engine="FOREX",
+        session=db_session,
+    )
+    loaded = load_trade_ledger(engine="FOREX", session=db_session)
+    assert loaded["active_trades"] == {}
+    assert [t["trade_id"] for t in loaded["completed_trades"]] == ["FX-CLOSED-1"]

@@ -45,13 +45,11 @@ jobs:
         run: |
           pip install --quiet -r requirements.txt
 
-      - name: Restore Signal State & Ledger Cache
+      - name: Restore Signal State Cache
         id: cache-restore
         uses: actions/cache@v4
         with:
-          path: |
-            market_scanner_state.json
-            trade_records.json
+          path: market_scanner_state.json
           key: market-state-${{ github.run_id }}
           restore-keys: |
             market-state-
@@ -151,11 +149,9 @@ jobs:
             echo "No journal changes to commit."
           fi
 
-      - name: Save Signal State & Ledger Cache
+      - name: Save Signal State Cache
         uses: actions/cache@v4
         if: always()
         with:
-          path: |
-            market_scanner_state.json
-            trade_records.json
+          path: market_scanner_state.json
           key: market-state-${{ github.run_id }}
