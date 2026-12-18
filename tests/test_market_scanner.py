@@ -3406,6 +3406,46 @@ def test_ccrs_dual_tf_does_not_crash_when_state_lacks_alerted_signals(monkeypatc
     assert partial_state["alerted_signals"] == []
 
 
+def test_blank_ci_env_vars_do_not_crash_config_or_scanner(monkeypatch):
+    """Regression: unset GitHub Actions secrets passed as empty strings ('') must fall back cleanly."""
+    import importlib
+    import core.config as cfg_mod
+    import satellite.gold_config as gold_cfg
+    import market_scanner as ms
+
+    for key in (
+        "RISK_PCT",
+        "MANUAL_RISK_PCT",
+        "ACCOUNT_EQUITY",
+        "MANUAL_ACCOUNT_EQUITY",
+        "BAR_CLOSE_BE_TRIGGER_PIPS",
+        "BAR_CLOSE_BE_LOCK_PIPS",
+        "BOT_HALT_DAILY_LOSS_PCT",
+        "DAILY_RESET_HOUR_UTC",
+    ):
+        monkeypatch.setenv(key, "")
+
+    reloaded_cfg = importlib.reload(cfg_mod)
+    reloaded_gold = importlib.reload(gold_cfg)
+    reloaded_ms = importlib.reload(ms)
+
+    assert reloaded_cfg.env_float("RISK_PCT", 0.75) == 0.75
+    assert reloaded_cfg.env_int("DAILY_RESET_HOUR_UTC", 0) == 0
+    assert reloaded_cfg.BAR_CLOSE_BE_TRIGGER_PIPS == 28.0
+    assert reloaded_cfg.BAR_CLOSE_BE_LOCK_PIPS == 2.0
+    assert reloaded_cfg.BOT_HALT_DAILY_LOSS_PCT == 2.5
+    assert reloaded_ms.DEFAULT_ACCOUNT_EQUITY == 5000.0
+    assert reloaded_ms.DEFAULT_RISK_PCT == 0.75
+    assert reloaded_gold.REFERENCE_ACCOUNT_EQUITY == 5000.0
+    assert reloaded_gold.PROP_FIRM_RISK_PCT == 0.75
+
+    # Restore modules cleanly after monkeypatch tears down
+    monkeypatch.undo()
+    importlib.reload(cfg_mod)
+    importlib.reload(gold_cfg)
+    importlib.reload(ms)
+
+
 
 
 

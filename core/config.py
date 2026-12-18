@@ -21,6 +21,28 @@ import json
 import os
 from typing import Any, Dict, List, Optional, Tuple
 
+
+def env_float(key: str, default: float) -> float:
+    """Parse float env var, falling back cleanly when unset or blank (e.g. unset CI secrets)."""
+    raw = (os.environ.get(key) or "").strip()
+    if not raw:
+        return float(default)
+    try:
+        return float(raw)
+    except ValueError:
+        return float(default)
+
+
+def env_int(key: str, default: int) -> int:
+    """Parse int env var, falling back cleanly when unset or blank (e.g. unset CI secrets)."""
+    raw = (os.environ.get(key) or "").strip()
+    if not raw:
+        return int(default)
+    try:
+        return int(raw)
+    except ValueError:
+        return int(default)
+
 # ==============================================================================
 # 1. CANONICAL ASSET UNIVERSE (FOREX ONLY - ZERO GOLD / DERIVATIVES)
 # ==============================================================================
@@ -85,8 +107,8 @@ CANONICAL_RISK_REWARD_RATIO: float = 1.59
 # Institutional Expectancy Enhancements (CCRS v3.3.0+)
 # Option 1: Dynamic Target Expansion on Extreme Macro Flow (|D| >= 2.50σ)
 DYNAMIC_TARGET_EXPANSION_ENABLED: bool = os.environ.get("DYNAMIC_TARGET_EXPANSION_ENABLED", "true").lower() in ("true", "1", "yes")
-CCRS_EXTREME_DIVERGENCE_THRESHOLD: float = float(os.environ.get("CCRS_EXTREME_DIVERGENCE_THRESHOLD", "2.50"))
-EXPANDED_TAKE_PROFIT_RR: float = float(os.environ.get("EXPANDED_TAKE_PROFIT_RR", "1.75"))
+CCRS_EXTREME_DIVERGENCE_THRESHOLD: float = env_float("CCRS_EXTREME_DIVERGENCE_THRESHOLD", 2.50)
+EXPANDED_TAKE_PROFIT_RR: float = env_float("EXPANDED_TAKE_PROFIT_RR", 1.75)
 
 # Option 2: Higher-Timeframe (HTF) 4H Soft Trend Confluence Gate
 HTF_CONFLUENCE_ENABLED: bool = os.environ.get("HTF_CONFLUENCE_ENABLED", "true").lower() in ("true", "1", "yes")
@@ -96,11 +118,11 @@ ENABLE_COMMERCIAL_BROADCASTS: bool = os.environ.get("ENABLE_COMMERCIAL_BROADCAST
 PRIVATE_PROP_ISOLATION_MODE: bool = os.environ.get("PRIVATE_PROP_ISOLATION_MODE", "false").strip().lower() in ("true", "1", "yes")
 TELEGRAM_PUBLIC_CHAT_ID: str = os.environ.get("TELEGRAM_PUBLIC_CHAT_ID", "@ccrs_forex_signals").strip()
 TELEGRAM_VIP_CHAT_ID: str = os.environ.get("TELEGRAM_VIP_CHAT_ID", "-1005701371238").strip()
-TELEGRAM_MAX_PUBLIC_SIGNALS_PER_WEEK: int = int(os.environ.get("TELEGRAM_MAX_PUBLIC_SIGNALS_PER_WEEK", "10"))
+TELEGRAM_MAX_PUBLIC_SIGNALS_PER_WEEK: int = env_int("TELEGRAM_MAX_PUBLIC_SIGNALS_PER_WEEK", 10)
 TELEGRAM_PROTECT_CONTENT: bool = os.environ.get("TELEGRAM_PROTECT_CONTENT", "true").lower() in ("true", "1", "yes")
 TELEGRAM_VIP_INVITE_LINK: str = os.environ.get("TELEGRAM_VIP_INVITE_LINK", "https://whop.com/checkout/plan_AD4vSV9Uz7vyR").strip()
-VIP_BROADCAST_COOLDOWN_HOURS: int = int(os.environ.get("VIP_BROADCAST_COOLDOWN_HOURS", "72"))
-DISBOARD_BUMP_COOLDOWN_SECONDS: int = int(os.environ.get("DISBOARD_BUMP_COOLDOWN_SECONDS", "7200"))
+VIP_BROADCAST_COOLDOWN_HOURS: int = env_int("VIP_BROADCAST_COOLDOWN_HOURS", 72)
+DISBOARD_BUMP_COOLDOWN_SECONDS: int = env_int("DISBOARD_BUMP_COOLDOWN_SECONDS", 7200)
 
 # Volatility-Cushioned Trailing Stop Parameters (Disabled to prevent profit erosion from pullbacks)
 VOLATILITY_CUSHION_ENABLED: bool = False
@@ -113,8 +135,8 @@ VOLATILITY_CUSHION_RUNNER_TP_PIPS: float = 44.0 # Extended runner TP (+2.0R)
 # Option A: Institutional Bar-Close Break-Even Lock
 # Advances Stop Loss to entry ± 2.0 pips ONLY after a completed 15M candle closes >= +28.0 pips in profit.
 BAR_CLOSE_BE_ENABLED: bool = os.getenv("BAR_CLOSE_BE_ENABLED", "true").lower() in ("true", "1", "yes")
-BAR_CLOSE_BE_TRIGGER_PIPS: float = float(os.getenv("BAR_CLOSE_BE_TRIGGER_PIPS", "28.0"))
-BAR_CLOSE_BE_LOCK_PIPS: float = float(os.getenv("BAR_CLOSE_BE_LOCK_PIPS", "2.0"))
+BAR_CLOSE_BE_TRIGGER_PIPS: float = env_float("BAR_CLOSE_BE_TRIGGER_PIPS", 28.0)
+BAR_CLOSE_BE_LOCK_PIPS: float = env_float("BAR_CLOSE_BE_LOCK_PIPS", 2.0)
 
 # Economic News Filter Parameters (Forex Factory Real-Time Calendar)
 NEWS_FILTER_ENABLED: bool = True
@@ -150,8 +172,8 @@ REFERENCE_RISK_PCT: float = 1.0           # 1.0% per trade reference ceiling
 PROP_FIRM_RISK_PCT: float = 0.75          # 0.75% per trade prop firm calibrated risk
 REFERENCE_RISK_BUDGET_USD: float = 50.0   # $5,000.00 * 0.01 = $50.00 max nominal ceiling
 PROP_FIRM_RISK_BUDGET_USD: float = 37.5   # $5,000.00 * 0.0075 = $37.50 prop budget
-MANUAL_ACCOUNT_EQUITY: float = float(os.getenv("MANUAL_ACCOUNT_EQUITY", "0.0") or "0.0")  # Optional manual prop account equity overlay (e.g. 2500.0)
-MANUAL_RISK_PCT: float = float(os.getenv("MANUAL_RISK_PCT", "0.75") or "0.75")  # Preferred risk % for manual prop account lot sizing
+MANUAL_ACCOUNT_EQUITY: float = env_float("MANUAL_ACCOUNT_EQUITY", 0.0)  # Optional manual prop account equity overlay (e.g. 2500.0)
+MANUAL_RISK_PCT: float = env_float("MANUAL_RISK_PCT", 0.75)  # Preferred risk % for manual prop account lot sizing
 
 STANDARD_LOT_SIZE: float = 100_000.0      # 1 Standard Lot = 100,000 Base Currency units
 DEFAULT_MIN_LOT: float = 0.01             # Broker minimum lot constraint (micro-lot)
@@ -260,20 +282,20 @@ MONDAY_ENTRY_START_HOUR_UTC: int = 7   # Matches INSTITUTIONAL_HOURS start (07:0
 MONDAY_ENTRY_CUTOFF_HOUR_UTC: int = 14 # Permits Monday London open overlap (07:00 UTC under Clean-3), blocks late NY drift (15:00–16:00 UTC)
 
 # Prop Firm Multi-Tier Risk Guardrails (ROP-03)
-FIRM_DAILY_LOSS_LIMIT_PCT: float = float(os.getenv("FIRM_DAILY_LOSS_LIMIT_PCT", "5.0"))
-BOT_HALT_DAILY_LOSS_PCT: float = float(os.getenv("BOT_HALT_DAILY_LOSS_PCT", "2.5"))  # Internal half-limit circuit breaker (2.5% < 5.0% High Stakes limit)
-FIRM_TOTAL_DD_LIMIT_PCT: float = float(os.getenv("FIRM_TOTAL_DD_LIMIT_PCT", "10.0"))  # Static overall max drawdown (The5ers High Stakes: 10.0%)
-BOT_HALT_TOTAL_DD_PCT: float = float(os.getenv("BOT_HALT_TOTAL_DD_PCT", "8.0"))  # Stand down at 8.0% total DD (leaves 2.0% buffer above 10% hard breach)
-DAILY_RESET_HOUR_UTC: int = int(os.getenv("DAILY_RESET_HOUR_UTC", "0"))  # Explicit UTC rollover override (only when DAILY_RESET_TIMEZONE is blank/UTC)
+FIRM_DAILY_LOSS_LIMIT_PCT: float = env_float("FIRM_DAILY_LOSS_LIMIT_PCT", 5.0)
+BOT_HALT_DAILY_LOSS_PCT: float = env_float("BOT_HALT_DAILY_LOSS_PCT", 2.5)  # Internal half-limit circuit breaker (2.5% < 5.0% High Stakes limit)
+FIRM_TOTAL_DD_LIMIT_PCT: float = env_float("FIRM_TOTAL_DD_LIMIT_PCT", 10.0)  # Static overall max drawdown (The5ers High Stakes: 10.0%)
+BOT_HALT_TOTAL_DD_PCT: float = env_float("BOT_HALT_TOTAL_DD_PCT", 8.0)  # Stand down at 8.0% total DD (leaves 2.0% buffer above 10% hard breach)
+DAILY_RESET_HOUR_UTC: int = env_int("DAILY_RESET_HOUR_UTC", 0)  # Explicit UTC rollover override (only when DAILY_RESET_TIMEZONE is blank/UTC)
 DAILY_RESET_TIMEZONE: str = os.getenv("DAILY_RESET_TIMEZONE", "Europe/Athens").strip()  # The5ers server midnight (00:00 EET GMT+2 winter / EEST GMT+3 summer)
 
 # Weekend Holding Safeguards (Prop Firm Anti-Ban)
-FRIDAY_MARKET_FLAT_HOUR_UTC: int = int(os.getenv("FRIDAY_MARKET_FLAT_HOUR_UTC", "20"))  # Auto-close open positions Friday 20:00 UTC
+FRIDAY_MARKET_FLAT_HOUR_UTC: int = env_int("FRIDAY_MARKET_FLAT_HOUR_UTC", 20)  # Auto-close open positions Friday 20:00 UTC
 CLOSE_FOREX_BEFORE_WEEKEND: bool = os.getenv("CLOSE_FOREX_BEFORE_WEEKEND", "true").lower() in ("true", "1", "yes")
 
 # Market Order Slippage Protections (Prop Firm Anti-Ban & Execution Defense)
-MAX_SLIPPAGE_PIPS: float = float(os.getenv("MAX_SLIPPAGE_PIPS", "3.0"))  # Max tolerated slippage for Forex in pips (3.0 pips = 30 points)
-MAX_GOLD_SLIPPAGE_POINTS: float = float(os.getenv("MAX_GOLD_SLIPPAGE_POINTS", "50.0"))  # Max tolerated slippage for Gold in points ($0.50/oz)
+MAX_SLIPPAGE_PIPS: float = env_float("MAX_SLIPPAGE_PIPS", 3.0)  # Max tolerated slippage for Forex in pips (3.0 pips = 30 points)
+MAX_GOLD_SLIPPAGE_POINTS: float = env_float("MAX_GOLD_SLIPPAGE_POINTS", 50.0)  # Max tolerated slippage for Gold in points ($0.50/oz)
 
 # cTrader Order Execution Mode:
 # "MARKET": Standard unconditional market execution with atomic relative SL/TP (recommended; immune to broker range rejection)
@@ -502,9 +524,9 @@ def resolve_effective_risk_pct(
 # 4.7-year backtest (Core 4 + 06:00-16:00 UTC + SL >= 15p): 900 trades (3.7/wk), 47.9% WR, 1.25 PF, +122.1R, 19.0R MaxDD
 ENABLE_ICT_QUALITY_SLEEVE: bool = os.getenv("ENABLE_ICT_QUALITY_SLEEVE", "true").lower() in ("true", "1", "yes")
 ICT_QUALITY_ALLOWED_PAIRS: List[str] = ["EURUSD", "USDCAD", "USDCHF", "AUDUSD"]
-ICT_QUALITY_MIN_SL_PIPS: float = float(os.getenv("ICT_QUALITY_MIN_SL_PIPS", "15.0"))
-ICT_QUALITY_SESSION_START_UTC: int = int(os.getenv("ICT_QUALITY_SESSION_START_UTC", "6"))
-ICT_QUALITY_SESSION_END_UTC: int = int(os.getenv("ICT_QUALITY_SESSION_END_UTC", "16"))
+ICT_QUALITY_MIN_SL_PIPS: float = env_float("ICT_QUALITY_MIN_SL_PIPS", 15.0)
+ICT_QUALITY_SESSION_START_UTC: int = env_int("ICT_QUALITY_SESSION_START_UTC", 6)
+ICT_QUALITY_SESSION_END_UTC: int = env_int("ICT_QUALITY_SESSION_END_UTC", 16)
 
 
 

@@ -219,7 +219,7 @@ python market_scanner.py --test
 | Verification Dimension | Status | Evidence / Metric |
 | :--- | :---: | :--- |
 | **Project Lifecycle** | **COMPLETE** | Production-grade v3.3.0+ institutional CCRS signal engine, Option A Bar-Close BE (`+2.0p` @ `+28.0p` close), SafeBoost 4-tier sizing (`1.50% → 0.75% → 0.40% → 0.15%` Eval), Cloudflare Edge KV cockpit (`/update`), and prop-compliant MT5 alerts finalized. |
-| **Unit Test Coverage** | **100% PASS** | **435 Python unit tests (`pytest`)** + **Cloudflare Edge JS checks (`test_worker_security.mjs`)** passing with zero regressions. |
+| **Unit Test Coverage** | **100% PASS** | **436 Python unit tests (`pytest`)** + **Cloudflare Edge JS checks (`test_worker_security.mjs`)** passing with zero regressions. |
 | **Cloud Surveillance** | **OPERATIONAL** | GitHub Actions & Cloudflare Edge crons running every 15 minutes during market hours (Clean-3 Hours `INSTITUTIONAL_HOURS = [7, 15, 16]` UTC; Mon `[7]`; Fri blocked). |
 | **Edge Synchronization** | **OPERATIONAL** | Real-time atomic ledger synchronization between Python engine and Cloudflare KV (`exit_alert_sent` & `be_active` race protection). |
 | **Broker & Prop Security** | **ENFORCED** | `PRIVATE_PROP_ISOLATION_MODE` channel isolation, `Max MT5 Entry` slippage guard, SafeBoost 4-tier DD protection, Option A Bar-Close BE alerts, and atomic server SL/TP. |

@@ -586,6 +586,16 @@ This document tracks verified defects, architectural discrepancies, and security
   - Added fast Edge Option A BE monitoring (`fetchCompleted15MBars`), KV `be_active`/`be_activated_at`/`be_alert_sent` merge guards in `sync_trades`, and `exit_alert_sent: true` persistence in `autoResolveTrade`.
   - Updated Clean-3 Hours `[7, 15, 16]` UTC, calibrated Option A BE (`+28.0p -> +2.0p`), and SafeBoost Anti-Stall Eval tiers (`1.50% → 0.75% @ -3.5% → 0.40% @ -5.0% → 0.15% @ -6.5%`; `RISK_MODE=safeboost`, stale `RISK_PCT` GitHub secret removed), with isolated manual tier inference & IEEE-754 boundary rounding in `format_alert_message` and `/update`.
 
+---
+
+### ISSUE-OPS-02: Blank GitHub Actions Secret String (`RISK_PCT=''`) Crashing `market_scanner.py` (`2026-12-18`)
+
+* **Severity:** **Critical** (Prevented CI `scanner.yml` execution after removing `RISK_PCT` GitHub Secret)
+* **Status:** **REMEDIATED & VERIFIED (`436` unit tests + Edge suite)**
+* **Affected Files:** `core/config.py`, `market_scanner.py`, `core/ctrader_executor.py`, `satellite/gold_config.py`, `tests/test_market_scanner.py`
+* **Root Cause:** `.github/workflows/scanner.yml` exports unset secrets as empty strings (`RISK_PCT: ${{ secrets.RISK_PCT || '' }}`), so `float(os.environ.get("RISK_PCT", "0.75"))` evaluated `float("")` and raised `ValueError` at module import.
+* **Remediation:** Added centralized `env_float()` and `env_int()` helpers in `core/config.py` that treat blank/whitespace-only environment variables identically to unset variables across all modules and fallbacks, plus added `test_blank_ci_env_vars_do_not_crash_config_or_scanner` regression coverage.
+
 
 
 

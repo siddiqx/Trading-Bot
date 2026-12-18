@@ -161,6 +161,7 @@ from core.config import (
     CLOSE_FOREX_BEFORE_WEEKEND,
     ENABLE_ICT_QUALITY_SLEEVE,
     ICT_QUALITY_ALLOWED_PAIRS,
+    env_float,
 )
 
 
@@ -217,8 +218,8 @@ from core.ctrader_executor import (
 )
 from core.chart_generator import generate_trade_chart
 
-DEFAULT_ACCOUNT_EQUITY: float = float(os.environ.get("ACCOUNT_EQUITY", "5000.0"))
-DEFAULT_RISK_PCT: float = float(os.environ.get("RISK_PCT", "0.75"))
+DEFAULT_ACCOUNT_EQUITY: float = env_float("ACCOUNT_EQUITY", 5000.0)
+DEFAULT_RISK_PCT: float = env_float("RISK_PCT", 0.75)
 
 # Monitored Pairs and Ticker Mapping - Standard Institutional Forex Only (Zero Gold)
 SYMBOLS = {
@@ -1413,7 +1414,7 @@ def check_active_trades(records: dict):
                         hit_tp = True
                         break
 
-                # Option A: Institutional Bar-Close Break-Even Lock (+1.5p SL once a completed 15M candle closes >= +25.0p)
+                # Option A: Institutional Bar-Close Break-Even Lock (+2.0p SL once a completed 15M candle closes >= +28.0p)
                 if (
                     BAR_CLOSE_BE_ENABLED
                     and not VOLATILITY_CUSHION_ENABLED

@@ -69,8 +69,8 @@ POST_LOSS_COOLDOWN_MINUTES: float = 60.0
 # ==============================================================================
 # 3. ACCOUNT RISK BUDGET & SIZING CONSTRAINTS
 # ==============================================================================
-REFERENCE_ACCOUNT_EQUITY: float = float(os.environ.get("ACCOUNT_EQUITY", "5000.0"))
-PROP_FIRM_RISK_PCT: float = float(os.environ.get("RISK_PCT", "0.75"))  # 0.75% calibrated prop risk
+REFERENCE_ACCOUNT_EQUITY: float = float((os.environ.get("ACCOUNT_EQUITY") or "").strip() or "5000.0")
+PROP_FIRM_RISK_PCT: float = float((os.environ.get("RISK_PCT") or "").strip() or "0.75")  # 0.75% calibrated prop risk
 REFERENCE_RISK_BUDGET_USD: float = REFERENCE_ACCOUNT_EQUITY * (PROP_FIRM_RISK_PCT / 100.0)
 
 # ==============================================================================

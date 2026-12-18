@@ -725,7 +725,7 @@ try {
         globalThis.Date = OrigDateBE;
       }
 
-      // Option A Fast Edge Monitor: Worker cron detects completed 15M >= +25.0p close and sends Columbina Raiden Bot BE action alert immediately
+      // Option A Fast Edge Monitor: Worker cron detects completed 15M >= +28.0p close and sends Columbina Raiden Bot BE action alert immediately
       const OrigDateBeMon = globalThis.Date;
       let monNowMs = Date.parse("2026-12-17T09:32:00Z"); // 09:30 bar still unclosed at 09:32; 09:15 bar closed at 09:30
       globalThis.Date = class extends OrigDateBeMon {

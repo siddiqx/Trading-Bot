@@ -75,7 +75,7 @@ This document tracks the engineering milestones, remediation phases, and operati
 * **Task BE-1 (Option A Bar-Close Break-Even & Edge Notifications):** **COMPLETED.** Completed-15M-bar BE locking calibrated to `entry ± 2.0p` at `>= +28.0p` close (`BAR_CLOSE_BE_TRIGGER_PIPS=28.0`, `BAR_CLOSE_BE_LOCK_PIPS=2.0`) with cTrader SL sync, `be_activated_at` pre-BE candle guard, fast Cloudflare Worker cron monitoring, KV race protection, and deduplicated admin Telegram BE/close alerts.
 * **Task STRAT-6 (Clean-3 Institutional Session Hours `[7, 15, 16]`):** **COMPLETED.** Removed empirically negative midday hours (`11:00` `-23.8R` and `12:00` `-14.7R` over 4.7y) alongside open/news chop hours (`08:00`, `09:00`, `13:00` UTC) across `core/config.py`, `market_scanner.py`, `cloudflare_worker.js`, and tests.
 * **Task RISK-5 (SafeBoost Anti-Stall 4-Tier Drawdown-Gated Sizing):** **COMPLETED.** Eliminated the `-2.5%` Step 1 recovery stall cliff by calibrating `SAFEBOOST_EVAL_TIERS` to `1.50% → 0.75% @ -3.5% → 0.40% @ -5.0% → 0.15% @ -6.5%` (`Funded: 0.75% → 0.50% @ -2.5% → 0.25% @ -5.0% → 0.15% @ -7.0%`) with IEEE-754 boundary rounding (`0/234` 82-day and `0/110` 180-day static breaches on `$2,500`).
-* **Task TEST-4 (Full Regression & Production-Parity Audit):** **COMPLETED.** Verified **435 passing Python unit tests (`pytest`)** + **Cloudflare Edge JS checks (`test_worker_security.mjs`)** with zero regressions.
+* **Task TEST-4 (Full Regression & Production-Parity Audit):** **COMPLETED.** Verified **436 passing Python unit tests (`pytest`)** + **Cloudflare Edge JS checks (`test_worker_security.mjs`)** and fixed CI blank-env parsing (`env_float`/`env_int`) with zero regressions.
 
 ---
 
@@ -84,4 +84,4 @@ This document tracks the engineering milestones, remediation phases, and operati
 All active engineering and research milestones are 100% fulfilled. The project transitions from active development into autonomous cloud operations and monitoring:
 1. **24/7 Cloud Engine:** GitHub Actions cron runner and Cloudflare Edge Worker execute scans and trade monitoring every 15 minutes during market hours.
 2. **Prop Protection & Execution:** Option A Bar-Close BE (`+28.0p -> +2.0p`), Clean-3 Hours `[7, 15, 16]`, SafeBoost Anti-Stall 4-tier sizing, 25-trade auto-audit, and live broker guardrails (`ENABLE_CTRADER_EXECUTION=false` locally by default).
-3. **Maintenance Mode:** Codebase is locked, verified (`435 passed` + JS Edge checks), and deployed; future work restricted strictly to routine operational checks and periodic 25-trade checkpoints.
+3. **Maintenance Mode:** Codebase is locked, verified (`436 passed` + JS Edge checks), and deployed; future work restricted strictly to routine operational checks and periodic 25-trade checkpoints.

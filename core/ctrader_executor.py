@@ -75,15 +75,25 @@ try:
         CTRADER_ORDER_TYPE,
         PROP_FIRM_RISK_PCT,
         resolve_effective_risk_pct,
+        env_float,
     )
 except ImportError:
-    MAX_SLIPPAGE_PIPS = float(os.environ.get("MAX_SLIPPAGE_PIPS", "3.0"))
-    MAX_GOLD_SLIPPAGE_POINTS = float(os.getenv("MAX_GOLD_SLIPPAGE_POINTS", "50.0"))
+    def env_float(key: str, default: float) -> float:
+        raw = (os.environ.get(key) or "").strip()
+        if not raw:
+            return float(default)
+        try:
+            return float(raw)
+        except ValueError:
+            return float(default)
+
+    MAX_SLIPPAGE_PIPS = env_float("MAX_SLIPPAGE_PIPS", 3.0)
+    MAX_GOLD_SLIPPAGE_POINTS = env_float("MAX_GOLD_SLIPPAGE_POINTS", 50.0)
     CTRADER_ORDER_TYPE = os.getenv("CTRADER_ORDER_TYPE", "MARKET").strip().upper()
     PROP_FIRM_RISK_PCT = 0.75
 
     def resolve_effective_risk_pct(current_equity, explicit_risk_pct=None, account_id=None, default_risk_pct=0.75, prefer_dynamic_over_signal=False):
-        val = float(explicit_risk_pct) if (explicit_risk_pct and float(explicit_risk_pct) > 0) else float(os.environ.get("RISK_PCT", default_risk_pct))
+        val = float(explicit_risk_pct) if (explicit_risk_pct and float(explicit_risk_pct) > 0) else env_float("RISK_PCT", default_risk_pct)
         return val, {"mode": "fallback", "stage": "CUSTOM", "tier": "FALLBACK", "initial_balance": float(current_equity), "dd_pct": 0.0}
 
 
@@ -607,7 +617,7 @@ def query_authorized_accounts(timeout: float = 8.0) -> List[Dict[str, Any]]:
             "account_id": mock_acc,
             "trader_login": mock_acc,
             "broker": "MOCK_BROKER",
-            "balance": float(os.environ.get("ACCOUNT_EQUITY", "10000.0")),
+            "balance": env_float("ACCOUNT_EQUITY", 10000.0),
             "access_rights": "FULL_ACCESS",
             "is_live": (env_check == "live")
         }]
@@ -1411,7 +1421,7 @@ def execute_ctrader_order(sig: Dict[str, Any], account_id: Optional[int] = None)
         }
 
     # Dynamic Account Equity & Risk Resolution for cTrader Execution
-    env_equity = float(os.environ.get("ACCOUNT_EQUITY", "5000.0"))
+    env_equity = env_float("ACCOUNT_EQUITY", 5000.0)
     sig_equity = float(sig.get("account_equity") or sig.get("equity") or 0.0)
     sig_risk_pct = float(sig.get("risk_pct") or 0.0)
 
@@ -2517,7 +2527,7 @@ def dispatch_ctrader_tls_equity(
 ) -> Dict[str, Any]:
     """Execute live equity and unrealized P&L inspection directly over TLS socket."""
     if is_test_environment() and not os.environ.get("TEST_REAL_SOCKET"):
-        fallback_eq = float(os.environ.get("ACCOUNT_EQUITY", "5000.0"))
+        fallback_eq = env_float("ACCOUNT_EQUITY", 5000.0)
         return {
             "status": "OK",
             "balance": fallback_eq,
@@ -2654,7 +2664,7 @@ def get_ctrader_account_equity(
         else:
             targets = get_target_account_ids(auto_discover=True)
             acc_id = targets[0] if targets else 0
-    fallback_equity = float(os.environ.get("ACCOUNT_EQUITY", "5000.0"))
+    fallback_equity = env_float("ACCOUNT_EQUITY", 5000.0)
 
     # Return simulated payload if missing credentials or acc_id
     if not has_valid_credentials() or not acc_id:
