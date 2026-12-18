@@ -863,8 +863,100 @@ try {
           assert.ok(updText.includes("Option B Recovery (DD -4.80%)"), `Expected Option B note, got:\n${updText}`);
           assert.ok(updText.includes("A+ CLEAR TREND ONLY"), `Expected A+ badge, got:\n${updText}`);
           assert.ok(updText.includes("1.50% · EVAL_APLUS_RECOVERY"), `Expected EVAL_APLUS_RECOVERY, got:\n${updText}`);
-          const stratText = optBMsgs.find((m) => m.text && m.text.includes("SAFEBOOST") || (m.text && m.text.includes("SafeBoost 4-Tier Risk"))).text;
+          const stratText = optBMsgs.find((m) => m.text && (m.text.includes("SAFEBOOST") || m.text.includes("SafeBoost 4-Tier Risk"))).text;
           assert.ok(stratText.includes("Option B Recovery"), `Expected Option B in /strategy, got:\n${stratText}`);
+          assert.ok(stratText.includes("-2.50%"), `Expected aligned daily cap in /strategy, got:\n${stratText}`);
+
+          // Verify /status & /radar alignment with Option B recovery state (manual balance $2,380 -> DD -4.80%)
+          await worker.fetch(
+            new Request("https://worker.example.com/", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "tg-sec" },
+              body: JSON.stringify({ update_id: 903, message: { chat: { id: 8142877259, type: "private" }, from: { id: 8142877259 }, text: "/status" } }),
+            }),
+            optBEnv
+          );
+          const statusMsg = optBMsgs.find((m) => m.text && m.text.includes("SYSTEM OPERATIONAL STATUS")).text;
+          assert.ok(statusMsg.includes("Option B A+ (1.50% EVAL_APLUS_RECOVERY"), `Expected Option B A+ in /status, got:\n${statusMsg}`);
+          assert.ok(statusMsg.includes("Option A Bar-Close BE"), `Expected Option A BE in /status, got:\n${statusMsg}`);
+          assert.ok(statusMsg.includes("1:1.59 R:R Base"), `Expected 1:1.59 R:R in /status, got:\n${statusMsg}`);
+
+          await worker.fetch(
+            new Request("https://worker.example.com/", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "tg-sec" },
+              body: JSON.stringify({ update_id: 906, message: { chat: { id: 8142877259, type: "private" }, from: { id: 8142877259 }, text: "/performance" } }),
+            }),
+            optBEnv
+          );
+          const perfMsg = optBMsgs.find((m) => m.text && m.text.includes("STRATEGY PERFORMANCE")).text;
+          assert.ok(perfMsg.includes("1:1.59 R:R Base") && perfMsg.includes("Option B Recovery"), `Expected aligned /performance metrics, got:\n${perfMsg}`);
+
+          // Verify /radar shows Standby during 15:00 UTC and Armed (A+ Only) / Imminent A+ during 16:00 UTC under Option B DD
+          const optBRadarKv = makeMockKV({
+            manual_account_equity: "2380",
+            ccrs_radar: JSON.stringify({
+              guard: "NORMAL",
+              updated_epoch: Math.floor(Date.parse("2026-12-16T15:10:00Z") / 1000),
+              pairs: { USDCHF: { d: 2.3, threshold: 1.75, corr_blocked: false, htf_ok: true, cooldown: false } },
+            }),
+          });
+          const optBRadarEnv = { ...optBEnv, TRADE_LEDGER: optBRadarKv };
+          const origFetchOptBRadar = globalThis.fetch;
+          globalThis.fetch = async (url, opts = {}) => {
+            const u = String(url);
+            if (u.includes("scanner.tradingview.com")) {
+              return new Response(JSON.stringify({ data: [{ d: [0.8506, 0.8512, 0.8502, 0.8508, 58, 0.8505, 0.8490, 24] }] }), { status: 200 });
+            }
+            if (u.includes("query1.finance.yahoo.com") || u.includes("query2.finance.yahoo.com")) {
+              return new Response(JSON.stringify({ chart: { result: [{ indicators: { quote: [{ close: Array(25).fill(0.8508), high: Array(25).fill(0.8512), low: Array(25).fill(0.8502) }] } }] } }), { status: 200 });
+            }
+            if (u.includes("sendMessage") && opts.body) {
+              optBMsgs.push(JSON.parse(opts.body));
+            }
+            return new Response(JSON.stringify({ ok: true }), { status: 200 });
+          };
+          const OrigDateOptBRadar = globalThis.Date;
+          let radTs = Date.parse("2026-12-16T15:13:00Z"); // 15:00 UTC bar (Non-A+ hour)
+          globalThis.Date = class extends OrigDateOptBRadar {
+            constructor(...a) { super(a.length ? a[0] : radTs); }
+            static now() { return radTs; }
+          };
+          try {
+            optBMsgs.length = 0;
+            await worker.fetch(
+              new Request("https://worker.example.com/", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "tg-sec" },
+                body: JSON.stringify({ update_id: 904, message: { chat: { id: 8142877259, type: "private" }, from: { id: 8142877259 }, text: "/radar" } }),
+              }),
+              optBRadarEnv
+            );
+            const r15 = optBMsgs.find((m) => m.text && m.text.includes("MARKET RADAR")).text;
+            assert.ok(r15.includes("Standby</b>") && r15.includes("Option B A+ Only: 07/16 UTC"), `Expected 15:00 UTC Option B Standby, got:\n${r15}`);
+            assert.ok(r15.includes("Option B Recovery:</b> Eval DD <code>-4.80%</code>"), `Expected Option B banner in /radar, got:\n${r15}`);
+
+            radTs = Date.parse("2026-12-16T16:13:00Z"); // 16:00 UTC bar (A+ hour!)
+            await optBRadarKv.put("ccrs_radar", JSON.stringify({
+              guard: "NORMAL",
+              updated_epoch: Math.floor(Date.parse("2026-12-16T16:10:00Z") / 1000),
+              pairs: { USDCHF: { d: 2.3, threshold: 1.75, corr_blocked: false, htf_ok: true, cooldown: false } },
+            }));
+            optBMsgs.length = 0;
+            await worker.fetch(
+              new Request("https://worker.example.com/", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "tg-sec" },
+                body: JSON.stringify({ update_id: 905, message: { chat: { id: 8142877259, type: "private" }, from: { id: 8142877259 }, text: "/radar" } }),
+              }),
+              optBRadarEnv
+            );
+            const r16 = optBMsgs.find((m) => m.text && m.text.includes("MARKET RADAR")).text;
+            assert.ok(r16.includes("Imminent A+ Buy"), `Expected Imminent A+ Buy at 16:13 UTC, got:\n${r16}`);
+          } finally {
+            globalThis.Date = OrigDateOptBRadar;
+            globalThis.fetch = origFetchOptBRadar;
+          }
         } finally {
           globalThis.fetch = origFetchOptB;
         }

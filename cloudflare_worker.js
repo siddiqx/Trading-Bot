@@ -3,8 +3,8 @@
  * System Version: v3.3.0 (Institutional Dual-Timeframe CCRS Engine)
  * 
  * Features:
- * - Active Trade Tracking & Floating PnL with Volatility Cushion Trailing Display
- * - 6-Asset Forex Market Radar (15M Execution / 1H CCRS Macro Flow Bias)
+ * - Active Trade Tracking & Floating PnL with Option A Bar-Close BE (+2.0p @ >= +28.0p)
+ * - 4-Asset Institutional Forex Market Radar (15M Execution / 1H CCRS + SafeBoost/Option B)
  * - /history command: Real-time completed trade records (clean & unbloated)
  * - /performance command: Win rate, Profit Factor, Net R-Return, and Net Pips
  * - /strategy command: Full Institutional Dual-Timeframe CCRS Engine v3.3.0 Rulebook
@@ -1422,6 +1422,84 @@ async function buildChannelActivePopupText(env, channelScope = "vip") {
   }
 }
 
+async function readTrackedManualEquity(env) {
+  const kv = resolveKv(env);
+  if (kv) {
+    try {
+      const rawStored = await kv.get("manual_account_equity");
+      if (rawStored !== null) {
+        const p = parseFloat(rawStored);
+        if (Number.isFinite(p) && p > 0) return p;
+      }
+    } catch (e) {}
+  } else if (STORED_MANUAL_EQUITY && STORED_MANUAL_EQUITY > 0) {
+    return STORED_MANUAL_EQUITY;
+  }
+  const envFallback = parseFloat((env && env.MANUAL_ACCOUNT_EQUITY) || "");
+  return Number.isFinite(envFallback) && envFallback > 0 ? envFallback : null;
+}
+
+function resolveSafeBoostPropContext(manualEq, env) {
+  const eq = Number(manualEq) || 0;
+  const explicitManualPct = parseFloat((env && env.MANUAL_RISK_PCT) || "");
+  const riskMode = String((env && env.RISK_MODE) || "").trim().toLowerCase();
+  const stage = String((env && env.ACCOUNT_STAGE) || "EVALUATION").trim().toUpperCase();
+  const isFunded = stage === "FUNDED" || stage === "LIVE" || stage === "PAYOUT";
+  const aplusEnabled = String((env && env.APLUS_RECOVERY_ENABLED) || "true").trim().toLowerCase() !== "false";
+
+  if (Number.isFinite(explicitManualPct) && explicitManualPct > 0) {
+    const budget = eq * (explicitManualPct / 100.0);
+    return { eq, baseBal: eq, ddPct: 0, isFunded, riskPct: explicitManualPct, tierName: "MANUAL", tierLabel: "", budget, lots: Math.floor((budget / 220.0) * 100) / 100, optionBActive: false, aplusRiskPct: explicitManualPct, aplusTier: "MANUAL", aplusBudget: budget, aplusLots: Math.floor((budget / 220.0) * 100) / 100 };
+  }
+  if (riskMode === "flat" || riskMode === "fixed") {
+    const flatPct = parseFloat((env && env.RISK_PCT) || "0.75") || 0.75;
+    const budget = eq * (flatPct / 100.0);
+    return { eq, baseBal: eq, ddPct: 0, isFunded, riskPct: flatPct, tierName: "FLAT", tierLabel: "", budget, lots: Math.floor((budget / 220.0) * 100) / 100, optionBActive: false, aplusRiskPct: flatPct, aplusTier: "FLAT", aplusBudget: budget, aplusLots: Math.floor((budget / 220.0) * 100) / 100 };
+  }
+
+  const cfgInit = parseFloat((env && env.INITIAL_BALANCE) || "");
+  const propTiers = [2500, 5000, 10000, 15000, 20000, 25000, 50000, 100000, 200000];
+  let baseBal = Number.isFinite(cfgInit) && cfgInit > 0 ? cfgInit : eq;
+  if (!(Number.isFinite(cfgInit) && cfgInit > 0) && eq > 0) {
+    let bestDist = Infinity;
+    for (const tierBal of propTiers) {
+      if (eq >= 0.88 * tierBal && eq <= 1.12 * tierBal) {
+        const d = Math.abs(eq - tierBal) / tierBal;
+        if (d < bestDist) { bestDist = d; baseBal = tierBal; }
+      }
+    }
+  }
+  const ddPct = baseBal > 0 ? Math.round((((eq - baseBal) / baseBal) * 100.0) * 1e6) / 1e6 : 0.0;
+  const sbTiers = isFunded
+    ? [[-2.5, 0.75, "FUNDED_NORMAL"], [-5.0, 0.50, "FUNDED_CAUTION"], [-7.0, 0.25, "FUNDED_DEFENSE"], [-Infinity, 0.15, "FUNDED_CRASH_GUARD"]]
+    : [[-3.5, 1.50, "EVAL_SAFEBOOST"], [-5.0, 0.75, "EVAL_CAUTION"], [-6.5, 0.40, "EVAL_DEFENSE"], [-Infinity, 0.15, "EVAL_CRASH_GUARD"]];
+  let riskPct = sbTiers[sbTiers.length - 1][1];
+  let tierName = sbTiers[sbTiers.length - 1][2];
+  for (const [minDd, pctVal, tName] of sbTiers) {
+    if (ddPct >= minDd) { riskPct = pctVal; tierName = tName; break; }
+  }
+  const optionBActive = aplusEnabled && !isFunded && eq > 0 && ddPct < -3.5;
+  let aplusRiskPct = riskPct;
+  let aplusTier = tierName;
+  if (optionBActive) {
+    const apTiers = [[-5.0, 1.50, "EVAL_APLUS_RECOVERY"], [-6.5, 1.00, "EVAL_APLUS_DEFENSE"], [-Infinity, 0.15, "EVAL_CRASH_GUARD"]];
+    aplusRiskPct = apTiers[apTiers.length - 1][1];
+    aplusTier = apTiers[apTiers.length - 1][2];
+    for (const [minDd, pctVal, tName] of apTiers) {
+      if (ddPct >= minDd) { aplusRiskPct = pctVal; aplusTier = tName; break; }
+    }
+  }
+  const budget = eq * (riskPct / 100.0);
+  const lots = Math.floor((budget / 220.0) * 100) / 100;
+  const aplusBudget = eq * (aplusRiskPct / 100.0);
+  const aplusLots = Math.floor((aplusBudget / 220.0) * 100) / 100;
+  return {
+    eq, baseBal, ddPct, isFunded,
+    riskPct, tierName, tierLabel: ` · ${tierName}`, budget, lots,
+    optionBActive, aplusRiskPct, aplusTier, aplusBudget, aplusLots,
+  };
+}
+
 async function handleTelegramUpdate(update, env) {
   if (update.callback_query) {
     const cb = update.callback_query;
@@ -1695,59 +1773,18 @@ async function handleTelegramUpdate(update, env) {
           await kvBal.put("manual_account_updated_at", new Date().toISOString());
         } catch (e) {}
       }
-      const explicitManualPct = parseFloat((env && env.MANUAL_RISK_PCT) || "");
-      let riskPct = 1.00;
-      let tierLabel = "";
-      if (Number.isFinite(explicitManualPct) && explicitManualPct > 0) {
-        riskPct = explicitManualPct;
-      } else if (String((env && env.RISK_MODE) || "").trim().toLowerCase() === "flat") {
-        riskPct = parseFloat((env && env.RISK_PCT) || "0.75") || 0.75;
-      } else {
-        const cfgInit = parseFloat((env && env.INITIAL_BALANCE) || "");
-        const propTiers = [2500, 5000, 10000, 15000, 20000, 25000, 50000, 100000, 200000];
-        let baseBal = Number.isFinite(cfgInit) && cfgInit > 0 ? cfgInit : roundedEq;
-        if (!(Number.isFinite(cfgInit) && cfgInit > 0)) {
-          let bestDist = Infinity;
-          for (const tierBal of propTiers) {
-            if (roundedEq >= 0.88 * tierBal && roundedEq <= 1.12 * tierBal) {
-              const d = Math.abs(roundedEq - tierBal) / tierBal;
-              if (d < bestDist) { bestDist = d; baseBal = tierBal; }
-            }
-          }
-        }
-        const ddPct = baseBal > 0 ? Math.round((((roundedEq - baseBal) / baseBal) * 100.0) * 1e6) / 1e6 : 0.0;
-        const stage = String((env && env.ACCOUNT_STAGE) || "EVALUATION").trim().toUpperCase();
-        const isFunded = stage === "FUNDED" || stage === "LIVE" || stage === "PAYOUT";
-        const sbTiers = isFunded
-          ? [[-2.5, 0.75, "FUNDED_NORMAL"], [-5.0, 0.50, "FUNDED_CAUTION"], [-7.0, 0.25, "FUNDED_DEFENSE"], [-Infinity, 0.15, "FUNDED_CRASH_GUARD"]]
-          : [[-3.5, 1.50, "EVAL_SAFEBOOST"], [-5.0, 0.75, "EVAL_CAUTION"], [-6.5, 0.40, "EVAL_DEFENSE"], [-Infinity, 0.15, "EVAL_CRASH_GUARD"]];
-        for (const [minDd, pctVal, tName] of sbTiers) {
-          if (ddPct >= minDd) { riskPct = pctVal; tierLabel = ` · ${tName}`; break; }
-        }
-        var recoveryNote = "";
-        if (!isFunded && ddPct < -3.5) {
-          const apTiers = [[-5.0, 1.50, "EVAL_APLUS_RECOVERY"], [-6.5, 1.00, "EVAL_APLUS_DEFENSE"], [-Infinity, 0.15, "EVAL_CRASH_GUARD"]];
-          let apPct = 0.15;
-          let apTier = "EVAL_CRASH_GUARD";
-          for (const [minDd, pctVal, tName] of apTiers) {
-            if (ddPct >= minDd) { apPct = pctVal; apTier = tName; break; }
-          }
-          const apBudget = roundedEq * (apPct / 100.0);
-          const apLots = Math.floor((apBudget / 220.0) * 100) / 100;
-          recoveryNote =
-            `\n• <b>Option B Recovery (DD ${ddPct.toFixed(2)}%):</b> 🔥 <b>A+ CLEAR TREND ONLY</b> <i>(Non-A+ standby)</i>\n` +
-            `• <b>A+ Budget (${apPct.toFixed(2)}% · ${apTier}):</b> <code>$${apBudget.toFixed(2)} USD</code> (<b>${apLots.toFixed(2)} Lots</b>)`;
-        }
-      }
-      const riskBudget = roundedEq * (riskPct / 100.0);
-      const sampleEurLots = Math.floor((riskBudget / 220.0) * 100) / 100;
+      const propCtx = resolveSafeBoostPropContext(roundedEq, env);
+      const recoveryNote = propCtx.optionBActive
+        ? `\n• <b>Option B Recovery (DD ${propCtx.ddPct.toFixed(2)}%):</b> 🔥 <b>A+ CLEAR TREND ONLY</b> <i>(Non-A+ standby)</i>\n` +
+          `• <b>A+ Budget (${propCtx.aplusRiskPct.toFixed(2)}% · ${propCtx.aplusTier}):</b> <code>$${propCtx.aplusBudget.toFixed(2)} USD</code> (<b>${propCtx.aplusLots.toFixed(2)} Lots</b>)`
+        : "";
       await sendTelegramMessage(
         chatId,
         `✅ <b>MANUAL BALANCE UPDATED</b>\n` +
         `━━━━━━━━━━━━━━━━━━\n` +
         `• <b>New Live Balance:</b> <b>$${roundedEq.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>\n` +
-        `• <b>Risk Budget (${riskPct.toFixed(2)}%${tierLabel}):</b> <code>$${riskBudget.toFixed(2)} USD</code>\n` +
-        `• <b>Est. EUR/USD Size (22p SL):</b> <b>${sampleEurLots.toFixed(2)} Lots</b>${typeof recoveryNote !== "undefined" ? recoveryNote : ""}\n` +
+        `• <b>Risk Budget (${propCtx.riskPct.toFixed(2)}%${propCtx.tierLabel}):</b> <code>$${propCtx.budget.toFixed(2)} USD</code>\n` +
+        `• <b>Est. EUR/USD Size (22p SL):</b> <b>${propCtx.lots.toFixed(2)} Lots</b>${recoveryNote}\n` +
         `━━━━━━━━━━━━━━━━━━\n` +
         `🔄 <i>Next scanner cycle will size all manual lot alerts to this balance.</i>`,
         null,
@@ -2211,6 +2248,11 @@ async function sendRadarMessage(chatId, env) {
     else if (bias < 0) activeShortUsd++;
   }
   const winInfo = isOptionBExecutionWindow(nowD);
+  const closeHr = new Date(nowMs + winInfo.minsLeft * 60000).getUTCHours();
+  const isAplusHour = (closeHr === 7 || closeHr === 16);
+  const trackedEq = await readTrackedManualEquity(env);
+  const radarPropCtx = trackedEq ? resolveSafeBoostPropContext(trackedEq, env) : null;
+  const optionBRecovery = !!(radarPropCtx && radarPropCtx.optionBActive);
   const guardActive = !!(ccrsRadar && ccrsRadar.guard && ccrsRadar.guard !== "NORMAL");
   const radarFresh = !!(
     ccrsRadar &&
@@ -2364,16 +2406,24 @@ async function sendRadarMessage(chatId, env) {
               line2 = `⏳ <b>Cooldown</b> · Post-Loss Lockout`;
             } else if (htfRejected) {
               line2 = `🔵 <b>Filtered</b> (${pct}% · HTF/ADX Conflict)`;
+            } else if (optionBRecovery && !isAplusHour) {
+              line2 = `🛡 <b>Standby</b> (${pct}% · Option B A+ Only: 07/16 UTC)`;
             } else {
               hasImminentBreakout = true;
               // ⚡ ONLY shown when ALL hard gates pass, HTF/ADX verified fresh, 15M EMA20 rejection is active,
               // and <= 4 minutes remain before the 15M bar close (>90% trigger likelihood at next scan).
               if (liveTrigger && htfConfirmed && radarFresh && winInfo.minInBar >= 11) {
-                line2 = `⚡ <b>Imminent ${actionTxt}</b> · Entry ~${winInfo.minsLeft}m`;
+                line2 = optionBRecovery
+                  ? `⚡ <b>Imminent A+ ${actionTxt}</b> · Entry ~${winInfo.minsLeft}m`
+                  : `⚡ <b>Imminent ${actionTxt}</b> · Entry ~${winInfo.minsLeft}m`;
               } else if (liveTrigger) {
-                line2 = `🎯 <b>Setup Forming</b> · ${actionTxt} (${winInfo.minsLeft}m to close)`;
+                line2 = optionBRecovery
+                  ? `🔥 <b>A+ Setup Forming</b> · ${actionTxt} (${winInfo.minsLeft}m to close)`
+                  : `🎯 <b>Setup Forming</b> · ${actionTxt} (${winInfo.minsLeft}m to close)`;
               } else {
-                line2 = `🟢 <b>Armed</b> · Awaiting ${actionTxt} Pullback`;
+                line2 = optionBRecovery
+                  ? `🔥 <b>Armed (A+ Only)</b> · Awaiting ${actionTxt} EMA20`
+                  : `🟢 <b>Armed</b> · Awaiting ${actionTxt} Pullback`;
               }
             }
           } else if (absD >= 1.35) {
@@ -2413,6 +2463,9 @@ async function sendRadarMessage(chatId, env) {
     guardLine = `🛡 <b>Paused:</b> Monday Hours (07:00–14:00 UTC)\n`;
   } else if (utcDay === 5) {
     guardLine = `🛡 <b>Paused:</b> Friday Entry Guard\n`;
+  }
+  if (optionBRecovery) {
+    guardLine += `🔥 <b>Option B Recovery:</b> Eval DD <code>${radarPropCtx.ddPct.toFixed(2)}%</code> &lt; -3.5% · <i>Only A+ (07/16 UTC · EMA20 · 3-TF) active</i>\n`;
   }
 
   const text = 
@@ -2536,16 +2589,18 @@ async function sendActiveMessage(chatId, env) {
       }
 
       const statusBadge = isPending ? `⏳ <b>PENDING ${t.direction}</b>` : `${dirIcon} <b>${t.direction}</b>`;
+      const gradeTag = t.is_aplus === true ? " · 🔥 <b>A+ CLEAR TREND</b>" : "";
+      const beTag = t.be_active === true ? " · 🛡️ <b>BE LOCKED</b>" : "";
       const entryLabel = isPending ? "• Entry Target:" : "• Entry:";
 
       const baseSym = getBaseSymbol(symbolKey, t);
-      const lotDisplay = t.lots ? `${parseFloat(t.lots).toFixed(2)} Lots` : "0.50 Lots";
+      const lotDisplay = t.lots ? `${parseFloat(t.lots).toFixed(2)} Lots` : "N/A";
 
       return (
-        `<b>${num}. ${pName}</b> · ${t.timeframe || (isGold ? "1H" : "15M")} · ${statusBadge}\n` +
+        `<b>${num}. ${pName}</b> · ${t.timeframe || (isGold ? "1H" : "15M")} · ${statusBadge}${gradeTag}${beTag}\n` +
         `${entryLabel} <code>${t.entry.toFixed(asset.digits)}</code> (${openDate} ${openTime} UTC)\n` +
         floatText +
-        `• Targets: SL <code>${t.stop_loss.toFixed(asset.digits)}</code> | TP <code>${t.take_profit.toFixed(asset.digits)}</code> (1:${t.rr || "1.50"}R)\n` +
+        `• Targets: SL <code>${t.stop_loss.toFixed(asset.digits)}</code> | TP <code>${t.take_profit.toFixed(asset.digits)}</code> (1:${t.rr || "1.59"}R)\n` +
         `• Sizing: <b>${lotDisplay}</b>\n` +
         `⚡ /close_${baseSym} · 🚫 /cancel_${baseSym}`
       );
@@ -2795,8 +2850,8 @@ async function sendPerformanceMessage(chatId, filterPair = "ALL", env) {
     `• Net Return: <b>${rSign}${netR.toFixed(2)} R</b>\n` +
     `• Net Pips: <b>${pipsSign}${netPips.toFixed(1)} pips</b>\n` +
     `• Profit Factor: <code>${profitFactor}</code>\n` +
-    `• Target Geometry: <code>Pure Binary 1:1.50 R:R</code>\n` +
-    `• Risk per Trade: <code>0.75% Live Balance (Dynamic Per-Account)</code>\n\n` +
+    `• Target Geometry: <code>1:1.59 R:R Base (1:1.75 on |D| ≥ 2.50σ)</code>\n` +
+    `• Risk Model: <code>SafeBoost 4-Tier + Option B Recovery (1.50% / 1.00% / 0.15%)</code>\n\n` +
     `━━━━━━━━━━━━━━━━━━\n` +
     `⚡ <i>Live prop firm metrics · 24/7 serverless tracking</i>\n` +
     `🕒 <code>${utcNow}</code>`;
@@ -2995,9 +3050,13 @@ async function sendPricesMessage(chatId, env = null) {
  */
 async function sendStatusMessage(chatId, env) {
   const utcNow = new Date().toISOString().replace("T", " ").substring(0, 16) + " UTC";
-  const { active, completed } = await getLedger(env);
+  const { active } = await getLedger(env);
   const activeCount = Object.keys(active).length;
-  const exposurePct = (activeCount * 0.50).toFixed(2);
+  const trackedEq = (await readTrackedManualEquity(env)) || 2500.0;
+  const propCtx = resolveSafeBoostPropContext(trackedEq, env);
+  const riskStatusLine = propCtx.optionBActive
+    ? `🔥 Option B A+ (${propCtx.aplusRiskPct.toFixed(2)}% ${propCtx.aplusTier} · Non-A+ Standby | DD ${propCtx.ddPct.toFixed(2)}%)`
+    : `$${trackedEq.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · ${propCtx.riskPct.toFixed(2)}% ${propCtx.tierName} ($${propCtx.budget.toFixed(2)})`;
   const marketRegime = isMarketOpen() 
     ? "🟢 OPEN (Interbank Liquidity Active)" 
     : "🟡 CLOSED (Weekend Session Hold · Opens Sun 21:00 UTC)";
@@ -3025,24 +3084,24 @@ async function sendStatusMessage(chatId, env) {
 ` +
     `• <b>Active Positions:</b> <code>${activeCount} / 3 Max Concurrent Slots</code>
 ` +
-    `• <b>Account Model:</b> <code>Dynamic Multi-Account Auto-Discovery</code>
+    `• <b>Risk Mode:</b> <code>SafeBoost 4-Tier + Option B Quality-Gated Recovery</code>
 ` +
-    `• <b>Risk Budget:</b> <code>0.75% Live Balance (Per Account)</code>
+    `• <b>Active Budget:</b> <code>${riskStatusLine}</code>
 ` +
-    `• <b>Daily Circuit Breaker:</b> <code>2-Loss Lockout (-1.00% Cap)</code>
+    `• <b>Daily Circuit Breaker:</b> <code>2-Loss / -2.00R Lockout (-2.50% Bot Cap)</code>
 ` +
-    `• <b>Economic News Filter:</b> <code>ACTIVE (30m High-Impact Buffer)</code>
+    `• <b>Economic News Filter:</b> <code>ACTIVE (30m High-Impact &amp; 45m PMI)</code>
 ` +
     `• <b>Monitored Universe:</b> <code>4 Institutional Forex Pairs (EURUSD, USDCAD, USDCHF, AUDUSD)</code>
 
 ` +
     `<b>🛡 EXECUTION ENGINE</b>
 ` +
-    `• <b>Strategy:</b> <code>Dual-Timeframe CCRS (15M Execution / 1H Macro)</code>
+    `• <b>Strategy:</b> <code>Dual-Timeframe CCRS (15M Execution / 1H Macro · Clean-3 07, 15, 16 UTC)</code>
 ` +
-    `• <b>Trailing Stop:</b> <code>Volatility Cushion (+1.2R / +1.5R Runners)</code>
+    `• <b>Break-Even Lock:</b> <code>Option A Bar-Close BE (+2.0p SL @ ≥ +28.0p 15M Close)</code>
 ` +
-    `• <b>Target Geometry:</b> <code>Pure Binary 1:1.50 R:R</code>
+    `• <b>Target Geometry:</b> <code>1:1.59 R:R Base (1:1.75 on |D| ≥ 2.50σ)</code>
 ` +
     `━━━━━━━━━━━━━━━━━━
 ` +
@@ -3109,7 +3168,7 @@ async function sendStrategyMessage(chatId, env = null) {
 ` +
     `• <b>Option B Recovery (Eval DD &lt; -3.5%):</b> Non-A+ trades stand by; 🔥 <b>A+ Clear-Trend</b> (<code>07/16 UTC · EMA20 · 3-TF Aligned</code>) scales <code>1.50% → 1.00% @ -5.0% → 0.15% @ -6.5%</code>
 ` +
-    `• <b>Daily Circuit Breaker:</b> 2-loss lockout (-1.00% daily loss cap)
+    `• <b>Daily Circuit Breaker:</b> 2-loss / -2.00R lockout (-2.50% bot daily cap)
 ` +
     `• <b>Economic News Filter:</b> 30m High-Impact & 45m Flash PMI buffers
 ` +
@@ -3337,22 +3396,28 @@ async function handleIncomingSignal(payload, env) {
       ? "⏳ <i>Order pending fill at limit price. Floating PnL activates once entry point is touched.</i>"
       : "⚡ <i>Market order executed at live price. Floating PnL is now actively tracked.</i>";
 
+    const rrStr = (tpPipDist / slPipDist).toFixed(2);
+    const gradeLine = payload.is_aplus === true ? "🔥 <b>Grade:</b> <b>A+ CLEAR TREND</b>\n" : "";
+    const sigLots = payload.lots ? `${parseFloat(payload.lots).toFixed(2)} Lots` : "Dynamic";
+    const sigRiskStr = payload.risk_pct ? `${parseFloat(payload.risk_pct).toFixed(2)}% Equity Risk` : "SafeBoost 4-Tier";
+
     alertMessage = 
       marketWarning +
       `${icon} <b>NEW TRADE SIGNAL · ${displayPair}</b>\n` +
       `━━━━━━━━━━━━━━━━━━\n` +
       `🧭 <b>Action:</b> <b>${actionText}</b>\n` +
       `⏱ <b>Timeframe:</b> <b>${timeframe}</b>\n` +
+      gradeLine +
       `━━━━━━━━━━━━━━━━━━\n\n` +
       `<b>📋 TRADE PARAMETERS</b>\n` +
       `• <b>${entryLabel}</b> <code>${entryPrice}</code>\n` +
       `• <b>Stop Loss:</b> <code>${slPrice}</code> <i>(${slPipDist.toFixed(1)} pips · -1.00R)</i>\n` +
-      `• <b>Take Profit:</b> <code>${tpPrice}</code> <i>(${tpPipDist.toFixed(1)} pips · +1.50R)</i>\n` +
-      `• <b>Risk / Reward:</b> <b>1 : ${(tpPipDist / slPipDist).toFixed(2)}</b>\n` +
-      `• <b>Position Size:</b> <b>0.50 Lots</b> (0.50% Equity Risk)\n\n` +
+      `• <b>Take Profit:</b> <code>${tpPrice}</code> <i>(${tpPipDist.toFixed(1)} pips · +${rrStr}R)</i>\n` +
+      `• <b>Risk / Reward:</b> <b>1 : ${rrStr}</b>\n` +
+      `• <b>Position Size:</b> <b>${sigLots}</b> (${sigRiskStr})\n\n` +
       `━━━━━━━━━━━━━━━━━━\n` +
       `🕒 <b>Confirmed Bar:</b> <code>${barTime}</code>\n` +
-      `🤖 <i>Trailing stops, profit lock, and broker execution are fully managed by the bot.</i>`;
+      `🤖 <i>Option A Bar-Close BE (+2.0p @ +28.0p) &amp; broker sync active.</i>`;
 
     // Persist to active trade ledger in KV & in-memory cache
     const newTradeEntry = {
@@ -3362,12 +3427,13 @@ async function handleIncomingSignal(payload, env) {
       ticker: pairConfig.ticker,
       direction: dir,
       timeframe: timeframe,
+      is_aplus: payload.is_aplus === true,
       entry: entryPrice,
       stop_loss: slPrice,
       take_profit: tpPrice,
       sl_pips: Math.round(slPipDist * 10) / 10,
       tp_pips: Math.round(tpPipDist * 10) / 10,
-      rr: parseFloat((tpPipDist / slPipDist).toFixed(2)) || 1.50,
+      rr: parseFloat(rrStr) || 1.59,
       bank_pct: 0.0,
       partial_taken: false,
       be_active: false,

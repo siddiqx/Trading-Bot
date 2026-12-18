@@ -109,6 +109,7 @@ jobs:
           ACCOUNT_EQUITY: ${{ secrets.ACCOUNT_EQUITY || '5000.0' }}
           RISK_MODE: ${{ secrets.RISK_MODE || 'safeboost' }}
           ACCOUNT_STAGE: ${{ secrets.ACCOUNT_STAGE || 'EVALUATION' }}
+          APLUS_RECOVERY_ENABLED: ${{ secrets.APLUS_RECOVERY_ENABLED || 'true' }}
           INITIAL_BALANCE: ${{ secrets.INITIAL_BALANCE || '5000.0' }}
           RISK_PCT: ${{ secrets.RISK_PCT || '' }}
           MANUAL_ACCOUNT_EQUITY: ${{ secrets.MANUAL_ACCOUNT_EQUITY || '2500.0' }}
