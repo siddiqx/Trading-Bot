@@ -1488,7 +1488,7 @@ def check_active_trades(records: dict):
                             if pair not in modified_pairs:
                                 modified_pairs.append(pair)
                             sync_note = (
-                                "🟢 cTrader Auto-SL Synced (+1.5p)"
+                                f"🟢 cTrader Auto-SL Synced (+{BAR_CLOSE_BE_LOCK_PIPS:.1f}p)"
                                 if (has_real_pos and broker_ok)
                                 else ("⏳ cTrader Auto-SL Retrying — Set Manual SL Now" if has_real_pos else f"🔒 Ledger BE Locked (+{BAR_CLOSE_BE_LOCK_PIPS:.1f}p)")
                             )
@@ -1496,10 +1496,10 @@ def check_active_trades(records: dict):
                                 f"🛡️ <b>ACTION: SET BREAK-EVEN (+{BAR_CLOSE_BE_LOCK_PIPS:.1f}p) · {pair} {trade.get('direction')}</b>\n"
                                 f"━━━━━━━━━━━━━━━━━━\n"
                                 f"• <b>15M Bar Close:</b> <code>+{fav_close_pips:.1f} pips</code> (≥ +{BAR_CLOSE_BE_TRIGGER_PIPS:.1f}p trigger)\n"
-                                f"• <b>Move MT5 SL To:</b> <code>{new_sl}</code> <i>(+{BAR_CLOSE_BE_LOCK_PIPS:.1f} pips BE lock)</i>\n"
+                                f"• <b>Move MT5 SL To:</b> <code>{new_sl:.{digits}f}</code> <i>(+{BAR_CLOSE_BE_LOCK_PIPS:.1f} pips BE lock)</i>\n"
                                 f"• <b>Execution Sync:</b> <code>{sync_note}</code>\n"
                                 f"━━━━━━━━━━━━━━━━━━\n"
-                                f"🔒 <i>Move Stop Loss to +1.5p now to eliminate -1.00R risk while letting TP run.</i>"
+                                f"🔒 <i>Move Stop Loss to +{BAR_CLOSE_BE_LOCK_PIPS:.1f}p now to eliminate -1.00R risk while letting TP run.</i>"
                             )
                             broadcast_trade_update(be_msg)
 

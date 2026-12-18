@@ -62,8 +62,8 @@ The engine operates fully serverless in the cloud with **zero hardware dependenc
 ## 2. Core Capabilities
 
 * **Automated 24/7 Cloud Surveillance:** Autonomous market surveillance runs on closed candle bars every 15 minutes during global market hours.
-* **Macro Regime & Execution Decoupling:** Combines higher-timeframe 7-currency relative strength (CCRS) macro flow analysis ($|D| \ge 1.75\sigma$) with lower-timeframe 15M precision execution timing (`20-EMA` equilibrium pullbacks & `PB_2PH` confirmations during Clean Hours `[7, 11, 12, 15, 16]` UTC; `CCRS_ENABLE_SWEEP_TRIGGER=false`).
-* **Option A Bar-Close Break-Even & SafeBoost 4-Tier Risk:** Automatically locks SL at `entry ± 1.5p` once a completed 15M candle closes `>= +25.0p` (with fast Cloudflare Edge notifications), while SafeBoost 4-tier drawdown sizing (`1.00% → 0.60% → 0.30% → 0.15%` Eval; `0.75% → 0.50% → 0.25% → 0.15%` Funded) protects prop drawdown caps.
+* **Macro Regime & Execution Decoupling:** Combines higher-timeframe 7-currency relative strength (CCRS) macro flow analysis ($|D| \ge 1.75\sigma$) with lower-timeframe 15M precision execution timing (`20-EMA` equilibrium pullbacks & `PB_2PH` confirmations during Clean-3 Hours `[7, 15, 16]` UTC; `CCRS_ENABLE_SWEEP_TRIGGER=false`).
+* **Option A Bar-Close Break-Even & SafeBoost 4-Tier Risk:** Automatically locks SL at `entry ± 2.0p` once a completed 15M candle closes `>= +28.0p` (with fast Cloudflare Edge notifications), while SafeBoost 4-tier drawdown sizing (`1.50% → 0.75% → 0.40% → 0.15%` Eval; `0.75% → 0.50% → 0.25% → 0.15%` Funded) balances pass velocity and prop drawdown defense.
 * **Direct Broker Execution:** Native TLS Open API Protobuf client for cTrader with atomic server-side Stop Loss and Take Profit protection.
 * **Multi-Account Auto-Discovery:** Seamlessly discovers and concurrently executes across linked challenge and funded accounts in parallel with independent dynamic lot sizing.
 * **Capital Defense Hard Clamp:** Strict monetary risk validation prevents any order from exceeding target risk budgets, protecting prop firm accounts from drawdown violations.
@@ -218,9 +218,9 @@ python market_scanner.py --test
 
 | Verification Dimension | Status | Evidence / Metric |
 | :--- | :---: | :--- |
-| **Project Lifecycle** | **COMPLETE** | Production-grade v3.3.0+ institutional CCRS signal engine, Option A Bar-Close BE (`+1.5p` @ `+25.0p` close), SafeBoost 4-tier sizing, Cloudflare Edge KV cockpit (`/update`), and prop-compliant MT5 alerts finalized. |
+| **Project Lifecycle** | **COMPLETE** | Production-grade v3.3.0+ institutional CCRS signal engine, Option A Bar-Close BE (`+2.0p` @ `+28.0p` close), SafeBoost 4-tier sizing (`1.50% → 0.75% → 0.40% → 0.15%` Eval), Cloudflare Edge KV cockpit (`/update`), and prop-compliant MT5 alerts finalized. |
 | **Unit Test Coverage** | **100% PASS** | **435 Python unit tests (`pytest`)** + **Cloudflare Edge JS checks (`test_worker_security.mjs`)** passing with zero regressions. |
-| **Cloud Surveillance** | **OPERATIONAL** | GitHub Actions & Cloudflare Edge crons running every 15 minutes during market hours (Clean Hours `INSTITUTIONAL_HOURS = [7, 11, 12, 15, 16]` UTC; Mon `[7, 11, 12]`; Fri blocked). |
+| **Cloud Surveillance** | **OPERATIONAL** | GitHub Actions & Cloudflare Edge crons running every 15 minutes during market hours (Clean-3 Hours `INSTITUTIONAL_HOURS = [7, 15, 16]` UTC; Mon `[7]`; Fri blocked). |
 | **Edge Synchronization** | **OPERATIONAL** | Real-time atomic ledger synchronization between Python engine and Cloudflare KV (`exit_alert_sent` & `be_active` race protection). |
 | **Broker & Prop Security** | **ENFORCED** | `PRIVATE_PROP_ISOLATION_MODE` channel isolation, `Max MT5 Entry` slippage guard, SafeBoost 4-tier DD protection, Option A Bar-Close BE alerts, and atomic server SL/TP. |
 | **Secrets & Privacy** | **VERIFIED** | Zero hardcoded API keys or tokens in git tracked files. Strict environment variable isolation. |

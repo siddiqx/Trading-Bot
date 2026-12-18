@@ -135,9 +135,9 @@ $$\text{Drawdown \%} = \frac{\text{Live Equity} - \text{Initial Balance}}{\text{
 
 | Account Stage | Current Drawdown Range | Effective Risk % | $5,000 Risk Budget | Win Payout (+1.59R) | Strategic Rationale |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| **`EVALUATION`** | **DD $\ge -2.50\%$** (Healthy / Profit) | **`1.00%`** | **$50.00** | **+$79.50** | Reaches +8% Step 1 in ~6 net wins while capping max daily DD < 2.2%. |
-| **`EVALUATION`** | **$-2.50\% > \text{DD} \ge -4.50\%$** (Caution) | **`0.60%`** | **$30.00** | **+$47.70** | Soft-throttles equity drift smoothly. |
-| **`EVALUATION`** | **$-4.50\% > \text{DD} \ge -6.50\%$** (Defense) | **`0.30%`** | **$15.00** | **+$23.85** | Cuts adverse variance in half while awaiting trend recovery. |
+| **`EVALUATION`** | **DD $\ge -3.50\%$** (Healthy / Profit) | **`1.50%`** | **$75.00** | **+$119.25** | Reaches +8% Step 1 in ~4 net wins while capping daily DD ≤ 3.2%. |
+| **`EVALUATION`** | **$-3.50\% > \text{DD} \ge -5.00\%$** (Caution) | **`0.75%`** | **$37.50** | **+$59.63** | Balanced recovery speed without compounding drawdown stalls. |
+| **`EVALUATION`** | **$-5.00\% > \text{DD} \ge -6.50\%$** (Defense) | **`0.40%`** | **$20.00** | **+$31.80** | Keeps 0.01-lot fidelity even on $2,500 accounts while throttling risk. |
 | **`EVALUATION`** | **$\text{DD} < -6.50\%$** (Crash Guard) | **`0.15%`** | **$7.50** | **+$11.93** | ~22 consecutive net losses of runway above 10% hard breach. |
 | **`FUNDED`** | **DD $\ge -2.50\%$** (Buffer zone) | **`0.75%`** | **$37.50** | **+$59.63** | Balanced payout velocity (~+2%/mo in active regimes). |
 | **`FUNDED`** | **$-2.50\% > \text{DD} \ge -5.00\%$** (Caution) | **`0.50%`** | **$25.00** | **+$39.75** | Preserves funded license smoothly. |
@@ -149,7 +149,7 @@ $$\text{Drawdown \%} = \frac{\text{Live Equity} - \text{Initial Balance}}{\text{
 ```bash
 # In .env or GitHub Actions Secrets:
 RISK_MODE=safeboost           # "safeboost" (default), "dynamic_rank3", or "flat" (fixed RISK_PCT)
-ACCOUNT_STAGE=EVALUATION      # "EVALUATION" (1.00%/0.60%/0.30%/0.15%) or "FUNDED" (0.75%/0.50%/0.25%/0.15%)
+ACCOUNT_STAGE=EVALUATION      # "EVALUATION" (1.50%/0.75%/0.40%/0.15%) or "FUNDED" (0.75%/0.50%/0.25%/0.15%)
 INITIAL_BALANCE=5000.0        # Initial starting account tier (auto-inferred from live equity if omitted)
 ```
 

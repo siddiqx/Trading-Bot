@@ -584,7 +584,7 @@ This document tracks verified defects, architectural discrepancies, and security
 * **Remediations Implemented:**
   - Persisted `be_activated_at` upon BE lock across Python & Worker; bars strictly prior to `be_activated_at` evaluate against initial `22.0p` SL in both main loop and broker reconciliation, and closed broker positions skip BE amendment cleanly.
   - Added fast Edge Option A BE monitoring (`fetchCompleted15MBars`), KV `be_active`/`be_activated_at`/`be_alert_sent` merge guards in `sync_trades`, and `exit_alert_sent: true` persistence in `autoResolveTrade`.
-  - Enabled Clean Hours `[7, 11, 12, 15, 16]` UTC and SafeBoost 4-tier default (`RISK_MODE=safeboost`, removed stale `RISK_PCT` GitHub secret), with isolated manual tier inference in `format_alert_message` and `/update`.
+  - Updated Clean-3 Hours `[7, 15, 16]` UTC, calibrated Option A BE (`+28.0p -> +2.0p`), and SafeBoost Anti-Stall Eval tiers (`1.50% → 0.75% @ -3.5% → 0.40% @ -5.0% → 0.15% @ -6.5%`; `RISK_MODE=safeboost`, stale `RISK_PCT` GitHub secret removed), with isolated manual tier inference & IEEE-754 boundary rounding in `format_alert_message` and `/update`.
 
 
 

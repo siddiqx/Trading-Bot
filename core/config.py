@@ -110,11 +110,11 @@ VOLATILITY_CUSHION_TIER2_R: float = 1.50       # At +1.5R (+33.0 pips), advance 
 VOLATILITY_CUSHION_TIER2_SL_PIPS: float = -11.0 # Lock in +11.0 pips (+0.5R guaranteed profit)
 VOLATILITY_CUSHION_RUNNER_TP_PIPS: float = 44.0 # Extended runner TP (+2.0R)
 
-# Option A: Institutional Bar-Close Break-Even Lock (+80.8% prop pass rate vs 71.7% baseline)
-# Advances Stop Loss to entry ± 1.5 pips ONLY after a completed 15M candle closes >= +25.0 pips in profit.
+# Option A: Institutional Bar-Close Break-Even Lock
+# Advances Stop Loss to entry ± 2.0 pips ONLY after a completed 15M candle closes >= +28.0 pips in profit.
 BAR_CLOSE_BE_ENABLED: bool = os.getenv("BAR_CLOSE_BE_ENABLED", "true").lower() in ("true", "1", "yes")
-BAR_CLOSE_BE_TRIGGER_PIPS: float = float(os.getenv("BAR_CLOSE_BE_TRIGGER_PIPS", "25.0"))
-BAR_CLOSE_BE_LOCK_PIPS: float = float(os.getenv("BAR_CLOSE_BE_LOCK_PIPS", "1.5"))
+BAR_CLOSE_BE_TRIGGER_PIPS: float = float(os.getenv("BAR_CLOSE_BE_TRIGGER_PIPS", "28.0"))
+BAR_CLOSE_BE_LOCK_PIPS: float = float(os.getenv("BAR_CLOSE_BE_LOCK_PIPS", "2.0"))
 
 # Economic News Filter Parameters (Forex Factory Real-Time Calendar)
 NEWS_FILTER_ENABLED: bool = True
@@ -161,9 +161,9 @@ DEFAULT_MAX_LOT: float = 100.0            # Institutional max lot ceiling
 # ==============================================================================
 # 4. PAIR SPECIFICATIONS AND INSTITUTIONAL KILLZONE HOURS (UTC)
 # ==============================================================================
-# Clean Institutional Volume Hours (UTC): excludes 06:00 (early chop), 08:00 (London open whipsaw: -19.2R),
-# 09:00 (mid-morning chop: -7.3R), 10:00 (pre-lunch lull), 13:00 (US macro spike: -7.5R), 14:00 (US open), 17:00 (post-Fix)
-INSTITUTIONAL_HOURS: List[int] = [7, 11, 12, 15, 16]
+# Clean-3 Institutional Volume Hours (UTC): concentrates execution into 07:00 London open & 15:00-16:00 NY session,
+# excluding 11:00 (-23.8R) and 12:00 (-14.7R) midday transition chop along with 06, 08, 09, 10, 13, 14, 17 UTC
+INSTITUTIONAL_HOURS: List[int] = [7, 15, 16]
 
 PAIR_CONFIGS: Dict[str, Dict[str, Any]] = {
     "EURUSD": {
@@ -257,7 +257,7 @@ DAILY_LOSS_CIRCUIT_BREAKER_COUNT: int = 2
 DAILY_LOSS_CIRCUIT_BREAKER_PCT: float = 1.0
 FRIDAY_ENTRY_CUTOFF_HOUR_UTC: int = 0   # Prohibits fresh Friday entries (eliminates Friday chop & 48h weekend holding risk)
 MONDAY_ENTRY_START_HOUR_UTC: int = 7   # Matches INSTITUTIONAL_HOURS start (07:00 UTC; avoids 06:00 UTC negative expectancy)
-MONDAY_ENTRY_CUTOFF_HOUR_UTC: int = 14 # Permits Monday London + NY open overlap (07:00–13:59 UTC), blocks late NY drift (15:00–16:00 UTC)
+MONDAY_ENTRY_CUTOFF_HOUR_UTC: int = 14 # Permits Monday London open overlap (07:00 UTC under Clean-3), blocks late NY drift (15:00–16:00 UTC)
 
 # Prop Firm Multi-Tier Risk Guardrails (ROP-03)
 FIRM_DAILY_LOSS_LIMIT_PCT: float = float(os.getenv("FIRM_DAILY_LOSS_LIMIT_PCT", "5.0"))
@@ -290,12 +290,12 @@ PROP_STANDARD_TIER_BALANCES: Tuple[float, ...] = (
 )
 
 # SafeBoost 4-Tier Drawdown-Gated Risk Sizing (Active Default):
-# Evaluation: 1.00% (>= -2.5% DD) -> 0.60% (-2.5%..-4.5%) -> 0.30% (-4.5%..-6.5%) -> 0.15% (< -6.5% DD)
+# Evaluation: 1.50% (>= -3.5% DD) -> 0.75% (-3.5%..-5.0%) -> 0.40% (-5.0%..-6.5%) -> 0.15% (< -6.5% DD)
 # Funded:     0.75% (>= -2.5% DD) -> 0.50% (-2.5%..-5.0%) -> 0.25% (-5.0%..-7.0%) -> 0.15% (< -7.0% DD)
 SAFEBOOST_EVAL_TIERS: Tuple[Tuple[float, float, str], ...] = (
-    (-2.5, 1.00, "EVAL_SAFEBOOST"),
-    (-4.5, 0.60, "EVAL_CAUTION"),
-    (-6.5, 0.30, "EVAL_DEFENSE"),
+    (-3.5, 1.50, "EVAL_SAFEBOOST"),
+    (-5.0, 0.75, "EVAL_CAUTION"),
+    (-6.5, 0.40, "EVAL_DEFENSE"),
     (float("-inf"), 0.15, "EVAL_CRASH_GUARD"),
 )
 SAFEBOOST_FUNDED_TIERS: Tuple[Tuple[float, float, str], ...] = (
@@ -359,7 +359,7 @@ def resolve_safeboost_risk_pct(
 ) -> Tuple[float, Dict[str, Any]]:
     """Compute SafeBoost 4-tier anti-ruin risk % and diagnostic metadata."""
     base_bal = infer_prop_initial_balance(current_equity, initial_balance)
-    dd_pct = ((current_equity - base_bal) / base_bal) * 100.0 if base_bal > 0.0 else 0.0
+    dd_pct = round(((current_equity - base_bal) / base_bal) * 100.0, 6) if base_bal > 0.0 else 0.0
 
     raw_stage = str(account_stage or ACCOUNT_STAGE_DEFAULT).strip().upper()
     if raw_stage in ("FUNDED", "LIVE", "PAYOUT"):
@@ -393,7 +393,7 @@ def resolve_rank3_risk_pct(
 ) -> Tuple[float, Dict[str, Any]]:
     """Compute Rank 3 Phase-Asymmetric Drawdown-Gated Risk % and diagnostic metadata."""
     base_bal = infer_prop_initial_balance(current_equity, initial_balance)
-    dd_pct = ((current_equity - base_bal) / base_bal) * 100.0 if base_bal > 0.0 else 0.0
+    dd_pct = round(((current_equity - base_bal) / base_bal) * 100.0, 6) if base_bal > 0.0 else 0.0
 
     raw_stage = str(account_stage or ACCOUNT_STAGE_DEFAULT).strip().upper()
     if raw_stage in ("FUNDED", "LIVE", "PAYOUT"):

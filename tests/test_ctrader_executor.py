@@ -1733,25 +1733,25 @@ def test_default_risk_mode_is_safeboost_4tier(monkeypatch):
     assert RISK_MODE_DEFAULT == "safeboost"
     assert CANONICAL_STOP_LOSS_PIPS == 22.0
 
-    # EVALUATION 4-tier thresholds on $5,000 initial:
+    # EVALUATION 4-tier thresholds on $5,000 initial: 1.50% (>= -3.5%) / 0.75% (@ -3.5%) / 0.40% (@ -5.0%) / 0.15% (@ -6.5%)
     risk_pct, meta = resolve_effective_risk_pct(current_equity=5000.0)
     assert meta["mode"] == "safeboost" and meta["tier"] == "EVAL_SAFEBOOST" and meta["stage"] == "EVALUATION"
-    assert risk_pct == 1.00
-    assert calculate_position_size(5000.0, risk_pct, CANONICAL_STOP_LOSS_PIPS, "EURUSD") == 0.22
+    assert risk_pct == 1.50
+    assert calculate_position_size(5000.0, risk_pct, CANONICAL_STOP_LOSS_PIPS, "EURUSD") == 0.34
 
-    # >= -2.5% ($4,875) -> 1.00% | -2.5% > DD >= -4.5% ($4,775) -> 0.60%
-    p, m = resolve_effective_risk_pct(current_equity=4875.0)
-    assert p == 1.00 and m["tier"] == "EVAL_SAFEBOOST"
-    p, m = resolve_effective_risk_pct(current_equity=4874.0)
-    assert p == 0.60 and m["tier"] == "EVAL_CAUTION"
-    p, m = resolve_effective_risk_pct(current_equity=4775.0)
-    assert p == 0.60 and m["tier"] == "EVAL_CAUTION"
+    # >= -3.5% ($4,825) -> 1.50% | -3.5% > DD >= -5.0% ($4,750) -> 0.75%
+    p, m = resolve_effective_risk_pct(current_equity=4825.0)
+    assert p == 1.50 and m["tier"] == "EVAL_SAFEBOOST"
+    p, m = resolve_effective_risk_pct(current_equity=4824.0)
+    assert p == 0.75 and m["tier"] == "EVAL_CAUTION"
+    p, m = resolve_effective_risk_pct(current_equity=4750.0)
+    assert p == 0.75 and m["tier"] == "EVAL_CAUTION"
 
-    # -4.5% > DD >= -6.5% ($4,675) -> 0.30% | < -6.5% ($4,674) -> 0.15%
-    p, m = resolve_effective_risk_pct(current_equity=4774.0)
-    assert p == 0.30 and m["tier"] == "EVAL_DEFENSE"
+    # -5.0% > DD >= -6.5% ($4,675) -> 0.40% | < -6.5% ($4,674) -> 0.15%
+    p, m = resolve_effective_risk_pct(current_equity=4749.0)
+    assert p == 0.40 and m["tier"] == "EVAL_DEFENSE"
     p, m = resolve_effective_risk_pct(current_equity=4675.0)
-    assert p == 0.30 and m["tier"] == "EVAL_DEFENSE"
+    assert p == 0.40 and m["tier"] == "EVAL_DEFENSE"
     p, m = resolve_effective_risk_pct(current_equity=4674.0)
     assert p == 0.15 and m["tier"] == "EVAL_CRASH_GUARD"
 
@@ -1771,7 +1771,7 @@ def test_default_risk_mode_is_safeboost_4tier(monkeypatch):
     monkeypatch.setenv("RISK_PCT", "0.75")
     monkeypatch.setenv("ACCOUNT_STAGE", "EVALUATION")
     risk_sb_override, meta_sb_override = resolve_effective_risk_pct(current_equity=5000.0)
-    assert risk_sb_override == 1.00 and meta_sb_override["mode"] == "safeboost"
+    assert risk_sb_override == 1.50 and meta_sb_override["mode"] == "safeboost"
 
     # Explicit flat override still resolves 0.75% cleanly
     monkeypatch.delenv("RISK_PCT", raising=False)

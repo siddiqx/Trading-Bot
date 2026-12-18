@@ -73,7 +73,7 @@ $$Z_c[t] = \frac{R_c[t] - \mu_{c, 200}[t]}{\sigma_{c, 200}[t] + \epsilon}$$
 ## 3. Signal Generation & Precision Execution Rules
 
 ### Forex Signal Trigger Conditions (15M Closed Candle)
-Surveillance evaluates completed 15M candle bars strictly during Clean Institutional Volume Hours (`[7, 11, 12, 15, 16]` UTC; excluding toxic `08:00`, `09:00`, `10:00`, `13:00`, `14:00` open/chop windows):
+Surveillance evaluates completed 15M candle bars strictly during Clean-3 Institutional Volume Hours (`[7, 15, 16]` UTC; excluding toxic `08:00`, `09:00`, `10:00`, `11:00`, `12:00`, `13:00`, `14:00` open/midday/chop windows):
 1. **Macro Flow Direction ($|D| \ge 1.75\sigma$):**
    - Long Bias: $D(A/B) \ge +1.75\sigma$ (Base accumulation / Quote distribution).
    - Short Bias: $D(A/B) \le -1.75\sigma$ (Base distribution / Quote accumulation).
@@ -110,7 +110,7 @@ $$\text{SL} = \text{clamp}\Big(\text{SL}_{\text{Floor}}, \, \text{SL}_{\text{Cap
 ### Calibrated Take Profit & Dynamic Target Expansion
 - **Canonical Take Profit:** $1:1.50$ to $1:1.59$ Risk-to-Reward ratio ($33.0 - 35.0$ pips Forex, $\$30.00 - \$52.50$/oz Gold).
 - **Dynamic Target Expansion (Option 1):** When pairwise divergence reaches extreme institutional flow ($|D| \ge 2.50\sigma$), the profit target expands automatically from $1:1.50\text{R}$ to $1:1.75\text{R}$ (`EXPANDED_TAKE_PROFIT_RR = 1.75`). This allows winning trades riding heavy momentum to capture additional alpha before reversing.
-- **Bar-Close Break-Even Protection (Option A — Active Default):** Once a completed 15M candle closes $\ge +25.0\text{ pips}$ in profit (`BAR_CLOSE_BE_ENABLED = true`, `BAR_CLOSE_BE_TRIGGER_PIPS = 25.0`), Stop Loss automatically advances to `entry ± 1.5p` (`BAR_CLOSE_BE_LOCK_PIPS = 1.5`) via native cTrader SL amendment, covering spread/commission and eliminating post-`+25p` `-1.00R` reversals (`80.8%` rolling prop challenge pass rate vs `71.7%` baseline).
+- **Bar-Close Break-Even Protection (Option A — Active Default):** Once a completed 15M candle closes $\ge +28.0\text{ pips}$ in profit (`BAR_CLOSE_BE_ENABLED = true`, `BAR_CLOSE_BE_TRIGGER_PIPS = 28.0`), Stop Loss automatically advances to `entry ± 2.0p` (`BAR_CLOSE_BE_LOCK_PIPS = 2.0`) via native cTrader SL amendment, covering spread/commission and eliminating post-`+28p` `-1.00R` reversals without prematurely clipping `+25p` winners.
 - **Volatility Cushion Trailing (`VOLATILITY_CUSHION_ENABLED = false`):** Legacy multi-tier intra-bar trailing disabled in favor of Option A Bar-Close Break-Even.
 - **Pessimistic Stop Loss Priority:** If an intra-candle spike touches both Stop Loss and Take Profit, Stop Loss takes absolute precedence (**LOSS**).
 - **Macro 48-Hour Timeout:** Positions held $\ge 48$ hours without hitting TP or SL are closed at market to free capital.
@@ -119,9 +119,9 @@ $$\text{SL} = \text{clamp}\Big(\text{SL}_{\text{Floor}}, \, \text{SL}_{\text{Cap
 
 ## 5. Portfolio Risk Controls & Prop Firm Safeguards
 
-1. **Reference Equity Account:** $\$5,000.00\text{ USD}$ reference equity (scalable to $\$25k, \$50k, \$100k$).
+1. **Reference Equity Account:** $\$5,000.00\text{ USD}$ reference equity (scalable to $\$2.5k, \$25k, \$50k, \$100k$).
 2. **Nominal Risk Allocation (SafeBoost 4-Tier Default — `RISK_MODE=safeboost`):**
-   - **Evaluation Stage:** `1.00%` above `-2.5%` DD → `0.60%` (`-2.5%` to `-4.5%` DD) → `0.30%` (`-4.5%` to `-6.5%` DD) → `0.15%` below `-6.5%` DD (provides ~22 net losses of anti-ruin runway without slowing healthy months).
+   - **Evaluation Stage:** `1.50%` above `-3.5%` DD → `0.75%` (`-3.5%` to `-5.0%` DD) → `0.40%` (`-5.0%` to `-6.5%` DD) → `0.15%` below `-6.5%` DD (maximizes challenge velocity while keeping `0.0%` historical 180-day static breaches).
    - **Funded Stage:** `0.75%` above `-2.5%` DD → `0.50%` (`-2.5%` to `-5.0%` DD) → `0.25%` (`-5.0%` to `-7.0%` DD) → `0.15%` below `-7.0%` DD.
    - Legacy `dynamic_rank3` (`1.25%/0.75%/0.40%`) and `flat` (`RISK_PCT=0.75%`) modes remain selectable via `RISK_MODE`.
 3. **Position Sizing Formula:**

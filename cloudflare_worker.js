@@ -172,12 +172,12 @@ const CANONICAL_TP_PIPS = 35.0;
 const CANONICAL_RR = 1.59;
 
 const PAIR_SCHEDULES = {
-  "EURUSD": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 11, 12, 15, 16] },
-  "USDCHF": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 11, 12, 15, 16] },
-  "AUDUSD": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 11, 12, 15, 16] },
-  "USDCAD": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 11, 12, 15, 16] },
-  "USDJPY": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 11, 12, 15, 16] },
-  "GBPUSD": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 11, 12, 15, 16] },
+  "EURUSD": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 15, 16] },
+  "USDCHF": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 15, 16] },
+  "AUDUSD": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 15, 16] },
+  "USDCAD": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 15, 16] },
+  "USDJPY": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 15, 16] },
+  "GBPUSD": { sl_pips: 22.0, tp_rr: 1.59, bank_pct: 0.0, hours: [7, 15, 16] },
   "XAUUSD": { sl_pips: 250.0, tp_rr: 1.50, bank_pct: 0.0, hours: [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] }
 };
 const _OLD_PAIR_SCHEDULES = {
@@ -912,18 +912,18 @@ async function runActiveTradeChecks(env) {
           !t.cushion_stage &&
           t.opened_at
         ) {
-          // Option A Fast Edge Monitor: Detect completed 15M candle close >= +25.0p immediately on Worker cron
+          // Option A Fast Edge Monitor: Detect completed 15M candle close >= +28.0p immediately on Worker cron
           const openedMs = Date.parse(t.opened_at);
           if (!isNaN(openedMs)) {
             const bars = await fetchCompleted15MBars(asset);
             const triggerBar = bars.find(b => {
               if (b.openMs < openedMs) return false;
               const favPips = (isLong ? (b.close - t.entry) : (t.entry - b.close)) / pipVal;
-              return favPips >= 25.0;
+              return favPips >= 28.0;
             });
             if (triggerBar) {
               const favClosePips = (isLong ? (triggerBar.close - t.entry) : (t.entry - triggerBar.close)) / pipVal;
-              const newSL = Number((isLong ? (t.entry + 1.5 * pipVal) : (t.entry - 1.5 * pipVal)).toFixed(digits));
+              const newSL = Number((isLong ? (t.entry + 2.0 * pipVal) : (t.entry - 2.0 * pipVal)).toFixed(digits));
               const rawPosId = t.ctrader_position_id || (t.ctrader_receipt && t.ctrader_receipt.position_id);
               const hasBrokerPosition = !!(rawPosId && String(rawPosId) !== "9990001");
               const tradeId = t.trade_id || `${symbol}_${t.opened_at}`;
@@ -937,7 +937,7 @@ async function runActiveTradeChecks(env) {
               if (!hasBrokerPosition) {
                 t.stop_loss = newSL;
                 t.be_active = true;
-                t.be_lock_pips = 1.5;
+                t.be_lock_pips = 2.0;
                 t.be_activated_at = new Date(triggerBar.openMs + 900000).toISOString();
               }
               ledger.active[symbol] = t;
@@ -949,15 +949,15 @@ async function runActiveTradeChecks(env) {
               if (!alreadyBeAlerted) {
                 const syncStatus = hasBrokerPosition
                   ? "⏳ Triggering cTrader SL Sync — Set MT5 SL Now"
-                  : "🔒 Ledger BE Locked (+1.5p)";
+                  : "🔒 Ledger BE Locked (+2.0p)";
                 const beText =
-                  `🛡️ <b>ACTION: SET BREAK-EVEN (+1.5p) · ${t.pair || symbol} ${t.direction}</b>\n` +
+                  `🛡️ <b>ACTION: SET BREAK-EVEN (+2.0p) · ${t.pair || symbol} ${t.direction}</b>\n` +
                   `━━━━━━━━━━━━━━━━━━\n` +
-                  `• <b>15M Bar Close:</b> <code>+${favClosePips.toFixed(1)} pips</code> (≥ +25.0p trigger)\n` +
-                  `• <b>Move MT5 SL To:</b> <code>${newSL.toFixed(digits)}</code> <i>(+1.5 pips BE lock)</i>\n` +
+                  `• <b>15M Bar Close:</b> <code>+${favClosePips.toFixed(1)} pips</code> (≥ +28.0p trigger)\n` +
+                  `• <b>Move MT5 SL To:</b> <code>${newSL.toFixed(digits)}</code> <i>(+2.0 pips BE lock)</i>\n` +
                   `• <b>Execution Sync:</b> <code>${syncStatus}</code>\n` +
                   `━━━━━━━━━━━━━━━━━━\n` +
-                  `🔒 <i>Move Stop Loss to +1.5p now to eliminate -1.00R risk while letting TP run.</i>`;
+                  `🔒 <i>Move Stop Loss to +2.0p now to eliminate -1.00R risk while letting TP run.</i>`;
                 const notifyChatId = getAdminTelegramChatId(env);
                 if (notifyChatId) {
                   const sendBeRes = await sendTelegramMessage(notifyChatId, beText, null, env);
@@ -1207,7 +1207,7 @@ export default {
             const merged = { ...curT, ...inT };
             if (curT.be_active === true && inT.be_active !== true) {
               merged.be_active = true;
-              merged.be_lock_pips = curT.be_lock_pips ?? 1.5;
+              merged.be_lock_pips = curT.be_lock_pips ?? 2.0;
               merged.stop_loss = curT.stop_loss;
               if (curT.be_activated_at) merged.be_activated_at = curT.be_activated_at;
             }
@@ -1715,12 +1715,12 @@ async function handleTelegramUpdate(update, env) {
             }
           }
         }
-        const ddPct = baseBal > 0 ? ((roundedEq - baseBal) / baseBal) * 100.0 : 0.0;
+        const ddPct = baseBal > 0 ? Math.round((((roundedEq - baseBal) / baseBal) * 100.0) * 1e6) / 1e6 : 0.0;
         const stage = String((env && env.ACCOUNT_STAGE) || "EVALUATION").trim().toUpperCase();
         const isFunded = stage === "FUNDED" || stage === "LIVE" || stage === "PAYOUT";
         const sbTiers = isFunded
           ? [[-2.5, 0.75, "FUNDED_NORMAL"], [-5.0, 0.50, "FUNDED_CAUTION"], [-7.0, 0.25, "FUNDED_DEFENSE"], [-Infinity, 0.15, "FUNDED_CRASH_GUARD"]]
-          : [[-2.5, 1.00, "EVAL_SAFEBOOST"], [-4.5, 0.60, "EVAL_CAUTION"], [-6.5, 0.30, "EVAL_DEFENSE"], [-Infinity, 0.15, "EVAL_CRASH_GUARD"]];
+          : [[-3.5, 1.50, "EVAL_SAFEBOOST"], [-5.0, 0.75, "EVAL_CAUTION"], [-6.5, 0.40, "EVAL_DEFENSE"], [-Infinity, 0.15, "EVAL_CRASH_GUARD"]];
         for (const [minDd, pctVal, tName] of sbTiers) {
           if (ddPct >= minDd) { riskPct = pctVal; tierLabel = ` · ${tName}`; break; }
         }
@@ -2125,13 +2125,13 @@ function isOptionBExecutionWindow(nowD) {
   if (day === 5) return { open: false, reason: "Friday Guard", minsLeft, minInBar };
   if (day === 0 || day === 6) return { open: false, reason: "Weekend", minsLeft, minInBar };
   if (day === 1) {
-    const monAllowed = [7, 11, 12];
+    const monAllowed = [7];
     if (hr < 7 || hr >= 14 || !monAllowed.includes(hr)) {
       return { open: false, reason: "Mon Hours Wait", minsLeft, minInBar };
     }
     return { open: true, reason: "", minsLeft, minInBar };
   }
-  const instHours = [7, 11, 12, 15, 16];
+  const instHours = [7, 15, 16];
   if (!instHours.includes(hr)) {
     return { open: false, reason: "Outside Hours", minsLeft, minInBar };
   }
@@ -3075,7 +3075,7 @@ async function sendStrategyMessage(chatId, env = null) {
 ` +
     `• <b>Execution Timeframe:</b> 15-Minute (15M) closed candles
 ` +
-    `• <b>Active Windows:</b> Clean London &amp; NY Windows (07, 11–12, 15–16 UTC; Mon 07, 11–12 UTC)
+    `• <b>Active Windows:</b> Clean-3 London &amp; NY Windows (07, 15–16 UTC; Mon 07 UTC)
 ` +
     `• <b>Confluence Models:</b> 20-EMA Pullbacks & Two-Phase Pullback Rejections
 ` +
@@ -3084,14 +3084,14 @@ async function sendStrategyMessage(chatId, env = null) {
 ` +
     `<b>3. Bar-Close Break-Even &amp; Exit Architecture</b>
 ` +
-    `• <b>Option A Bar-Close BE (+1.5p):</b> Once a completed 15M candle closes ≥ +25.0p in profit, SL automatically advances to entry +1.5p (+0.07R) on cTrader &amp; ledger
+    `• <b>Option A Bar-Close BE (+2.0p):</b> Once a completed 15M candle closes ≥ +28.0p in profit, SL automatically advances to entry +2.0p (+0.09R) on cTrader &amp; ledger
 ` +
-    `• <b>Prop Protection:</b> Prevents +25p winners from reversing into -1.00R losses without choking mid-bar momentum
+    `• <b>Prop Protection:</b> Eliminates post-+28p reversals into -1.00R losses without choking +25p winners short of TP
 
 ` +
     `<b>4. Prop Firm Risk Management</b>
 ` +
-    `• <b>SafeBoost 4-Tier Risk:</b> <code>1.00% → 0.60% @ -2.5% → 0.30% @ -4.5% → 0.15% @ -6.5% DD</code> (Funded: <code>0.75% → 0.50% @ -2.5% → 0.25% @ -5.0% → 0.15% @ -7.0%</code>)
+    `• <b>SafeBoost 4-Tier Risk:</b> <code>1.50% → 0.75% @ -3.5% → 0.40% @ -5.0% → 0.15% @ -6.5% DD</code> (Funded: <code>0.75% → 0.50% @ -2.5% → 0.25% @ -5.0% → 0.15% @ -7.0%</code>)
 ` +
     `• <b>Daily Circuit Breaker:</b> 2-loss lockout (-1.00% daily loss cap)
 ` +

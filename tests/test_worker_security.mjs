@@ -507,7 +507,7 @@ try {
       assert.equal(await kvCmds.get("manual_account_equity"), "2650");
       assert.ok(cmdMessages.some((m) => m.text.includes("Invalid Balance")));
 
-      // SafeBoost dynamic /update check when MANUAL_RISK_PCT is unset ($4,700 -> -6.0% DD on $5,000 -> 0.30% EVAL_DEFENSE -> 0.06 Lots)
+      // SafeBoost dynamic /update check when MANUAL_RISK_PCT is unset ($4,700 -> -6.0% DD on $5,000 -> 0.40% EVAL_DEFENSE -> 0.08 Lots)
       const sbEnv = { ...cmdEnv };
       delete sbEnv.MANUAL_RISK_PCT;
       cmdMessages.length = 0;
@@ -520,7 +520,7 @@ try {
         sbEnv
       );
       assert.equal(rSbUpd.status, 200);
-      assert.ok(cmdMessages.some((m) => m.text.includes("$4,700.00") && m.text.includes("0.30% · EVAL_DEFENSE") && m.text.includes("0.06 Lots")), `Expected SafeBoost 0.30% EVAL_DEFENSE reply, got: ${JSON.stringify(cmdMessages)}`);
+      assert.ok(cmdMessages.some((m) => m.text.includes("$4,700.00") && m.text.includes("0.40% · EVAL_DEFENSE") && m.text.includes("0.08 Lots")), `Expected SafeBoost 0.40% EVAL_DEFENSE reply, got: ${JSON.stringify(cmdMessages)}`);
 
       // /export_trades exposes manual_account_equity (now 4700 -> restore 2650 via /update 2650 for consistency)
       await sendTgCmd("/update 2650");
@@ -540,8 +540,8 @@ try {
         assert.ok(cmdMessages.length >= 1, `Command ${c} sent no reply`);
         if (c === "/strategy") {
           assert.ok(cmdMessages[0].text.includes("Bar-Close Break-Even"), "Expected Option A Bar-Close BE section in /strategy");
-          assert.ok(cmdMessages[0].text.includes("+25.0p") && cmdMessages[0].text.includes("+1.5p"), "Expected +25.0p trigger and +1.5p lock in /strategy");
-          assert.ok(cmdMessages[0].text.includes("07, 11–12, 15–16 UTC"), "Expected Clean Hours in /strategy");
+          assert.ok(cmdMessages[0].text.includes("+28.0p") && cmdMessages[0].text.includes("+2.0p"), "Expected +28.0p trigger and +2.0p lock in /strategy");
+          assert.ok(cmdMessages[0].text.includes("07, 15–16 UTC"), "Expected Clean-3 Hours in /strategy");
           assert.ok(cmdMessages[0].text.includes("SafeBoost 4-Tier Risk"), "Expected SafeBoost 4-Tier in /strategy");
         }
       }
@@ -587,11 +587,11 @@ try {
       };
       try {
         const radarEnv = { ...cmdEnv, TRADE_LEDGER: kvRadar };
-        // 1. Even with active USDCAD LONG + final 2 mins (11:13 UTC), EURUSD SHORT & USDCHF LONG are blocked by USD Slot Full -> NO ⚡ in status lines
-        setMockTime("2026-12-16T11:13:00Z"); // Wednesday 11:13 UTC
+        // 1. Even with active USDCAD LONG + final 2 mins (15:13 UTC), EURUSD SHORT & USDCHF LONG are blocked by USD Slot Full -> NO ⚡ in status lines
+        setMockTime("2026-12-16T15:13:00Z"); // Wednesday 15:13 UTC
         await kvRadar.put("ccrs_radar", JSON.stringify({
           guard: "NORMAL",
-          updated_epoch: Math.floor(Date.parse("2026-12-16T11:10:00Z") / 1000),
+          updated_epoch: Math.floor(Date.parse("2026-12-16T15:10:00Z") / 1000),
           pairs: {
             EURUSD: { d: -2.4, threshold: 1.75, corr_blocked: true, htf_ok: true, cooldown: false },
             USDCHF: { d: 2.3, threshold: 1.75, corr_blocked: false, htf_ok: true, cooldown: false },
@@ -612,12 +612,12 @@ try {
         assert.ok(rTextBlocked.includes("Blocked</b> · USD Slot Full"), `Expected USD Slot Full guard, got:\n${rTextBlocked}`);
         assert.ok(!rTextBlocked.includes("Imminent"), `Must NOT show ⚡ Imminent when USD Slot Full:\n${rTextBlocked}`);
 
-        // 2. Remove active USDCAD LONG: now USDCHF at 11:13 UTC (2m left, HTF OK, live EMA20 rejection) MUST show ⚡ Imminent Buy,
-        //    whereas at 11:05 UTC (10m left) MUST show Setup Forming (no ⚡ Imminent), and at 10:13 UTC MUST show Off-Hours!
+        // 2. Remove active USDCAD LONG: now USDCHF at 15:13 UTC (2m left, HTF OK, live EMA20 rejection) MUST show ⚡ Imminent Buy,
+        //    whereas at 15:05 UTC (10m left) MUST show Setup Forming (no ⚡ Imminent), and at 11:13/12:13/10:13 UTC MUST show Off-Hours!
         await kvRadar.put("active_trades", JSON.stringify({}));
         await kvRadar.put("ccrs_radar", JSON.stringify({
           guard: "NORMAL",
-          updated_epoch: Math.floor(Date.parse("2026-12-16T11:10:00Z") / 1000),
+          updated_epoch: Math.floor(Date.parse("2026-12-16T15:10:00Z") / 1000),
           pairs: {
             EURUSD: { d: -2.4, threshold: 1.75, corr_blocked: false, htf_ok: false, cooldown: false },
             USDCHF: { d: 2.3, threshold: 1.75, corr_blocked: false, htf_ok: true, cooldown: false },
@@ -631,16 +631,16 @@ try {
         assert.ok(rTextImminent.includes("⚡ <b>Imminent Buy</b>"), `Expected ⚡ Imminent Buy when all >90% gates pass:\n${rTextImminent}`);
         assert.ok(rTextImminent.includes("Filtered</b> (100% · HTF/ADX Conflict)"), `Expected HTF conflict filter on EURUSD:\n${rTextImminent}`);
 
-        // Early in candle (11:05 UTC -> 10m left): Setup Forming, NO ⚡ Imminent
-        setMockTime("2026-12-16T11:05:00Z");
+        // Early in candle (15:05 UTC -> 10m left): Setup Forming, NO ⚡ Imminent
+        setMockTime("2026-12-16T15:05:00Z");
         cmdMessages.length = 0;
         await sendRadar(4);
         const rTextEarly = cmdMessages.find((m) => m.text && m.text.includes("MARKET RADAR")).text;
         assert.ok(rTextEarly.includes("Setup Forming"), `Expected Setup Forming when 10m remain:\n${rTextEarly}`);
         assert.ok(!rTextEarly.includes("Imminent"), `Must NOT show ⚡ Imminent with 10m left:\n${rTextEarly}`);
 
-        // Blocked Clean Hours exclusions (08:13 UTC & 13:13 UTC): Off-Hours, NO ⚡ Imminent
-        for (const blockedTs of ["2026-12-16T08:13:00Z", "2026-12-16T13:13:00Z", "2026-12-16T10:13:00Z"]) {
+        // Blocked Clean-3 Hours exclusions (08, 10, 11, 12, 13 UTC): Off-Hours, NO ⚡ Imminent
+        for (const blockedTs of ["2026-12-16T08:13:00Z", "2026-12-16T11:13:00Z", "2026-12-16T12:13:00Z", "2026-12-16T13:13:00Z", "2026-12-16T10:13:00Z"]) {
           setMockTime(blockedTs);
           await kvRadar.put("ccrs_radar", JSON.stringify({
             guard: "NORMAL",
@@ -657,9 +657,9 @@ try {
         globalThis.Date = OrigDateRadar;
       }
 
-      // Option A Bar-Close BE Watchdog Exit: be_active=true + stop_loss=entry+1.5p resolves as BREAK_EVEN (+0.07R)
+      // Option A Bar-Close BE Watchdog Exit: be_active=true + stop_loss=entry+2.0p resolves as BREAK_EVEN (+0.09R)
       const OrigDateBE = globalThis.Date;
-      const beMockTs = Date.parse("2026-12-17T11:10:00Z");
+      const beMockTs = Date.parse("2026-12-17T15:10:00Z");
       globalThis.Date = class extends OrigDateBE {
         constructor(...a) { super(a.length ? a[0] : beMockTs); }
         static now() { return beMockTs; }
@@ -671,7 +671,7 @@ try {
             pair: "AUDUSD",
             direction: "LONG",
             entry: 0.65000,
-            stop_loss: 0.65015, // +1.5p BE lock already active
+            stop_loss: 0.65020, // +2.0p BE lock already active
             take_profit: 0.65350, // +35p
             sl_pips: 22.0,
             tp_pips: 35.0,
@@ -680,7 +680,7 @@ try {
             digits: 5,
             status: "OPEN",
             be_active: true,
-            be_lock_pips: 1.5,
+            be_lock_pips: 2.0,
             opened_at: "2026-12-17T08:00:00Z",
           },
         }),
@@ -691,7 +691,7 @@ try {
       globalThis.fetch = async (url, opts = {}) => {
         const u = String(url);
         if (u.includes("scanner.tradingview.com/forex/scan")) {
-          return new Response(JSON.stringify({ data: [{ s: "FX_IDC:AUDUSD", d: [0.65015] }] }), { status: 200 });
+          return new Response(JSON.stringify({ data: [{ s: "FX_IDC:AUDUSD", d: [0.65020] }] }), { status: 200 });
         }
         if (u.includes("sendMessage") && opts.body) {
           beMessages.push(JSON.parse(opts.body));
@@ -715,8 +715,8 @@ try {
         const completedBE = JSON.parse(await kvBE.get("completed_trades"));
         assert.equal(completedBE.length, 1);
         assert.equal(completedBE[0].outcome, "BREAK_EVEN");
-        assert.equal(completedBE[0].realized_pips, 1.5);
-        assert.equal(completedBE[0].realized_r, 0.07);
+        assert.equal(completedBE[0].realized_pips, 2.0);
+        assert.equal(completedBE[0].realized_r, 0.09);
         assert.equal(completedBE[0].exit_alert_sent, true);
         const exitMsg = beMessages.find((m) => m.text && m.text.includes("BREAK-EVEN EXIT"));
         assert.ok(exitMsg, `Expected BREAK-EVEN EXIT alert, got: ${JSON.stringify(beMessages)}`);
@@ -783,27 +783,27 @@ try {
           TELEGRAM_WEBHOOK_SECRET: "tg-sec",
           WORKER_ADMIN_SECRET: "adm-sec",
         };
-        // 1) Only unclosed 09:30 bar is >= +25p -> NO BE action alert yet
+        // 1) Only unclosed 09:30 bar is >= +28p -> NO BE action alert yet (and completed +26p also ignored)
         let waits = [];
         await worker.scheduled({}, monEnv, { waitUntil: (p) => waits.push(Promise.resolve(p)) });
         await Promise.all(waits);
         assert.equal(beActionMsgs.length, 0);
 
-        // 2) Completed 09:15 bar closed >= +26.0p -> BE alert fires immediately on Columbina Raiden Bot!
+        // 2) Completed 09:15 bar closed >= +28.5p -> BE alert fires immediately on Columbina Raiden Bot!
         yahooBarsPayload = [
-          { ts: Math.floor(Date.parse("2026-12-17T09:15:00Z") / 1000), c: 1.08260 }, // closed at 09:30 <= 09:32
-          { ts: Math.floor(Date.parse("2026-12-17T09:30:00Z") / 1000), c: 1.08280 },
+          { ts: Math.floor(Date.parse("2026-12-17T09:15:00Z") / 1000), c: 1.08285 }, // closed at 09:30 <= 09:32 (+28.5p >= +28.0p)
+          { ts: Math.floor(Date.parse("2026-12-17T09:30:00Z") / 1000), c: 1.08290 },
         ];
         waits = [];
         await worker.scheduled({}, monEnv, { waitUntil: (p) => waits.push(Promise.resolve(p)) });
         await Promise.all(waits);
         assert.equal(beActionMsgs.length, 1);
-        assert.ok(beActionMsgs[0].text.includes("ACTION: SET BREAK-EVEN (+1.5p)"));
-        assert.ok(beActionMsgs[0].text.includes("1.08015"));
+        assert.ok(beActionMsgs[0].text.includes("ACTION: SET BREAK-EVEN (+2.0p)"));
+        assert.ok(beActionMsgs[0].text.includes("1.08020"));
         const activeAfterBE = JSON.parse(await kvBeMon.get("active_trades"));
         assert.equal(activeAfterBE.EURUSD_15M.be_active, true);
         assert.equal(activeAfterBE.EURUSD_15M.be_alert_sent, true);
-        assert.equal(activeAfterBE.EURUSD_15M.stop_loss, 1.08015);
+        assert.equal(activeAfterBE.EURUSD_15M.stop_loss, 1.08020);
 
         // 3) Stale scanner sync with be_active=false must NOT revert KV BE lock or be_alert_sent
         const syncRes = await worker.fetch(
@@ -824,7 +824,7 @@ try {
         const activeAfterSync = JSON.parse(await kvBeMon.get("active_trades"));
         assert.equal(activeAfterSync.EURUSD_15M.be_active, true);
         assert.equal(activeAfterSync.EURUSD_15M.be_alert_sent, true);
-        assert.equal(activeAfterSync.EURUSD_15M.stop_loss, 1.08015);
+        assert.equal(activeAfterSync.EURUSD_15M.stop_loss, 1.08020);
       } finally {
         globalThis.fetch = origFetchBeMon;
         globalThis.Date = OrigDateBeMon;

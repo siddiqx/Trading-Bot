@@ -1361,25 +1361,24 @@ def test_friday_weekend_hold_guard():
 
 
 def test_monday_session_window_guard():
-    """Verifies Monday bounds (07:00-14:00 UTC) and Clean INSTITUTIONAL_HOURS parity."""
+    """Verifies Monday bounds (07:00-14:00 UTC) and Clean-3 INSTITUTIONAL_HOURS parity."""
     from core.config import INSTITUTIONAL_HOURS, MONDAY_ENTRY_START_HOUR_UTC, MONDAY_ENTRY_CUTOFF_HOUR_UTC
 
     assert MONDAY_ENTRY_START_HOUR_UTC == 7
     assert MONDAY_ENTRY_CUTOFF_HOUR_UTC == 14
-    assert INSTITUTIONAL_HOURS == [7, 11, 12, 15, 16]
+    assert INSTITUTIONAL_HOURS == [7, 15, 16]
 
     # Monday 06:00 UTC (pre-London excluded)
     mon_early = datetime(2026, 11, 9, 6, 0, tzinfo=timezone.utc)
     assert mon_early.weekday() == 0
     assert mon_early.hour < MONDAY_ENTRY_START_HOUR_UTC
 
-    # Monday 08:00 & 09:00 UTC excluded under Clean Hours (toxic London open chop)
-    assert 8 not in INSTITUTIONAL_HOURS
-    assert 9 not in INSTITUTIONAL_HOURS
-    assert 13 not in INSTITUTIONAL_HOURS
+    # 08, 09, 11, 12, 13 UTC excluded under Clean-3 Hours
+    for blocked_hr in (8, 9, 11, 12, 13):
+        assert blocked_hr not in INSTITUTIONAL_HOURS
 
-    # Monday 11:00 UTC (London + NY overlap - allowed)
-    mon_london = datetime(2026, 11, 9, 11, 0, tzinfo=timezone.utc)
+    # Monday 07:00 UTC (London open - allowed)
+    mon_london = datetime(2026, 11, 9, 7, 0, tzinfo=timezone.utc)
     assert mon_london.weekday() == 0
     assert MONDAY_ENTRY_START_HOUR_UTC <= mon_london.hour < MONDAY_ENTRY_CUTOFF_HOUR_UTC
     assert mon_london.hour in INSTITUTIONAL_HOURS
@@ -1930,7 +1929,7 @@ def test_scan_pair_timeframe_ccrs_divergence_signal(monkeypatch):
     assert sig["tp_pips"] == round(sig["sl_pips"] * CANONICAL_RISK_REWARD_RATIO, 1)
     assert sig["rr"] == CANONICAL_RISK_REWARD_RATIO
     import market_scanner
-    assert sig["monetary_risk_usd"] <= market_scanner.DEFAULT_ACCOUNT_EQUITY * 0.01
+    assert sig["monetary_risk_usd"] <= market_scanner.DEFAULT_ACCOUNT_EQUITY * 0.015
 
 
 def test_ccrs_alert_message_formatting():
@@ -2415,20 +2414,17 @@ def test_v330_volatility_cushion_trailing(monkeypatch):
 
 
 def test_option_a_bar_close_be_waits_for_15m_close_and_syncs_ctrader(monkeypatch):
-    """Option A BE ignores unclosed/intra-15M bars and locks +1.5p only on completed 15M >= +25.0p close."""
+    """Option A BE ignores unclosed/intra-15M bars and locks +2.0p only on completed 15M >= +28.0p close."""
     from market_scanner import check_active_trades
 
     t_entry = datetime(2026, 12, 17, 10, 0, tzinfo=timezone.utc)
-    # 5m bars inside a single 15M period:
-    # 10:05 (+26.0p -> not 15M boundary), 10:10 (+27.0p -> not 15M boundary), 10:15 (close +26.5p -> completes 10:00..10:15? No: bar timestamp +5m=10:20 -> NOT 15M; wait: bar timestamp 10:10 + 5m = 10:15 -> completes 15M at 10:15!)
-    # Let's test both:
-    # Run 1 (now = 10:14:00): bars at 10:00 (+26.0p), 10:05 (+27.0p), 10:10 (+28.0p, bar_close=10:15 > 10:14 unclosed!) -> NO BE trigger!
+    # Run 1 (now = 10:14:00): bars at 10:00 (+26.0p), 10:05 (+27.0p), 10:10 (+28.5p, bar_close=10:15 > 10:14 unclosed!) -> NO BE trigger!
     df_mid_bar = pd.DataFrame({
         "time": [t_entry, t_entry + timedelta(minutes=5), t_entry + timedelta(minutes=10)],
         "open": [1.08000, 1.08250, 1.08260],
-        "high": [1.08265, 1.08275, 1.08285],
+        "high": [1.08265, 1.08275, 1.08290],
         "low": [1.07990, 1.08240, 1.08250],
-        "close": [1.08260, 1.08270, 1.08280],
+        "close": [1.08260, 1.08270, 1.08285],
         "volume": [100] * 3,
     })
 
@@ -2437,8 +2433,8 @@ def test_option_a_bar_close_be_waits_for_15m_close_and_syncs_ctrader(monkeypatch
     monkeypatch.setattr("market_scanner.is_forex_market_open", lambda *a, **k: True)
     monkeypatch.setattr("market_scanner.VOLATILITY_CUSHION_ENABLED", False)
     monkeypatch.setattr("market_scanner.BAR_CLOSE_BE_ENABLED", True)
-    monkeypatch.setattr("market_scanner.BAR_CLOSE_BE_TRIGGER_PIPS", 25.0)
-    monkeypatch.setattr("market_scanner.BAR_CLOSE_BE_LOCK_PIPS", 1.5)
+    monkeypatch.setattr("market_scanner.BAR_CLOSE_BE_TRIGGER_PIPS", 28.0)
+    monkeypatch.setattr("market_scanner.BAR_CLOSE_BE_LOCK_PIPS", 2.0)
     monkeypatch.setattr("market_scanner.fetch_candles", lambda *a, **k: df_mid_bar)
     monkeypatch.setattr("market_scanner.send_telegram_alert", lambda msg, **k: alerts.append(msg))
     monkeypatch.setattr("market_scanner.broadcast_trade_update", lambda msg, **k: alerts.append(msg) or {"admin_sent": True})
@@ -2485,20 +2481,20 @@ def test_option_a_bar_close_be_waits_for_15m_close_and_syncs_ctrader(monkeypatch
     assert records["active_trades"]["EURUSD"].get("be_active") is not True
     assert records["active_trades"]["EURUSD"]["stop_loss"] == 1.07780
 
-    # Run 2 (now = 10:15:05): 10:10 bar (close at 10:15) completed >= +25.0p -> BE triggers!
+    # Run 2 (now = 10:15:05): 10:10 bar (close at 10:15) completed >= +28.0p -> BE triggers!
     _FakeDT._now = datetime(2026, 12, 17, 10, 15, 5, tzinfo=timezone.utc)
     check_active_trades(records)
     trade = records["active_trades"]["EURUSD"]
     assert trade["be_active"] is True
-    assert trade["be_lock_pips"] == 1.5
+    assert trade["be_lock_pips"] == 2.0
     assert trade["be_alert_sent"] is True
-    assert trade["stop_loss"] == 1.08015  # entry + 1.5p
+    assert trade["stop_loss"] == 1.08020  # entry + 2.0p
     assert trade["sl_pips"] == 22.0       # preserved for R accounting
     assert len(sl_mods) == 1
     assert sl_mods[0]["pos_id"] == 123456
-    assert sl_mods[0]["sl"] == 1.08015
+    assert sl_mods[0]["sl"] == 1.08020
     assert sl_mods[0]["acc_id"] == 999111
-    assert any("ACTION: SET BREAK-EVEN (+1.5p)" in m and "1.08015" in m for m in alerts)
+    assert any("ACTION: SET BREAK-EVEN (+2.0p)" in m and "1.08020" in m for m in alerts)
 
     # Run 3: repeat scan does NOT duplicate BE notification on Columbina Raiden Bot
     check_active_trades(records)
@@ -2513,9 +2509,9 @@ def test_option_a_bar_close_be_defers_when_ctrader_fails_and_retries(monkeypatch
     df_15m = pd.DataFrame({
         "time": [t_entry, t_entry + timedelta(minutes=15)],
         "open": [1.08000, 1.08200],
-        "high": [1.08210, 1.08290],
+        "high": [1.08210, 1.08295],
         "low": [1.07990, 1.08190],
-        "close": [1.08200, 1.08270],  # Bar 1 closes +27.0p
+        "close": [1.08200, 1.08290],  # Bar 1 closes +29.0p (>= +28.0p)
         "volume": [100, 100],
     })
 
@@ -2529,6 +2525,8 @@ def test_option_a_bar_close_be_defers_when_ctrader_fails_and_retries(monkeypatch
     monkeypatch.setattr("market_scanner.is_forex_market_open", lambda *a, **k: True)
     monkeypatch.setattr("market_scanner.VOLATILITY_CUSHION_ENABLED", False)
     monkeypatch.setattr("market_scanner.BAR_CLOSE_BE_ENABLED", True)
+    monkeypatch.setattr("market_scanner.BAR_CLOSE_BE_TRIGGER_PIPS", 28.0)
+    monkeypatch.setattr("market_scanner.BAR_CLOSE_BE_LOCK_PIPS", 2.0)
     alerts = []
     monkeypatch.setattr("market_scanner.fetch_candles", lambda *a, **k: df_15m)
     monkeypatch.setattr("market_scanner.send_telegram_alert", lambda *a, **k: None)
@@ -2572,28 +2570,28 @@ def test_option_a_bar_close_be_defers_when_ctrader_fails_and_retries(monkeypatch
     # Operator still gets notified right away on Columbina Raiden Bot to move MT5 SL
     assert records["active_trades"]["EURUSD"]["be_alert_sent"] is True
     assert len(alerts) == 1
-    assert "ACTION: SET BREAK-EVEN (+1.5p)" in alerts[0]
+    assert "ACTION: SET BREAK-EVEN (+2.0p)" in alerts[0]
 
     # Once broker confirms amendment, BE commits cleanly without duplicate alert
     mod_status["status"] = "AMENDED"
     check_active_trades(records)
     assert records["active_trades"]["EURUSD"]["be_active"] is True
-    assert records["active_trades"]["EURUSD"]["stop_loss"] == 1.08015
+    assert records["active_trades"]["EURUSD"]["stop_loss"] == 1.08020
     assert len(alerts) == 1
 
 
 def test_option_a_be_sl_hit_resolves_as_break_even_not_loss(monkeypatch):
-    """When an active trade with be_active=True hits its +1.5p SL, record outcome='BREAK_EVEN' (+0.07R)."""
+    """When an active trade with be_active=True hits its +2.0p SL, record outcome='BREAK_EVEN' (+0.09R)."""
     from market_scanner import check_active_trades
 
     t_entry = datetime(2026, 12, 17, 10, 0, tzinfo=timezone.utc)
-    # Single completed 15M bar retracing down to touch BE stop_loss (1.08015) after TP wasn't reached
+    # Single completed 15M bar retracing down to touch BE stop_loss (1.08020) after TP wasn't reached
     df_hit_be = pd.DataFrame({
         "time": [t_entry, t_entry + timedelta(minutes=15)],
-        "open": [1.08260, 1.08150],
-        "high": [1.08280, 1.08160],
-        "low": [1.08140, 1.08010],   # touches 1.08015 BE SL
-        "close": [1.08150, 1.08020],
+        "open": [1.08290, 1.08150],
+        "high": [1.08295, 1.08160],
+        "low": [1.08140, 1.08015],   # touches 1.08020 BE SL
+        "close": [1.08150, 1.08025],
         "volume": [100, 100],
     })
 
@@ -2624,7 +2622,7 @@ def test_option_a_be_sl_hit_resolves_as_break_even_not_loss(monkeypatch):
                 "direction": "LONG",
                 "timeframe": "15M",
                 "entry": 1.08000,
-                "stop_loss": 1.08015,
+                "stop_loss": 1.08020,
                 "take_profit": 1.08350,
                 "sl_pips": 22.0,
                 "tp_pips": 35.0,
@@ -2634,7 +2632,7 @@ def test_option_a_be_sl_hit_resolves_as_break_even_not_loss(monkeypatch):
                 "opened_at": t_entry.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "status": "OPEN",
                 "be_active": True,
-                "be_lock_pips": 1.5,
+                "be_lock_pips": 2.0,
             }
         },
         "completed_trades": [],
@@ -2645,19 +2643,19 @@ def test_option_a_be_sl_hit_resolves_as_break_even_not_loss(monkeypatch):
     assert len(records["completed_trades"]) == 1
     done = records["completed_trades"][0]
     assert done["outcome"] == "BREAK_EVEN"
-    assert done["realized_pips"] == 1.5
-    assert done["realized_r"] == 0.07
+    assert done["realized_pips"] == 2.0
+    assert done["realized_r"] == 0.09
     assert any("BREAK-EVEN EXIT" in m for m in alerts)
 
 
 def test_option_a_alert_message_displays_bar_close_be_lock(monkeypatch):
-    """format_alert_message displays Option A Bar-Close BE Lock (+25.0p Close -> +1.5p)."""
+    """format_alert_message displays Option A Bar-Close BE Lock (+28.0p Close -> +2.0p)."""
     import market_scanner
 
     monkeypatch.setattr("market_scanner.VOLATILITY_CUSHION_ENABLED", False)
     monkeypatch.setattr("market_scanner.BAR_CLOSE_BE_ENABLED", True)
-    monkeypatch.setattr("market_scanner.BAR_CLOSE_BE_TRIGGER_PIPS", 25.0)
-    monkeypatch.setattr("market_scanner.BAR_CLOSE_BE_LOCK_PIPS", 1.5)
+    monkeypatch.setattr("market_scanner.BAR_CLOSE_BE_TRIGGER_PIPS", 28.0)
+    monkeypatch.setattr("market_scanner.BAR_CLOSE_BE_LOCK_PIPS", 2.0)
 
     signal = {
         "pair": "EURUSD",
@@ -2677,8 +2675,8 @@ def test_option_a_alert_message_displays_bar_close_be_lock(monkeypatch):
         "manual_account_equity": 2500.0,
     }
     msg = market_scanner.format_alert_message(signal)
-    assert "BE Lock (+25.0p Close):" in msg
-    assert "Move SL to +1.5p after 15M close" in msg
+    assert "BE Lock (+28.0p Close):" in msg
+    assert "Move SL to +2.0p after 15M close" in msg
 
 
 def test_check_active_trades_pending_cancel(monkeypatch):
@@ -3328,7 +3326,7 @@ def test_format_alert_message_manual_2500_overlay_and_clean_prices(monkeypatch):
     assert "Macro Flow" not in msg_kv
     assert "Broker Client" not in msg_kv
 
-    # When MANUAL_RISK_PCT is unset, SafeBoost 4-tier resolves dynamic DD-gated risk on manual equity ($4,700 -> -6.0% on $5k -> 0.30% EVAL_DEFENSE)
+    # When MANUAL_RISK_PCT is unset, SafeBoost 4-tier resolves dynamic DD-gated risk on manual equity ($4,700 -> -6.0% on $5k -> 0.40% EVAL_DEFENSE)
     # Even if CI sets INITIAL_BALANCE=5000.0 for cTrader, a $2,500 manual account must NOT miscompute -50% DD!
     monkeypatch.delenv("MANUAL_RISK_PCT", raising=False)
     monkeypatch.delenv("RISK_PCT", raising=False)
@@ -3336,13 +3334,13 @@ def test_format_alert_message_manual_2500_overlay_and_clean_prices(monkeypatch):
     monkeypatch.setenv("INITIAL_BALANCE", "5000.0")
     sig_sb_2500 = dict(sig, manual_account_equity=2500.0)
     msg_sb_2500 = ms.format_alert_message(sig_sb_2500)
-    assert "Manual Lot ($2,500):</b> <b>0.11 Lots</b>" in msg_sb_2500
-    assert "1.00% Risk · EVAL_SAFEBOOST" in msg_sb_2500
+    assert "Manual Lot ($2,500):</b> <b>0.17 Lots</b>" in msg_sb_2500
+    assert "1.50% Risk · EVAL_SAFEBOOST" in msg_sb_2500
 
     sig_sb = dict(sig, manual_account_equity=4700.0)
     msg_sb = ms.format_alert_message(sig_sb)
-    assert "Manual Lot ($4,700):</b> <b>0.06 Lots</b>" in msg_sb
-    assert "0.30% Risk · EVAL_DEFENSE" in msg_sb
+    assert "Manual Lot ($4,700):</b> <b>0.08 Lots</b>" in msg_sb
+    assert "0.40% Risk · EVAL_DEFENSE" in msg_sb
 
 
 def test_load_state_normalizes_missing_alerted_signals(monkeypatch, tmp_path):
