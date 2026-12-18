@@ -825,6 +825,49 @@ try {
         assert.equal(activeAfterSync.EURUSD_15M.be_active, true);
         assert.equal(activeAfterSync.EURUSD_15M.be_alert_sent, true);
         assert.equal(activeAfterSync.EURUSD_15M.stop_loss, 1.08020);
+
+        // Option B /update & /strategy checks ($2,500 Eval @ -4.80% DD = $2,380 -> Option B A+ Recovery)
+        const optBMsgs = [];
+        const origFetchOptB = globalThis.fetch;
+        globalThis.fetch = async (url, opts = {}) => {
+          if (String(url).includes("sendMessage") && opts.body) {
+            optBMsgs.push(JSON.parse(opts.body));
+          }
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        };
+        try {
+          const optBEnv = {
+            ...cmdEnv,
+            TRADE_LEDGER: makeMockKV({}),
+            INITIAL_BALANCE: "2500",
+          };
+          delete optBEnv.MANUAL_RISK_PCT;
+          delete optBEnv.RISK_MODE;
+          await worker.fetch(
+            new Request("https://worker.example.com/", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "tg-sec" },
+              body: JSON.stringify({ update_id: 901, message: { chat: { id: 8142877259, type: "private" }, from: { id: 8142877259 }, text: "/update 2380" } }),
+            }),
+            optBEnv
+          );
+          await worker.fetch(
+            new Request("https://worker.example.com/", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "tg-sec" },
+              body: JSON.stringify({ update_id: 902, message: { chat: { id: 8142877259, type: "private" }, from: { id: 8142877259 }, text: "/strategy" } }),
+            }),
+            optBEnv
+          );
+          const updText = optBMsgs.find((m) => m.text && m.text.includes("MANUAL BALANCE UPDATED")).text;
+          assert.ok(updText.includes("Option B Recovery (DD -4.80%)"), `Expected Option B note, got:\n${updText}`);
+          assert.ok(updText.includes("A+ CLEAR TREND ONLY"), `Expected A+ badge, got:\n${updText}`);
+          assert.ok(updText.includes("1.50% · EVAL_APLUS_RECOVERY"), `Expected EVAL_APLUS_RECOVERY, got:\n${updText}`);
+          const stratText = optBMsgs.find((m) => m.text && m.text.includes("SAFEBOOST") || (m.text && m.text.includes("SafeBoost 4-Tier Risk"))).text;
+          assert.ok(stratText.includes("Option B Recovery"), `Expected Option B in /strategy, got:\n${stratText}`);
+        } finally {
+          globalThis.fetch = origFetchOptB;
+        }
       } finally {
         globalThis.fetch = origFetchBeMon;
         globalThis.Date = OrigDateBeMon;

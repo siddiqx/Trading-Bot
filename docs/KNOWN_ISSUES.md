@@ -596,6 +596,16 @@ This document tracks verified defects, architectural discrepancies, and security
 * **Root Cause:** `.github/workflows/scanner.yml` exports unset secrets as empty strings (`RISK_PCT: ${{ secrets.RISK_PCT || '' }}`), so `float(os.environ.get("RISK_PCT", "0.75"))` evaluated `float("")` and raised `ValueError` at module import.
 * **Remediation:** Added centralized `env_float()` and `env_int()` helpers in `core/config.py` that treat blank/whitespace-only environment variables identically to unset variables across all modules and fallbacks, plus added `test_blank_ci_env_vars_do_not_crash_config_or_scanner` regression coverage.
 
+---
+
+### FEATURE-OPT-04: Option B Quality-Gated Recovery & `🔥 A+ CLEAR TREND` Setup Tagging (`2026-12-18`)
+
+* **Scope:** Eliminate prolonged SafeBoost drawdown slog during Evaluation without sacrificing `0.0%` breach protection (`core/config.py`, `core/ctrader_executor.py`, `market_scanner.py`, `cloudflare_worker.js`).
+* **Rules:**
+  - `A+` qualification (`is_aplus=True`, `setup_grade="A_PLUS"`, Telegram badge `🔥 A+ CLEAR TREND`): `close_time.hour in (7, 16)` UTC, `20-EMA` pullback rejection (`tested_ema`), `15M Strict` (`bullish_trend`/`bearish_trend`), `1H Aligned`, and `4H Soft Aligned` (`allow_extreme_override=False` — no `|D| >= 2.50σ` override).
+  - Below `-3.5%` Evaluation DD (`APLUS_RECOVERY_ENABLED=true`): Non-A+ trades stand by (`is_aplus_recovery_standby`), while `A+` trades execute via `SAFEBOOST_EVAL_APLUS_TIERS` (`1.50% EVAL_APLUS_RECOVERY` `-3.5%..-5.0%` → `1.00% EVAL_APLUS_DEFENSE` `-5.0%..-6.5%` → `0.15% EVAL_CRASH_GUARD` `< -6.5%`). Funded stage (`FUNDED`/`LIVE`/`PAYOUT`) preserves normal tiers with no standby suppression.
+
+
 
 
 

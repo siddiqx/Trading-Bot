@@ -120,9 +120,12 @@ $$\text{SL} = \text{clamp}\Big(\text{SL}_{\text{Floor}}, \, \text{SL}_{\text{Cap
 ## 5. Portfolio Risk Controls & Prop Firm Safeguards
 
 1. **Reference Equity Account:** $\$5,000.00\text{ USD}$ reference equity (scalable to $\$2.5k, \$25k, \$50k, \$100k$).
-2. **Nominal Risk Allocation (SafeBoost 4-Tier Default — `RISK_MODE=safeboost`):**
-   - **Evaluation Stage:** `1.50%` above `-3.5%` DD → `0.75%` (`-3.5%` to `-5.0%` DD) → `0.40%` (`-5.0%` to `-6.5%` DD) → `0.15%` below `-6.5%` DD (maximizes challenge velocity while keeping `0.0%` historical 180-day static breaches).
-   - **Funded Stage:** `0.75%` above `-2.5%` DD → `0.50%` (`-2.5%` to `-5.0%` DD) → `0.25%` (`-5.0%` to `-7.0%` DD) → `0.15%` below `-7.0%` DD.
+2. **Nominal Risk Allocation (SafeBoost 4-Tier Default & Option B Recovery — `RISK_MODE=safeboost`):**
+   - **Evaluation Stage (Healthy `>= -3.5%` DD):** `1.50%` risk (`EVAL_SAFEBOOST`). All valid Clean-3 trades active; `A+` setups tagged `🔥 A+ CLEAR TREND`.
+   - **Option B Quality-Gated Recovery (Evaluation `< -3.5%` DD, `APLUS_RECOVERY_ENABLED=true`):**
+     - **Standard / Non-A+ Setups (`15:00 UTC`, `PB_2PH`, or 4H conflict):** Stand by (`SkipNonA+`) until DD recovers `>= -3.5%` or an `A+` trade resolves.
+     - **🔥 `A+ CLEAR TREND` Setups (`07/16 UTC` close, `20-EMA` Pullback, `15M Strict` + `1H Aligned` + `4H Soft Aligned` with no `|D| >= 2.50σ` override):** Execute at **`1.50%`** (`-3.5%` to `-5.0%` DD, `EVAL_APLUS_RECOVERY`) → **`1.00%`** (`-5.0%` to `-6.5%` DD, `EVAL_APLUS_DEFENSE`) → **`0.15%`** (`< -6.5%` DD, `EVAL_CRASH_GUARD`).
+   - **Funded Stage:** `0.75%` above `-2.5%` DD → `0.50%` (`-2.5%` to `-5.0%` DD) → `0.25%` (`-5.0%` to `-7.0%` DD) → `0.15%` below `-7.0%` DD (no Non-A+ standby suppression; `🔥 A+ CLEAR TREND` badge preserved).
    - Legacy `dynamic_rank3` (`1.25%/0.75%/0.40%`) and `flat` (`RISK_PCT=0.75%`) modes remain selectable via `RISK_MODE`.
 3. **Position Sizing Formula:**
    $$\text{Lots} = \text{floor}\left(\frac{\text{Live Broker Equity} \times \text{EffectiveRiskPct}}{\text{SL\_Distance} \times \text{UnitCostPerLot}}, \, \text{Step}=0.01\right)$$

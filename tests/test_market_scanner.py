@@ -3446,6 +3446,146 @@ def test_blank_ci_env_vars_do_not_crash_config_or_scanner(monkeypatch):
     importlib.reload(ms)
 
 
+def test_option_b_aplus_qualification_and_badge(monkeypatch):
+    """Verify A+ Clear-Trend qualification (07/16 UTC + EMA20 + 15M strict + 1H + 4H soft without |D| override) & badge."""
+    import market_scanner as ms
+
+    cfg = {"ticker": "EURUSD=X", "pip": 0.0001, "digits": 5, "session_hours": [7, 15, 16]}
+
+    def _build_df(end_open_utc: datetime):
+        times = pd.date_range(end=end_open_utc, periods=60, freq="15min", tz="UTC")
+        closes = [1.0800 + i * 0.0002 for i in range(60)]
+        df = pd.DataFrame({
+            "time": times,
+            "open": closes,
+            "high": [c + 0.0004 for c in closes],
+            "low": [c - 0.0002 for c in closes],
+            "close": closes,
+            "volume": [1000] * 60,
+        })
+        df.loc[59, "open"] = 1.0910
+        df.loc[59, "low"] = 1.0902
+        df.loc[59, "close"] = 1.0920
+        df.loc[59, "high"] = 1.0923
+        return df
+
+    monkeypatch.setenv("PYTEST_CURRENT_TEST", "1")
+    monkeypatch.setattr("market_scanner.is_forex_market_open", lambda *a, **kw: True)
+    monkeypatch.setattr("market_scanner.check_htf_alignment", lambda *a, **kw: (True, "1H Bullish Aligned"))
+    monkeypatch.setattr("market_scanner.check_4h_trend_confluence", lambda *a, **kw: (True, "4H Aligned"))
+    monkeypatch.setattr("market_scanner.get_live_price", lambda *a, **kw: 1.0920)
+
+    # 1. 07:00 UTC closed bar (open 06:45 UTC) + EMA20 + 3-TF -> A+ CLEAR TREND
+    df_07 = _build_df(datetime(2026, 10, 15, 6, 45, tzinfo=timezone.utc))
+    monkeypatch.setattr("market_scanner.fetch_candles", lambda *a, **kw: df_07.copy())
+    ccrs_07 = {"latest_div": {"EURUSD": 2.15}, "prev_div": {"EURUSD": 1.90}, "latest_z": {"EUR": 1.3, "USD": -0.85}, "prev_z": {"EUR": 1.1, "USD": -0.8}}
+    sigs_07 = ms.scan_pair_timeframe("EURUSD", cfg, "15m", {"alerted_signals": []}, ccrs_matrix=ccrs_07)
+    assert len(sigs_07) == 1
+    assert sigs_07[0]["is_aplus"] is True
+    assert sigs_07[0]["setup_grade"] == "A_PLUS"
+    alert_html = ms.format_alert_message(sigs_07[0])
+    assert "A+ CLEAR TREND" in alert_html
+
+    # 2. 15:00 UTC closed bar (open 14:45 UTC) -> Standard (not in APLUS_HOURS (7, 16))
+    df_15 = _build_df(datetime(2026, 10, 15, 14, 45, tzinfo=timezone.utc))
+    monkeypatch.setattr("market_scanner.fetch_candles", lambda *a, **kw: df_15.copy())
+    sigs_15 = ms.scan_pair_timeframe("EURUSD", cfg, "15m", {"alerted_signals": []}, ccrs_matrix=ccrs_07)
+    assert len(sigs_15) == 1
+    assert sigs_15[0]["is_aplus"] is False
+    assert sigs_15[0]["setup_grade"] == "STANDARD"
+
+    # 3. 07:00 UTC with |D|=2.80 (4H overridden for normal execution, but conflicts when allow_extreme_override=False) -> NOT A+
+    def _mock_4h_strict(ticker, is_long, pair_div=0.0, df_1h=None, allow_extreme_override=True):
+        if allow_extreme_override and abs(pair_div) >= 2.50:
+            return True, "Overridden"
+        return False, "4H Bearish Conflict"
+
+    monkeypatch.setattr("market_scanner.fetch_candles", lambda *a, **kw: df_07.copy())
+    monkeypatch.setattr("market_scanner.check_4h_trend_confluence", _mock_4h_strict)
+    ccrs_ext = {"latest_div": {"EURUSD": 2.80}, "prev_div": {"EURUSD": 2.40}, "latest_z": {"EUR": 1.7, "USD": -1.1}, "prev_z": {"EUR": 1.5, "USD": -0.9}}
+    sigs_ext = ms.scan_pair_timeframe("EURUSD", cfg, "15m", {"alerted_signals": []}, ccrs_matrix=ccrs_ext)
+    assert len(sigs_ext) == 1
+    assert sigs_ext[0]["is_aplus"] is False
+
+
+def test_main_option_b_standby_suppresses_non_aplus_and_executes_aplus(monkeypatch, tmp_path):
+    """Verify run_scan_cycle() suppresses Non-A+ signals in Eval DD (< -3.5%) on $2,500 equity while executing A+ at 1.50%."""
+    import market_scanner as ms
+
+    monkeypatch.delenv("RISK_PCT", raising=False)
+    monkeypatch.delenv("RISK_MODE", raising=False)
+    monkeypatch.delenv("ACCOUNT_STAGE", raising=False)
+    monkeypatch.setenv("APLUS_RECOVERY_ENABLED", "true")
+    monkeypatch.setenv("MANUAL_ACCOUNT_EQUITY", "2380.0")
+    monkeypatch.setenv("MANUAL_INITIAL_BALANCE", "2500.0")
+
+    monkeypatch.setattr(ms, "STATE_FILE", str(tmp_path / "state.json"))
+    monkeypatch.setattr(ms, "TRADE_RECORDS_FILE", str(tmp_path / "records.json"))
+    monkeypatch.setattr(ms, "ENABLE_CTRADER_EXECUTION", False)
+    monkeypatch.setattr(ms, "DEFAULT_ACCOUNT_EQUITY", 2380.0)
+    monkeypatch.setattr(ms, "PAIR_CONFIGS", {"EURUSD": {"ticker": "EURUSD=X", "pip": 0.0001, "digits": 5, "session_hours": [7, 15, 16]}})
+    monkeypatch.setattr(ms, "TIMEFRAMES", ["15m"])
+    monkeypatch.setattr(ms, "ensure_telegram_webhook_active", lambda *a, **kw: None)
+    monkeypatch.setattr(ms, "check_and_send_periodic_vip_broadcast", lambda *a, **kw: None)
+    monkeypatch.setattr(ms, "get_ctrader_account_equity", lambda *a, **kw: {"status": "OK", "equity": 2380.0, "balance": 2380.0, "is_trading_allowed": True})
+    monkeypatch.setattr(ms, "get_target_account_ids", lambda *a, **kw: [1])
+    monkeypatch.setattr(ms, "check_daily_circuit_breaker", lambda *a, **kw: (False, "OK"))
+    monkeypatch.setattr(ms, "is_forex_market_open", lambda *a, **kw: True)
+    monkeypatch.setattr(ms, "is_institutional_holiday", lambda *a, **kw: (False, "OK"))
+    monkeypatch.setattr(ms, "compute_ccrs_matrix", lambda *a, **kw: {"latest_div": {"EURUSD": 2.2}, "latest_z": {"EUR": 1.2, "USD": -1.0}, "pair_dfs": {}})
+    monkeypatch.setattr(ms, "reconcile_and_close_orphaned_ctrader_positions", lambda *a, **kw: False)
+    monkeypatch.setattr(ms, "check_active_trades", lambda *a, **kw: False)
+    monkeypatch.setattr(ms, "sync_worker", lambda *a, **kw: True)
+    monkeypatch.setattr(ms, "write_step_summary", lambda *a, **kw: None)
+    monkeypatch.setattr(ms, "execute_multi_account_orders", lambda sig, **kw: [{"status": "SIMULATED_DEMO_FILL", "account_id": 1, "lots": sig["calc_lots"], "risk_pct": sig["risk_pct"], "risk_tier": sig.get("risk_tier")}])
+
+    broadcast_calls = []
+    monkeypatch.setattr(ms, "broadcast_commercial_signal", lambda sig, *a, **kw: (broadcast_calls.append(dict(sig)) or {"tg": True}))
+
+    def _make_sig(is_aplus: bool):
+        return [{
+            "id": f"EURUSD_15M_2026-10-15T07:00:00Z_LONG_CCRS_{int(is_aplus)}",
+            "pair": "EURUSD",
+            "timeframe": "15M",
+            "direction": "LONG",
+            "strategy": ms.STRATEGY_NAME,
+            "strategy_type": "CCRS_DUAL_TF",
+            "setup_name": "15M 20-EMA Equilibrium Pullback Rejection" if is_aplus else "15M Two-Phase Pullback Rejection",
+            "is_aplus": is_aplus,
+            "setup_grade": "A_PLUS" if is_aplus else "STANDARD",
+            "time": "2026-10-15T07:00:00Z",
+            "entry": 1.08500,
+            "stop_loss": 1.08280,
+            "take_profit": 1.08850,
+            "sl_pips": 22.0,
+            "tp_pips": 35.0,
+            "rr": 1.59,
+            "calc_lots": 0.08,
+            "suggested_lots": 0.08,
+            "risk_usd": 17.6,
+            "monetary_risk_usd": 17.6,
+            "risk_pct": 0.75,
+            "account_equity": 2380.0,
+            "divergence": 2.2,
+            "base_currency": "EUR",
+            "quote_currency": "USD",
+        }]
+
+    # 1. Non-A+ at -4.80% DD -> suppressed cleanly
+    monkeypatch.setattr(ms, "scan_pair_timeframe", lambda *a, **kw: _make_sig(False))
+    ms.run_scan_cycle()
+    assert len(broadcast_calls) == 0
+
+    # 2. A+ at -4.80% DD -> executed at 1.50% EVAL_APLUS_RECOVERY!
+    monkeypatch.setattr(ms, "scan_pair_timeframe", lambda *a, **kw: _make_sig(True))
+    ms.run_scan_cycle()
+    assert len(broadcast_calls) == 1
+    assert broadcast_calls[0]["is_aplus"] is True
+    assert broadcast_calls[0]["risk_pct"] == 1.50
+    assert broadcast_calls[0]["risk_tier"] == "EVAL_APLUS_RECOVERY"
+
+
+
 
 
 

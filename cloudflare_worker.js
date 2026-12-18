@@ -1724,6 +1724,20 @@ async function handleTelegramUpdate(update, env) {
         for (const [minDd, pctVal, tName] of sbTiers) {
           if (ddPct >= minDd) { riskPct = pctVal; tierLabel = ` · ${tName}`; break; }
         }
+        var recoveryNote = "";
+        if (!isFunded && ddPct < -3.5) {
+          const apTiers = [[-5.0, 1.50, "EVAL_APLUS_RECOVERY"], [-6.5, 1.00, "EVAL_APLUS_DEFENSE"], [-Infinity, 0.15, "EVAL_CRASH_GUARD"]];
+          let apPct = 0.15;
+          let apTier = "EVAL_CRASH_GUARD";
+          for (const [minDd, pctVal, tName] of apTiers) {
+            if (ddPct >= minDd) { apPct = pctVal; apTier = tName; break; }
+          }
+          const apBudget = roundedEq * (apPct / 100.0);
+          const apLots = Math.floor((apBudget / 220.0) * 100) / 100;
+          recoveryNote =
+            `\n• <b>Option B Recovery (DD ${ddPct.toFixed(2)}%):</b> 🔥 <b>A+ CLEAR TREND ONLY</b> <i>(Non-A+ standby)</i>\n` +
+            `• <b>A+ Budget (${apPct.toFixed(2)}% · ${apTier}):</b> <code>$${apBudget.toFixed(2)} USD</code> (<b>${apLots.toFixed(2)} Lots</b>)`;
+        }
       }
       const riskBudget = roundedEq * (riskPct / 100.0);
       const sampleEurLots = Math.floor((riskBudget / 220.0) * 100) / 100;
@@ -1733,7 +1747,7 @@ async function handleTelegramUpdate(update, env) {
         `━━━━━━━━━━━━━━━━━━\n` +
         `• <b>New Live Balance:</b> <b>$${roundedEq.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>\n` +
         `• <b>Risk Budget (${riskPct.toFixed(2)}%${tierLabel}):</b> <code>$${riskBudget.toFixed(2)} USD</code>\n` +
-        `• <b>Est. EUR/USD Size (22p SL):</b> <b>${sampleEurLots.toFixed(2)} Lots</b>\n` +
+        `• <b>Est. EUR/USD Size (22p SL):</b> <b>${sampleEurLots.toFixed(2)} Lots</b>${typeof recoveryNote !== "undefined" ? recoveryNote : ""}\n` +
         `━━━━━━━━━━━━━━━━━━\n` +
         `🔄 <i>Next scanner cycle will size all manual lot alerts to this balance.</i>`,
         null,
@@ -3092,6 +3106,8 @@ async function sendStrategyMessage(chatId, env = null) {
     `<b>4. Prop Firm Risk Management</b>
 ` +
     `• <b>SafeBoost 4-Tier Risk:</b> <code>1.50% → 0.75% @ -3.5% → 0.40% @ -5.0% → 0.15% @ -6.5% DD</code> (Funded: <code>0.75% → 0.50% @ -2.5% → 0.25% @ -5.0% → 0.15% @ -7.0%</code>)
+` +
+    `• <b>Option B Recovery (Eval DD &lt; -3.5%):</b> Non-A+ trades stand by; 🔥 <b>A+ Clear-Trend</b> (<code>07/16 UTC · EMA20 · 3-TF Aligned</code>) scales <code>1.50% → 1.00% @ -5.0% → 0.15% @ -6.5%</code>
 ` +
     `• <b>Daily Circuit Breaker:</b> 2-loss lockout (-1.00% daily loss cap)
 ` +

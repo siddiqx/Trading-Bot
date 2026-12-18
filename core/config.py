@@ -314,10 +314,22 @@ PROP_STANDARD_TIER_BALANCES: Tuple[float, ...] = (
 # SafeBoost 4-Tier Drawdown-Gated Risk Sizing (Active Default):
 # Evaluation: 1.50% (>= -3.5% DD) -> 0.75% (-3.5%..-5.0%) -> 0.40% (-5.0%..-6.5%) -> 0.15% (< -6.5% DD)
 # Funded:     0.75% (>= -2.5% DD) -> 0.50% (-2.5%..-5.0%) -> 0.25% (-5.0%..-7.0%) -> 0.15% (< -7.0% DD)
+# Option B (Quality-Gated Recovery in Evaluation when dd_pct < -3.5%):
+# - Non-A+ trades stand by (suppressed until DD recovers >= -3.5% or an A+ Clear-Trend trade triggers).
+# - A+ trades (07/16 UTC + EMA20 + 15M strict + 1H + 4H soft): 1.50% (-3.5%..-5.0%) -> 1.00% (-5.0%..-6.5%) -> 0.15% (< -6.5%)
+APLUS_RECOVERY_ENABLED: bool = (os.environ.get("APLUS_RECOVERY_ENABLED") or "true").strip().lower() in ("true", "1", "yes")
+APLUS_HOURS: Tuple[int, ...] = (7, 16)
+APLUS_RECOVERY_GATE_DD_PCT: float = -3.5
+
 SAFEBOOST_EVAL_TIERS: Tuple[Tuple[float, float, str], ...] = (
     (-3.5, 1.50, "EVAL_SAFEBOOST"),
     (-5.0, 0.75, "EVAL_CAUTION"),
     (-6.5, 0.40, "EVAL_DEFENSE"),
+    (float("-inf"), 0.15, "EVAL_CRASH_GUARD"),
+)
+SAFEBOOST_EVAL_APLUS_TIERS: Tuple[Tuple[float, float, str], ...] = (
+    (-5.0, 1.50, "EVAL_APLUS_RECOVERY"),
+    (-6.5, 1.00, "EVAL_APLUS_DEFENSE"),
     (float("-inf"), 0.15, "EVAL_CRASH_GUARD"),
 )
 SAFEBOOST_FUNDED_TIERS: Tuple[Tuple[float, float, str], ...] = (
@@ -378,8 +390,9 @@ def resolve_safeboost_risk_pct(
     current_equity: float,
     initial_balance: float = 0.0,
     account_stage: str = ACCOUNT_STAGE_DEFAULT,
+    is_aplus: bool = False,
 ) -> Tuple[float, Dict[str, Any]]:
-    """Compute SafeBoost 4-tier anti-ruin risk % and diagnostic metadata."""
+    """Compute SafeBoost 4-tier anti-ruin risk % and Option B Quality-Gated Recovery sizing."""
     base_bal = infer_prop_initial_balance(current_equity, initial_balance)
     dd_pct = round(((current_equity - base_bal) / base_bal) * 100.0, 6) if base_bal > 0.0 else 0.0
 
@@ -389,7 +402,10 @@ def resolve_safeboost_risk_pct(
         tiers = SAFEBOOST_FUNDED_TIERS
     else:
         norm_stage = "EVALUATION"
-        tiers = SAFEBOOST_EVAL_TIERS
+        if APLUS_RECOVERY_ENABLED and is_aplus and dd_pct < APLUS_RECOVERY_GATE_DD_PCT:
+            tiers = SAFEBOOST_EVAL_APLUS_TIERS
+        else:
+            tiers = SAFEBOOST_EVAL_TIERS
 
     risk_pct = tiers[-1][1]
     tier = tiers[-1][2]
@@ -405,6 +421,7 @@ def resolve_safeboost_risk_pct(
         "tier": tier,
         "initial_balance": round(base_bal, 2),
         "dd_pct": round(dd_pct, 2),
+        "is_aplus": bool(is_aplus),
     }
 
 
@@ -447,31 +464,12 @@ def resolve_rank3_risk_pct(
     }
 
 
-def resolve_effective_risk_pct(
-    current_equity: float,
-    explicit_risk_pct: Optional[float] = None,
+def _resolve_prop_risk_context(
     account_id: Optional[Any] = None,
-    default_risk_pct: float = PROP_FIRM_RISK_PCT,
-    prefer_dynamic_over_signal: bool = False,
     initial_balance: Optional[float] = None,
-) -> Tuple[float, Dict[str, Any]]:
-    """Resolve effective risk % dynamically for live equity, defaulting to SafeBoost 4-tier sizing.
-
-    Precedence:
-    1. Caller-supplied explicit flat risk (`explicit_risk_pct > 0` when `prefer_dynamic_over_signal=False`).
-    2. Explicit flat mode (`RISK_MODE=flat`/`fixed` or `ENABLE_DYNAMIC_RISK=false`).
-    3. Legacy Rank 3 mode (`RISK_MODE=dynamic_rank3`/`rank3`).
-    4. Active Default (`RISK_MODE` unset or `safeboost`/`dynamic_safeboost`/`dynamic`): SafeBoost 4-tier sizing.
-    """
-    if explicit_risk_pct is not None and float(explicit_risk_pct) > 0.0 and not prefer_dynamic_over_signal:
-        return float(explicit_risk_pct), {
-            "mode": "explicit_signal",
-            "stage": "CUSTOM",
-            "tier": "EXPLICIT",
-            "initial_balance": float(current_equity),
-            "dd_pct": 0.0,
-        }
-
+    account_stage: Optional[str] = None,
+) -> Tuple[bool, str, float, str, float]:
+    """Resolve (use_flat, risk_mode, flat_or_default_env, account_stage, configured_init)."""
     enable_dyn = (os.environ.get("ENABLE_DYNAMIC_RISK") or "true").strip().lower() in ("true", "1", "yes")
     risk_mode = (os.environ.get("RISK_MODE") or "").strip().lower()
     env_risk_raw = (os.environ.get("RISK_PCT") or "").strip()
@@ -482,19 +480,9 @@ def resolve_effective_risk_pct(
         env_risk_val = 0.0
 
     use_flat = (not enable_dyn) or (risk_mode in ("flat", "fixed")) or (env_risk_val > 0.0 and not risk_mode)
-    if use_flat:
-        flat_val = env_risk_val if env_risk_val > 0.0 else float(default_risk_pct)
-        return flat_val, {
-            "mode": "flat",
-            "stage": "CUSTOM",
-            "tier": "ENV_RISK_PCT" if env_risk_val > 0.0 else "FLAT",
-            "initial_balance": float(current_equity),
-            "dd_pct": 0.0,
-        }
 
-    # Resolve per-account or global INITIAL_BALANCE & ACCOUNT_STAGE
     stage_override = _lookup_account_env_override("ACCOUNT_STAGES", account_id)
-    account_stage = stage_override or os.environ.get("ACCOUNT_STAGE") or ACCOUNT_STAGE_DEFAULT
+    resolved_stage = account_stage or stage_override or os.environ.get("ACCOUNT_STAGE") or ACCOUNT_STAGE_DEFAULT
 
     if initial_balance is not None and float(initial_balance) > 0.0:
         configured_init = float(initial_balance)
@@ -505,6 +493,87 @@ def resolve_effective_risk_pct(
             configured_init = float(raw_init) if str(raw_init).strip() else 0.0
         except ValueError:
             configured_init = 0.0
+
+    return use_flat, risk_mode, env_risk_val, resolved_stage, configured_init
+
+
+def is_aplus_recovery_standby(
+    current_equity: float,
+    is_aplus: bool = False,
+    initial_balance: Optional[float] = None,
+    account_id: Optional[Any] = None,
+    account_stage: Optional[str] = None,
+) -> Tuple[bool, Dict[str, Any]]:
+    """Return (standby, meta) when Option B Quality-Gated Recovery suppresses Non-A+ trades in DD."""
+    if not APLUS_RECOVERY_ENABLED:
+        return False, {"reason": "APLUS_RECOVERY_DISABLED", "standby": False}
+
+    use_flat, risk_mode, _, resolved_stage, configured_init = _resolve_prop_risk_context(
+        account_id=account_id,
+        initial_balance=initial_balance,
+        account_stage=account_stage,
+    )
+    if use_flat or risk_mode in ("dynamic_rank3", "rank3"):
+        return False, {"reason": "NON_SAFEBOOST_MODE", "standby": False}
+
+    norm_stage = str(resolved_stage).strip().upper()
+    if norm_stage in ("FUNDED", "LIVE", "PAYOUT"):
+        return False, {"stage": "FUNDED", "reason": "FUNDED_NO_STANDBY", "standby": False}
+
+    base_bal = infer_prop_initial_balance(float(current_equity), configured_init)
+    dd_pct = round(((float(current_equity) - base_bal) / base_bal) * 100.0, 6) if base_bal > 0.0 else 0.0
+    standby = (dd_pct < APLUS_RECOVERY_GATE_DD_PCT) and (not bool(is_aplus))
+    return standby, {
+        "stage": "EVALUATION",
+        "initial_balance": round(base_bal, 2),
+        "dd_pct": round(dd_pct, 2),
+        "gate_dd_pct": APLUS_RECOVERY_GATE_DD_PCT,
+        "is_aplus": bool(is_aplus),
+        "standby": standby,
+    }
+
+
+def resolve_effective_risk_pct(
+    current_equity: float,
+    explicit_risk_pct: Optional[float] = None,
+    account_id: Optional[Any] = None,
+    default_risk_pct: float = PROP_FIRM_RISK_PCT,
+    prefer_dynamic_over_signal: bool = False,
+    initial_balance: Optional[float] = None,
+    is_aplus: bool = False,
+) -> Tuple[float, Dict[str, Any]]:
+    """Resolve effective risk % dynamically for live equity, defaulting to SafeBoost 4-tier sizing.
+
+    Precedence:
+    1. Caller-supplied explicit flat risk (`explicit_risk_pct > 0` when `prefer_dynamic_over_signal=False`).
+    2. Explicit flat mode (`RISK_MODE=flat`/`fixed` or `ENABLE_DYNAMIC_RISK=false`).
+    3. Legacy Rank 3 mode (`RISK_MODE=dynamic_rank3`/`rank3`).
+    4. Active Default (`RISK_MODE` unset or `safeboost`/`dynamic_safeboost`/`dynamic`): SafeBoost 4-tier + Option B sizing.
+    """
+    if explicit_risk_pct is not None and float(explicit_risk_pct) > 0.0 and not prefer_dynamic_over_signal:
+        return float(explicit_risk_pct), {
+            "mode": "explicit_signal",
+            "stage": "CUSTOM",
+            "tier": "EXPLICIT",
+            "initial_balance": float(current_equity),
+            "dd_pct": 0.0,
+            "is_aplus": bool(is_aplus),
+        }
+
+    use_flat, risk_mode, env_risk_val, account_stage, configured_init = _resolve_prop_risk_context(
+        account_id=account_id,
+        initial_balance=initial_balance,
+    )
+    if use_flat:
+        flat_val = env_risk_val if env_risk_val > 0.0 else float(default_risk_pct)
+        return flat_val, {
+            "mode": "flat",
+            "stage": "CUSTOM",
+            "tier": "ENV_RISK_PCT" if env_risk_val > 0.0 else "FLAT",
+            "initial_balance": float(current_equity),
+            "dd_pct": 0.0,
+            "is_aplus": bool(is_aplus),
+        }
 
     if risk_mode in ("dynamic_rank3", "rank3"):
         return resolve_rank3_risk_pct(
@@ -517,6 +586,7 @@ def resolve_effective_risk_pct(
         current_equity=float(current_equity),
         initial_balance=configured_init,
         account_stage=account_stage,
+        is_aplus=bool(is_aplus),
     )
 
 

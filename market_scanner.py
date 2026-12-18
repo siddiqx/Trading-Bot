@@ -161,6 +161,10 @@ from core.config import (
     CLOSE_FOREX_BEFORE_WEEKEND,
     ENABLE_ICT_QUALITY_SLEEVE,
     ICT_QUALITY_ALLOWED_PAIRS,
+    APLUS_HOURS,
+    APLUS_RECOVERY_ENABLED,
+    APLUS_RECOVERY_GATE_DD_PCT,
+    is_aplus_recovery_standby,
     env_float,
 )
 
@@ -3398,7 +3402,8 @@ def check_4h_trend_confluence(
     ticker: str,
     is_long: bool,
     pair_div: float = 0.0,
-    df_1h: pd.DataFrame | None = None
+    df_1h: pd.DataFrame | None = None,
+    allow_extreme_override: bool = True,
 ) -> tuple[bool, str]:
     """
     Higher-Timeframe (HTF) 4H Soft Trend Confluence Gate (Option 2).
@@ -3406,13 +3411,13 @@ def check_4h_trend_confluence(
       - Long: Price >= 4H EMA50 OR 4H EMA20 slope >= 0
       - Short: Price <= 4H EMA50 OR 4H EMA20 slope <= 0
       - Extreme Macro Flow Override: If |pair_div| >= CCRS_EXTREME_DIVERGENCE_THRESHOLD (2.50σ),
-        the currency divergence momentum overrides local 4H consolidation.
+        the currency divergence momentum overrides local 4H consolidation (unless allow_extreme_override=False).
     Returns (is_aligned: bool, confluence_description: str).
     """
     if not HTF_CONFLUENCE_ENABLED or os.environ.get("PYTEST_CURRENT_TEST"):
         return True, "4H Confluence Bypassed (Disabled/Test Mode)"
 
-    if abs(pair_div) >= CCRS_EXTREME_DIVERGENCE_THRESHOLD:
+    if allow_extreme_override and abs(pair_div) >= CCRS_EXTREME_DIVERGENCE_THRESHOLD:
         return True, f"4H Confluence Overridden by Extreme Macro Flow ({pair_div:+.2f}σ >= {CCRS_EXTREME_DIVERGENCE_THRESHOLD}σ)"
 
     try:
@@ -4197,6 +4202,30 @@ def scan_pair_timeframe(
                                         base_z = ccrs_matrix.get("latest_z", {}).get(base_c, 0.0)
                                         quote_z = ccrs_matrix.get("latest_z", {}).get(quote_c, 0.0)
 
+                                        # Option B: A+ Clear-Trend qualification (07/16 UTC + EMA20 + 15M strict + 1H + 4H soft without |D| override)
+                                        close_hr = int(pd.Timestamp(closed_bar["close_time"]).hour)
+                                        is_ema20_setup = (setup_name == "15M 20-EMA Equilibrium Pullback Rejection")
+                                        aplus_hour_ok = close_hr in APLUS_HOURS
+                                        m15_strict_ok = bool(bullish_trend if direction == "LONG" else bearish_trend)
+                                        h4_strict_ok = bool(confluence_4h_ok)
+                                        if is_extreme_div and is_ema20_setup and aplus_hour_ok and m15_strict_ok and htf_aligned:
+                                            try:
+                                                h4_strict_ok, _ = check_4h_trend_confluence(
+                                                    ticker=ticker,
+                                                    is_long=(direction == "LONG"),
+                                                    pair_div=0.0,
+                                                    df_1h=df_1h_for_4h,
+                                                    allow_extreme_override=False,
+                                                )
+                                            except TypeError:
+                                                h4_strict_ok, _ = check_4h_trend_confluence(
+                                                    ticker=ticker,
+                                                    is_long=(direction == "LONG"),
+                                                    pair_div=0.0,
+                                                    df_1h=df_1h_for_4h,
+                                                )
+                                        is_aplus_signal = bool(is_ema20_setup and aplus_hour_ok and m15_strict_ok and htf_aligned and h4_strict_ok)
+
                                         signals.append({
                                             "id": sig_id,
                                             "pair": pair_name,
@@ -4205,6 +4234,9 @@ def scan_pair_timeframe(
                                             "strategy": STRATEGY_NAME,
                                             "strategy_type": "CCRS_DUAL_TF",
                                             "setup_name": setup_name,
+                                            "is_aplus": is_aplus_signal,
+                                            "setup_grade": "A_PLUS" if is_aplus_signal else "STANDARD",
+                                            "aplus_badge": "🔥 A+ CLEAR TREND" if is_aplus_signal else "",
                                             "phase": f"1H Macro Divergence ({base_c} vs {quote_c}: {pair_div_cur:+.2f}σ) + {setup_name}",
                                             "model_j": f"Direct Target Model: {tp_pips}p TP ({actual_rr:.2f}R) / {sl_pips}p SL",
                                             "divergence": round(float(pair_div_cur), 2),
@@ -4940,6 +4972,7 @@ def format_alert_message(sig: dict) -> str:
                 current_equity=manual_eq,
                 default_risk_pct=MANUAL_RISK_PCT,
                 initial_balance=manual_init,
+                is_aplus=bool(sig.get("is_aplus", False)),
             )
             m_tier = str(manual_meta.get("tier") or "")
             if m_tier and m_tier not in ("FLAT", "ENV_RISK_PCT", "EXPLICIT"):
@@ -4990,12 +5023,15 @@ def format_alert_message(sig: dict) -> str:
         details_block = f"{manual_line}{risk_line}{macro_line}{ctrader_line}"
         footer_line = "\n🤖 <i>Trailing stops, profit lock, and broker execution are fully managed by the bot.</i>"
 
+    grade_line = "🔥 <b>Grade:</b> <b>A+ CLEAR TREND</b> <i>(07/16 UTC · 3-TF Aligned)</i>\n" if sig.get("is_aplus") else ""
+
     return (
         f"{test_banner}"
         f"{icon} <b>NEW TRADE SIGNAL · {display_pair}</b>\n"
         f"━━━━━━━━━━━━━━━━━━\n"
         f"🧭 <b>Action:</b> <b>{action_text}</b>\n"
         f"⏱ <b>Timeframe:</b> <b>{tf_label}</b>\n"
+        f"{grade_line}"
         f"━━━━━━━━━━━━━━━━━━\n\n"
         f"<b>📋 TRADE PARAMETERS</b>\n"
         f"• <b>Live Entry:</b> <code>{entry_str}</code>\n"
@@ -5854,11 +5890,76 @@ def _execute_scan_cycle_body():
                             telemetry["signals_rejected"].append({"pair": sig["pair"], "direction": sig["direction"], "reason": f"USD correlation cap ({usd_count} {bias_label})"})
                             continue
 
+                    # Option B: Quality-Gated Recovery Standby (Evaluation stage & dd_pct < -3.5%)
+                    raw_manual_eq = str(records.get("manual_account_equity") or os.environ.get("MANUAL_ACCOUNT_EQUITY") or "").strip()
+                    try:
+                        manual_eq_cur = float(raw_manual_eq) if raw_manual_eq else float(MANUAL_ACCOUNT_EQUITY)
+                    except (TypeError, ValueError):
+                        manual_eq_cur = 0.0
+
+                    if manual_eq_cur > 0.0 and not ENABLE_CTRADER_EXECUTION:
+                        raw_manual_init = (os.environ.get("MANUAL_INITIAL_BALANCE") or "").strip()
+                        gate_eq = manual_eq_cur
+                        gate_init = float(raw_manual_init) if raw_manual_init else infer_prop_initial_balance(manual_eq_cur)
+                        gate_acc_id = None
+                    else:
+                        gate_eq = current_eq
+                        gate_init = None
+                        gate_acc_id = CTRADER_ACCOUNT_ID or None
+
+                    standby_skip, standby_meta = is_aplus_recovery_standby(
+                        current_equity=gate_eq,
+                        is_aplus=bool(sig.get("is_aplus", False)),
+                        initial_balance=gate_init,
+                        account_id=gate_acc_id,
+                    )
+                    if standby_skip:
+                        logger.info(
+                            f"[Quality-Gated Recovery] Standing down {sig['pair']} {sig['direction']} ({sig.get('setup_name', '')}): "
+                            f"Evaluation DD {standby_meta.get('dd_pct', 0.0):+.2f}% < {APLUS_RECOVERY_GATE_DD_PCT:.1f}% — waiting for 🔥 A+ CLEAR TREND."
+                        )
+                        telemetry["signals_rejected"].append({
+                            "pair": sig["pair"],
+                            "direction": sig["direction"],
+                            "reason": f"Quality-Gated Recovery standby (DD {standby_meta.get('dd_pct', 0.0):+.2f}%, Non-A+)",
+                        })
+                        continue
+
                     total_signals += 1
                     telemetry["signals_generated"] += 1
                     logger.info(f"==> NEW SIGNAL: {sig['pair']} {sig['timeframe']} {sig['direction']} @ {sig['entry']}")
 
-                    # Dynamic Rank 3 Phase-Asymmetric Risk Sizing against Live Broker Equity
+                    # Re-resolve dynamic SafeBoost / Option B sizing with signal's A+ qualification
+                    active_risk_pct, active_risk_meta = resolve_effective_risk_pct(
+                        current_equity=current_eq,
+                        account_id=CTRADER_ACCOUNT_ID or None,
+                        default_risk_pct=DEFAULT_RISK_PCT,
+                        is_aplus=bool(sig.get("is_aplus", False)),
+                    )
+                    if abs(active_risk_pct - float(sig.get("risk_pct", active_risk_pct))) > 1e-6:
+                        try:
+                            recalc_lots = calculate_position_size(
+                                account_equity=current_eq,
+                                risk_pct=active_risk_pct,
+                                sl_pips=float(sig.get("sl_pips", 22.0)),
+                                symbol=pair_name,
+                                exchange_rate=float(sig.get("entry", 0.0)),
+                            )
+                            recalc_risk_usd = calculate_monetary_risk(
+                                lots=recalc_lots,
+                                sl_pips=float(sig.get("sl_pips", 22.0)),
+                                symbol=pair_name,
+                                exchange_rate=float(sig.get("entry", 0.0)),
+                            )
+                            if recalc_lots > 0.0:
+                                sig["suggested_lots"] = recalc_lots
+                                sig["calc_lots"] = recalc_lots
+                                sig["risk_usd"] = recalc_risk_usd
+                                sig["monetary_risk_usd"] = recalc_risk_usd
+                        except Exception:
+                            pass
+
+                    # Dynamic SafeBoost / Option B Risk Sizing against Live Broker Equity
                     sig["account_equity"] = current_eq
                     sig["risk_pct"] = active_risk_pct
                     sig["risk_budget_usd"] = current_eq * (active_risk_pct / 100.0)
@@ -5966,6 +6067,8 @@ def _execute_scan_cycle_body():
                             "timeframe": sig["timeframe"],
                             "strategy": sig.get("strategy", STRATEGY_NAME),
                             "strategy_type": sig.get("strategy_type", "CANONICAL"),
+                            "is_aplus": bool(sig.get("is_aplus", False)),
+                            "setup_grade": sig.get("setup_grade", "STANDARD"),
                             "max_hold_hours": sig.get("max_hold_hours", 12.0),
                             "entry": sig["entry"],
                             "stop_loss": sig["stop_loss"],

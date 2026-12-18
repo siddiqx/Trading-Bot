@@ -92,9 +92,9 @@ except ImportError:
     CTRADER_ORDER_TYPE = os.getenv("CTRADER_ORDER_TYPE", "MARKET").strip().upper()
     PROP_FIRM_RISK_PCT = 0.75
 
-    def resolve_effective_risk_pct(current_equity, explicit_risk_pct=None, account_id=None, default_risk_pct=0.75, prefer_dynamic_over_signal=False):
+    def resolve_effective_risk_pct(current_equity, explicit_risk_pct=None, account_id=None, default_risk_pct=0.75, prefer_dynamic_over_signal=False, initial_balance=None, is_aplus=False):
         val = float(explicit_risk_pct) if (explicit_risk_pct and float(explicit_risk_pct) > 0) else env_float("RISK_PCT", default_risk_pct)
-        return val, {"mode": "fallback", "stage": "CUSTOM", "tier": "FALLBACK", "initial_balance": float(current_equity), "dd_pct": 0.0}
+        return val, {"mode": "fallback", "stage": "CUSTOM", "tier": "FALLBACK", "initial_balance": float(current_equity), "dd_pct": 0.0, "is_aplus": bool(is_aplus)}
 
 
 
@@ -1460,6 +1460,7 @@ def execute_ctrader_order(sig: Dict[str, Any], account_id: Optional[int] = None)
         account_id=target_account_id,
         default_risk_pct=PROP_FIRM_RISK_PCT,
         prefer_dynamic_over_signal=(sig.get("risk_mode") in ("safeboost", "dynamic_safeboost", "dynamic_rank3", "rank3", "dynamic")),
+        is_aplus=bool(sig.get("is_aplus", False)),
     )
     target_budget = effective_equity * (effective_risk_pct / 100.0)
     logger.info(

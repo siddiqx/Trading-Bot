@@ -19,7 +19,7 @@ This repository contains an institutional-grade, systematic algorithmic trading 
 * **Active Universe:** 4 Active Institutional Forex Pairs (`EURUSD`, `USDCAD`, `USDCHF`, `AUDUSD`).
   - *Note:* `USDJPY` (BoJ intervention chop; 20% live WR, PF 0.38), `GBPUSD` (structural liquidity sweep traps; 0% live WR, 33.3% 5-year backtest WR, PF 0.72), and `XAUUSD` (commodity volatility sweeps; 38.4% 2-year backtest WR, PF 0.84, -23.06R net loss) are de-whitelisted from active trading to protect portfolio expectancy. Their quotes are retained strictly for 7-currency synthetic basket calculations and reference radar quotes.
 * **Strategy Engine:** Institutional Dual-Timeframe CCRS Engine (v3.3.0). Evaluates 1H rolling 200-hour volatility-normalized Z-scores over 120-hour lookbacks ($|D| \ge 1.75\sigma$ for Forex pairwise spread, $|Z_{\text{USD}}| \ge 1.25\sigma$ for Gold single factor). Clean-3 Hours `[7, 15, 16]` UTC (Mon `[7]`; Fri blocked). Precision entries triggered on confirmed 20-EMA pullback retests and `PB_2PH` rejections (`CCRS_ENABLE_SWEEP_TRIGGER=false`).
-* **Exits & Risk:** Canonical 22.0-pip SL (`CCRS_USE_FIXED_CANONICAL_SL=true`), $1:1.59$ base / $1:1.75$ expanded TP (`|D| \ge 2.50\sigma`), **Option A Bar-Close Break-Even** (`+2.0p` SL lock once a completed 15M candle closes $\ge +28.0\text{p}$; `VOLATILITY_CUSHION_ENABLED=false`), and **SafeBoost 4-Tier Dynamic Sizing** (`RISK_MODE=safeboost`: `1.50% → 0.75% @ -3.5% → 0.40% @ -5.0% → 0.15% @ -6.5%` Eval; `0.75% → 0.50% → 0.25% → 0.15%` Funded).
+* **Exits & Risk:** Canonical 22.0-pip SL (`CCRS_USE_FIXED_CANONICAL_SL=true`), $1:1.59$ base / $1:1.75$ expanded TP (`|D| \ge 2.50\sigma`), **Option A Bar-Close Break-Even** (`+2.0p` SL lock once a completed 15M candle closes $\ge +28.0\text{p}$; `VOLATILITY_CUSHION_ENABLED=false`), **SafeBoost 4-Tier Dynamic Sizing** (`RISK_MODE=safeboost`: `1.50% → 0.75% @ -3.5% → 0.40% @ -5.0% → 0.15% @ -6.5%` Eval; `0.75% → 0.50% → 0.25% → 0.15%` Funded), and **Option B Quality-Gated Recovery** (`APLUS_RECOVERY_ENABLED=true`: below `-3.5%` Eval DD, Non-A+ trades stand by while `🔥 A+ CLEAR TREND` setups — `07/16 UTC`, `20-EMA` pullback, `15M Strict + 1H + 4H Soft (no |D| override)` — execute at `1.50% → 1.00% @ -5.0% → 0.15% @ -6.5%`).
 * **Automated Broker Execution:** cTrader Open API Protobuf TLS client (`core/ctrader_executor.py`) with dynamic multi-tier position sizing, automatic SL/TP trailing synchronization, and orphaned position reconciliation.
 * **Secondary / Legacy Framework:** FastAPI webhook service (`app/`) with SQLite database (`forex_signals.db`) for TradingView alert ingestion (isolated from active cloud runner).
 
@@ -69,7 +69,7 @@ For every coding task:
 1. **Context Initialization:** Read [`docs/PROJECT_CONTEXT.md`](docs/PROJECT_CONTEXT.md) and examine the affected source files.
 2. **Minimum Safe Change:** Formulate the smallest, cleanest, self-contained change that resolves the issue without introducing regressions.
 3. **Pre-Change Alignment:** Explain the proposed modification, its architectural consequences, affected files, and validation plan.
-4. **Validation:** Execute relevant automated unit tests (`pytest` + `node --test tests/test_worker_security.mjs`). All 435 Python tests and Edge checks must pass with zero regressions.
+4. **Validation:** Execute relevant automated unit tests (`pytest` + `node --test tests/test_worker_security.mjs`). All 439 Python tests and Edge checks must pass with zero regressions.
 5. **Documentation Synchronization:** If code changes alter the strategy, configuration, architecture, or issue status, immediately update the corresponding document in `docs/`.
 
 ---
@@ -77,7 +77,7 @@ For every coding task:
 ## 6. Key Commands Quick Reference
 
 ```bash
-# Run complete test suite (435 unit tests + Edge Worker checks)
+# Run complete test suite (439 unit tests + Edge Worker checks)
 pytest && node --test tests/test_worker_security.mjs
 
 # Verify cTrader Open API credentials, token scopes, and broker access permissions

@@ -136,9 +136,10 @@ $$\text{Drawdown \%} = \frac{\text{Live Equity} - \text{Initial Balance}}{\text{
 | Account Stage | Current Drawdown Range | Effective Risk % | $5,000 Risk Budget | Win Payout (+1.59R) | Strategic Rationale |
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | **`EVALUATION`** | **DD $\ge -3.50\%$** (Healthy / Profit) | **`1.50%`** | **$75.00** | **+$119.25** | Reaches +8% Step 1 in ~4 net wins while capping daily DD ≤ 3.2%. |
-| **`EVALUATION`** | **$-3.50\% > \text{DD} \ge -5.00\%$** (Caution) | **`0.75%`** | **$37.50** | **+$59.63** | Balanced recovery speed without compounding drawdown stalls. |
-| **`EVALUATION`** | **$-5.00\% > \text{DD} \ge -6.50\%$** (Defense) | **`0.40%`** | **$20.00** | **+$31.80** | Keeps 0.01-lot fidelity even on $2,500 accounts while throttling risk. |
-| **`EVALUATION`** | **$\text{DD} < -6.50\%$** (Crash Guard) | **`0.15%`** | **$7.50** | **+$11.93** | ~22 consecutive net losses of runway above 10% hard breach. |
+| **`EVALUATION` (Option B `A+`)** | **$-3.50\% > \text{DD} \ge -5.00\%$** | **`1.50%`** *(Non-A+ standby)* | **$75.00** | **+$119.25** | Only `🔥 A+ CLEAR TREND` (`07/16 UTC`, `20-EMA`, 3-TF) trades, cutting recovery slog. |
+| **`EVALUATION` (Option B `A+`)** | **$-5.00\% > \text{DD} \ge -6.50\%$** | **`1.00%`** *(Non-A+ standby)* | **$50.00** | **+$79.50** | High-conviction A+ recovery step while shielding from breach. |
+| **`EVALUATION`** | **$\text{DD} < -6.50\%$** (Crash Guard) | **`0.15%`** *(Non-A+ standby)* | **$7.50** | **+$11.93** | ~22 consecutive net losses of runway above 10% hard breach. |
+| **`EVALUATION` (`APLUS_RECOVERY_ENABLED=false`)** | **$-3.50\% > \text{DD} \ge -6.50\%$** | **`0.75% / 0.40%`** | **$37.50 / $20.00** | **+$59.63 / +$31.80** | Legacy SafeBoost linear Caution/Defense fallback if Option B disabled. |
 | **`FUNDED`** | **DD $\ge -2.50\%$** (Buffer zone) | **`0.75%`** | **$37.50** | **+$59.63** | Balanced payout velocity (~+2%/mo in active regimes). |
 | **`FUNDED`** | **$-2.50\% > \text{DD} \ge -5.00\%$** (Caution) | **`0.50%`** | **$25.00** | **+$39.75** | Preserves funded license smoothly. |
 | **`FUNDED`** | **$-5.00\% > \text{DD} \ge -7.00\%$** (Defense) | **`0.25%`** | **$12.50** | **+$19.88** | Deep drawdown protection prior to payout reset. |
@@ -149,7 +150,8 @@ $$\text{Drawdown \%} = \frac{\text{Live Equity} - \text{Initial Balance}}{\text{
 ```bash
 # In .env or GitHub Actions Secrets:
 RISK_MODE=safeboost           # "safeboost" (default), "dynamic_rank3", or "flat" (fixed RISK_PCT)
-ACCOUNT_STAGE=EVALUATION      # "EVALUATION" (1.50%/0.75%/0.40%/0.15%) or "FUNDED" (0.75%/0.50%/0.25%/0.15%)
+ACCOUNT_STAGE=EVALUATION      # "EVALUATION" or "FUNDED" (0.75%/0.50%/0.25%/0.15%)
+APLUS_RECOVERY_ENABLED=true   # Option B Quality-Gated Recovery in Evaluation DD < -3.5%
 INITIAL_BALANCE=5000.0        # Initial starting account tier (auto-inferred from live equity if omitted)
 ```
 

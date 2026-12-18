@@ -2045,6 +2045,48 @@ def test_refresh_ctrader_access_token_and_auto_retry_on_expired_token(monkeypatc
     assert seen_tokens == ["expired_tok", "fresh_access_tok_999"]
 
 
+def test_option_b_quality_gated_recovery_tiers(monkeypatch):
+    """Verify Option B standby suppression (< -3.5% DD Non-A+) and A+ recovery tiers on $2,500 eval vs funded."""
+    from core.config import resolve_effective_risk_pct, is_aplus_recovery_standby
+
+    monkeypatch.delenv("RISK_PCT", raising=False)
+    monkeypatch.delenv("RISK_MODE", raising=False)
+    monkeypatch.delenv("ENABLE_DYNAMIC_RISK", raising=False)
+    monkeypatch.delenv("ACCOUNT_STAGE", raising=False)
+    monkeypatch.delenv("INITIAL_BALANCE", raising=False)
+    monkeypatch.setenv("APLUS_RECOVERY_ENABLED", "true")
+
+    # 1. Healthy $2,500 eval ($2,420 = -3.20% DD >= -3.5%) -> All setups active at 1.50%
+    st_ok, _ = is_aplus_recovery_standby(2420.0, is_aplus=False, initial_balance=2500.0)
+    assert st_ok is False
+    p_std, m_std = resolve_effective_risk_pct(current_equity=2420.0, initial_balance=2500.0, is_aplus=False)
+    assert p_std == 1.50 and m_std["tier"] == "EVAL_SAFEBOOST"
+
+    # 2. Drawdown -4.0% ($2,400): Non-A+ stands by; A+ uses 1.50% EVAL_APLUS_RECOVERY
+    st_dd, meta_dd = is_aplus_recovery_standby(2400.0, is_aplus=False, initial_balance=2500.0)
+    assert st_dd is True and meta_dd["dd_pct"] == -4.0
+    st_aplus, _ = is_aplus_recovery_standby(2400.0, is_aplus=True, initial_balance=2500.0)
+    assert st_aplus is False
+    p_ap, m_ap = resolve_effective_risk_pct(current_equity=2400.0, initial_balance=2500.0, is_aplus=True)
+    assert p_ap == 1.50 and m_ap["tier"] == "EVAL_APLUS_RECOVERY" and m_ap["is_aplus"] is True
+
+    # 3. Deeper DD -5.6% ($2,360): A+ scales down cleanly to 1.00% EVAL_APLUS_DEFENSE
+    p_def, m_def = resolve_effective_risk_pct(current_equity=2360.0, initial_balance=2500.0, is_aplus=True)
+    assert p_def == 1.00 and m_def["tier"] == "EVAL_APLUS_DEFENSE"
+
+    # 4. Deepest DD -7.0% ($2,325): A+ hits crash guard 0.15% EVAL_CRASH_GUARD
+    p_cg, m_cg = resolve_effective_risk_pct(current_equity=2325.0, initial_balance=2500.0, is_aplus=True)
+    assert p_cg == 0.15 and m_cg["tier"] == "EVAL_CRASH_GUARD"
+
+    # 5. FUNDED stage ($2,400 = -4.0% DD): Non-A+ NOT suppressed, Funded tiers preserved
+    monkeypatch.setenv("ACCOUNT_STAGE", "FUNDED")
+    st_funded, _ = is_aplus_recovery_standby(2400.0, is_aplus=False, initial_balance=2500.0)
+    assert st_funded is False
+    p_f, m_f = resolve_effective_risk_pct(current_equity=2400.0, initial_balance=2500.0, is_aplus=True)
+    assert p_f == 0.50 and m_f["tier"] == "FUNDED_CAUTION" and m_f["stage"] == "FUNDED"
+
+
+
 
 
 
