@@ -1076,6 +1076,18 @@ export default {
         });
       }
 
+      if (url.pathname === "/export_prop6") {
+        const prop6 = await getProp6State(env);
+        return new Response(JSON.stringify({
+          status: "OK",
+          strategy: "PROP6",
+          prop6_state: prop6
+        }, null, 2), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+
       if (url.pathname === "/export_trades") {
         const ledger = await getLedger(env);
         const kvExp = resolveKv(env);
@@ -1166,6 +1178,27 @@ export default {
         STORED_ACTIVE_TRADES = {};
         STORED_COMPLETED_TRADES = [];
         return new Response("Trades Reset Cleanly", { status: 200 });
+      }
+
+      // Handle PROP6 ('The Prop-Firm All-Rounder') state sync
+      if (payload.event === "sync_prop6" && payload.prop6_state && typeof payload.prop6_state === "object") {
+        const authErr = verifyAdminAuth(request, env, true);
+        if (authErr) return authErr;
+        const kv = resolveKv(env);
+        STORED_PROP6_STATE = payload.prop6_state;
+        if (kv) {
+          try {
+            await kv.put("prop6_state", JSON.stringify(payload.prop6_state));
+          } catch (e) {
+            console.error("KV write error during sync_prop6:", e);
+            return new Response(JSON.stringify({ status: "KV_ERROR" }), { status: 500, headers: { "Content-Type": "application/json" } });
+          }
+        }
+        return new Response(JSON.stringify({
+          status: "PROP6_SYNC_OK",
+          as_of_date: payload.prop6_state.as_of_date || null,
+          active_count: Object.keys(payload.prop6_state.active_trades || {}).length
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
       }
 
       // Handle Sync from Market Scanner Engine
@@ -1545,7 +1578,12 @@ async function handleTelegramUpdate(update, env) {
       body: JSON.stringify({ callback_query_id: cb.id })
     });
 
-    if (action === "cmd_radar") {
+    if (action === "cmd_prop6") await sendProp6SignalsMessage(chatId, env);
+    else if (action === "cmd_plan") await sendProp6PlanMessage(chatId, env);
+    else if (action === "cmd_positions") await sendProp6PositionsMessage(chatId, env);
+    else if (action === "cmd_equity") await sendProp6EquityMessage(chatId, env);
+    else if (action === "cmd_rules") await sendProp6RulesMessage(chatId, env);
+    else if (action === "cmd_radar") {
       triggerGitHubScanner(env).catch(() => {});
       await sendRadarMessage(chatId, env);
     }
@@ -1689,7 +1727,17 @@ async function handleTelegramUpdate(update, env) {
       cmd = "/cancel";
     }
 
-    if (cmd === "/active" || cmd === "/open" || cmd === "/trades" || cmd === "/positions") {
+    if (cmd === "/prop6" || cmd === "/signals" || cmd === "/prop") {
+      await sendProp6SignalsMessage(chatId, env);
+    } else if (cmd === "/plan" || cmd === "/size" || cmd === "/sizing") {
+      await sendProp6PlanMessage(chatId, env, parts[1] || null);
+    } else if (cmd === "/equity" || cmd === "/pnl") {
+      await sendProp6EquityMessage(chatId, env);
+    } else if (cmd === "/positions") {
+      await sendProp6PositionsMessage(chatId, env);
+    } else if (cmd === "/rules") {
+      await sendProp6RulesMessage(chatId, env);
+    } else if (cmd === "/active" || cmd === "/open" || cmd === "/trades") {
       await sendActiveMessage(chatId, env);
     } else if (cmd === "/check" || cmd === "/scan" || cmd === "/refresh") {
       await sendTelegramMessage(chatId, "⚡ <i>Executing instant real-time quote check & cloud scan dispatch...</i>", null, env);
@@ -1791,7 +1839,7 @@ async function handleTelegramUpdate(update, env) {
         env
       );
       return new Response("OK", { status: 200 });
-    } else if (cmd === "/strategy" || cmd === "/rules") {
+    } else if (cmd === "/strategy") {
       await sendStrategyMessage(chatId, env);
     } else if (cmd === "/clear" || cmd === "/clean" || cmd === "/reset") {
       if (!isAuthorizedOperator(chatId, senderUserId, env)) {
@@ -3240,46 +3288,46 @@ async function sendClearInstructions(chatId, env = null) {
  */
 async function sendMenuMessage(chatId, env) {
   const { active } = await getLedger(env);
+  const prop6 = await getProp6State(env);
+  const p6Count = Object.keys((prop6 && prop6.active_trades) || {}).length;
   const activeCount = Object.keys(active).length;
-  const activeLabel = activeCount > 0 ? ` (${activeCount} Active)` : "";
+  const activeLabel = activeCount > 0 ? ` (${activeCount})` : "";
+  const p6Label = p6Count > 0 ? ` (${p6Count})` : "";
 
-  const text = 
-    `🏛 <b>INSTITUTIONAL SIGNAL TERMINAL v3.3.0</b>\n` +
+  const text =
+    `📡 <b>TRADING TERMINAL</b>\n` +
     `━━━━━━━━━━━━━━━━━━\n` +
-    `Automated 24/7 Algorithmic Trading &amp; Forward Verification\n` +
-    `Coverage: <b>4 Institutional Forex Pairs (EURUSD, USDCAD, USDCHF, AUDUSD)</b>\n\n` +
-    `<b>SYSTEM MODULES</b>\n` +
-    `1. /active ── Running trades &amp; live float pips\n` +
-    `2. /radar ── Market surveillance &amp; imminent breakouts\n` +
-    `3. /prices ── Live quotes (5M fresh tick)\n` +
-    `4. /history ── Completed trade history ledger\n` +
-    `5. /performance ── Win rate &amp; net return metrics\n` +
-    `6. /patterns ── Volume post-mortems &amp; failure analysis\n` +
-    `7. /strategy ── Institutional Dual-Timeframe CCRS Engine (v3.3.0)\n` +
-    `8. /status ── 24/7 serverless engine health\n` +
-    `9. /close [PAIR] ── Close trade at live floating PnL\n` +
-    `10. /cancel [PAIR] ── Cancel trade (zero PnL & liquidates broker)\n` +
-    `11. /update [AMOUNT] ── Update manual account balance for lot sizing\n\n` +
-    `Select a dashboard module below:`;
-
+    `Markets: <b>US500, NAS100, GER40, JPN225, XAUUSD, BTCUSD</b>\n\n` +
+    `<b>COMMANDS</b>\n` +
+    `1. /signals ── Live buy/wait signals across all 6 markets\n` +
+    `2. /plan [2500|5000|10000] ── Exact sizing, stop-loss &amp; daily guard\n` +
+    `3. /positions ── Open trades &amp; live PnL\n` +
+    `4. /equity ── Challenge progress, drawdown &amp; stats\n` +
+    `5. /rules ── Simple plain-English rules\n\n` +
+    `<b>SYSTEM &amp; LEGACY</b>\n` +
+    `6. /active ── Old FX trades${activeLabel}\n` +
+    `7. /radar ── Old FX radar\n` +
+    `8. /update [AMT] ── Update manual balance\n` +
+    `9. /status ── Engine health\n\n` +
+    `Tap a button below:`;
 
   const keyboard = {
     inline_keyboard: [
       [
-        { text: `⚡ Active Trades${activeLabel}`, callback_data: "cmd_active" },
-        { text: "📡 Market Radar", callback_data: "cmd_radar" }
+        { text: "📡 Live Signals", callback_data: "cmd_prop6" },
+        { text: "📐 Trade Sizing", callback_data: "cmd_plan" }
       ],
       [
-        { text: "📜 History (Closed)", callback_data: "cmd_history" },
-        { text: "📈 Performance", callback_data: "cmd_performance" }
+        { text: `💼 Open Positions${p6Label}`, callback_data: "cmd_positions" },
+        { text: "📈 Account & Stats", callback_data: "cmd_equity" }
       ],
       [
-        { text: "📚 Pattern Analytics", callback_data: "cmd_patterns" },
-        { text: "📊 Quotes", callback_data: "cmd_prices" }
-      ],
-      [
-        { text: "🎯 Strategy", callback_data: "cmd_strategy" },
+        { text: "📘 Rules", callback_data: "cmd_rules" },
         { text: "🟢 System Status", callback_data: "cmd_status" }
+      ],
+      [
+        { text: `⚡ Old FX Trades${activeLabel}`, callback_data: "cmd_active" },
+        { text: "📊 Old FX Radar", callback_data: "cmd_radar" }
       ]
     ]
   };
@@ -3521,4 +3569,161 @@ async function sendTelegramMessage(chatId, text, replyMarkup = null, env = null)
   } catch (err) {
     console.error("Failed to post message to Telegram:", err);
   }
+}
+
+// ============================================================================
+// PROP6 ('The Prop-Firm All-Rounder' v4.0) State & Telegram Command Handlers
+// ============================================================================
+let STORED_PROP6_STATE = null;
+
+async function getProp6State(env = null) {
+  const kv = resolveKv(env);
+  if (kv) {
+    try {
+      const data = await kv.get("prop6_state", "json");
+      if (data && typeof data === "object") {
+        STORED_PROP6_STATE = data;
+        return data;
+      }
+    } catch (e) {
+      console.error("KV read error for prop6_state:", e);
+    }
+  }
+  return STORED_PROP6_STATE;
+}
+
+function _prop6Keyboard() {
+  return {
+    inline_keyboard: [
+      [
+        { text: "🔄 Signals", callback_data: "cmd_prop6" },
+        { text: "📐 Plan", callback_data: "cmd_plan" }
+      ],
+      [
+        { text: "💼 Positions", callback_data: "cmd_positions" },
+        { text: "📈 Equity", callback_data: "cmd_equity" }
+      ],
+      [{ text: "📘 Rules", callback_data: "cmd_rules" }]
+    ]
+  };
+}
+
+async function sendProp6SignalsMessage(chatId, env = null) {
+  const p6 = await getProp6State(env);
+  if (!p6 || !p6.signals) {
+    await sendTelegramMessage(chatId, "ℹ️ <b>Signals Not Synced Yet.</b>\nWaiting for the next cloud scan to load today's signals.", _prop6Keyboard(), env);
+    return;
+  }
+  const s = p6.signals;
+  const lines = [
+    `📡 <b>LIVE SIGNALS</b> <i>(${p6.execution_mode === "LIVE_CTRADER" ? "Live Broker" : "Paper Auto"})</i>`,
+    `📅 Date: <code>${p6.as_of_date || "?"}</code> | <code>${String(p6.challenge || "1step").toUpperCase()} / ${p6.pace || "standard"}</code>`,
+    `━━━━━━━━━━━━━━━━━━`
+  ];
+  for (const key of ["US500", "NAS100", "GER40", "JPN225"]) {
+    const r = s[key];
+    if (!r) continue;
+    const icon = r.state === "LONG" ? "🟢" : "⚪";
+    lines.push(`${icon} <b>${key}</b>: Dip Score=<code>${Number(r.rsi2).toFixed(1)}</code> | Trend <code>${Number(r.dist_trend_pct) >= 0 ? "+" : ""}${Number(r.dist_trend_pct).toFixed(1)}%</code> → <b>${r.state === "LONG" ? "BUY" : "WAIT"}</b>`);
+  }
+  if (s.XAUUSD) {
+    const g = s.XAUUSD;
+    lines.push(`${g.state === "LONG" ? "🟢" : "⚪"} <b>XAUUSD</b> (Gold): Trend <code>${Number(g.dist_trend_pct) >= 0 ? "+" : ""}${Number(g.dist_trend_pct).toFixed(1)}%</code> → <b>${g.state === "LONG" ? "HOLD" : "WAIT"}</b>`);
+  }
+  if (s.BTCUSD) {
+    const b = s.BTCUSD;
+    lines.push(`${b.state === "LONG" ? "🟢" : "⚪"} <b>BTCUSD</b> (Bitcoin): <code>$${Number(b.close).toLocaleString("en-US", { maximumFractionDigits: 0 })}</code> vs avg <code>$${Number(b.sma_trend).toLocaleString("en-US", { maximumFractionDigits: 0 })}</code> (vol <code>${Number(b.vol30_ann_pct).toFixed(0)}%</code>) → <b>${b.state === "LONG" ? "HOLD" : "CASH"}</b>`);
+  }
+  lines.push(`━━━━━━━━━━━━━━━━━━\n💡 <i>Tap Sizing below for exact $2.5k / $5k / $10k amounts &amp; stop-losses.</i>`);
+  await sendTelegramMessage(chatId, lines.join("\n"), _prop6Keyboard(), env);
+}
+
+async function sendProp6PlanMessage(chatId, env = null, sizeArg = null) {
+  const p6 = await getProp6State(env);
+  if (!p6 || !p6.plans) {
+    await sendTelegramMessage(chatId, "ℹ️ <b>Trade Sizing Unavailable.</b> Waiting for first cloud scan sync.", _prop6Keyboard(), env);
+    return;
+  }
+  const cleanSize = sizeArg ? String(sizeArg).replace(/[$,]/g, "").trim() : "";
+  const reqKey = cleanSize ? `PROP_${Math.round(parseFloat(cleanSize) || 0)}` : "";
+  const planKey = (reqKey && p6.plans[reqKey]) ? reqKey : (p6.primary_plan_key || Object.keys(p6.plans)[0]);
+  const plan = p6.plans[planKey];
+  if (!plan) {
+    await sendTelegramMessage(chatId, "⚠️ No matching plan found. Try <code>/plan 2500</code>, <code>/plan 5000</code>, or <code>/plan 10000</code>.", _prop6Keyboard(), env);
+    return;
+  }
+  const lines = [
+    `📐 <b>TRADE SIZING PLAN — $${Number(plan.account_usd).toLocaleString("en-US")}</b>`,
+    `Mode: <code>${String(plan.challenge || "1step").toUpperCase()} / ${plan.pace || "standard"}</code>`,
+    `Guard: <b>${plan.guard_status}</b> | Open Risk: <code>$${Number(plan.total_open_risk_usd).toFixed(2)}</code> (<code>${Number(plan.total_open_risk_pct).toFixed(2)}%</code>)`,
+    `Daily Limit: <code>-$${Number(plan.daily_guard_usd).toFixed(0)}</code> | Max DD: <code>-$${Number(plan.total_dd_limit_usd).toFixed(0)}</code>`,
+    `━━━━━━━━━━━━━━━━━━`
+  ];
+  for (const p of (plan.positions || [])) {
+    const tag = p.active ? "🟢 BUY" : "⚪ WAIT";
+    lines.push(`${tag} <b>${p.cfd_name}</b>: Size <code>$${Number(p.notional_usd).toFixed(0)}</code> (${Number(p.target_wt_pct).toFixed(1)}%) | SL <code>${Number(p.hard_sl).toFixed(2)}</code> | Risk <code>$${Number(p.risk_usd).toFixed(2)}</code>`);
+  }
+  lines.push(`━━━━━━━━━━━━━━━━━━\n<i>Tip: /plan 2500 · /plan 5000 · /plan 10000</i>`);
+  await sendTelegramMessage(chatId, lines.join("\n"), _prop6Keyboard(), env);
+}
+
+async function sendProp6PositionsMessage(chatId, env = null) {
+  const p6 = await getProp6State(env);
+  if (!p6) {
+    await sendActiveMessage(chatId, env);
+    return;
+  }
+  const active = p6.active_trades || {};
+  const entries = Object.values(active);
+  if (entries.length === 0) {
+    await sendTelegramMessage(chatId, `💼 <b>OPEN POSITIONS (0)</b>\n━━━━━━━━━━━━━━━━━━\nAll 6 markets are currently <b>FLAT / CASH</b> (waiting for a valid setup).\n📅 As of: <code>${p6.as_of_date || "?"}</code>`, _prop6Keyboard(), env);
+    return;
+  }
+  const lines = [`💼 <b>OPEN POSITIONS (${entries.length})</b>`, `━━━━━━━━━━━━━━━━━━`];
+  for (const t of entries) {
+    const mtm = Number(t.unrealized_pnl_usd || 0);
+    lines.push(`🟢 <b>${t.cfd_name || t.symbol}</b> (${t.mode === "LIVE_CTRADER" ? "Live" : "Paper"})\n• Entry: <code>${t.entry_price}</code> → Now: <code>${t.current_price || t.entry_price}</code> | SL: <code>${t.hard_sl}</code>\n• Size: <code>$${Number(t.notional_usd || 0).toFixed(0)}</code> | PnL: <b>${mtm >= 0 ? "+" : ""}$${mtm.toFixed(2)}</b> | Swap: <code>-$${Number(t.swap_usd || 0).toFixed(2)}</code>`);
+  }
+  await sendTelegramMessage(chatId, lines.join("\n"), _prop6Keyboard(), env);
+}
+
+async function sendProp6EquityMessage(chatId, env = null) {
+  const p6 = await getProp6State(env);
+  if (!p6 || !p6.account) {
+    await sendTelegramMessage(chatId, "ℹ️ <b>Account Tracker Empty.</b> Waiting for first cloud scan sync.", _prop6Keyboard(), env);
+    return;
+  }
+  const a = p6.account;
+  const st = p6.stats || { n_closed: 0, wins: 0, losses: 0, win_rate_pct: 0, net_pnl_usd: 0, profit_factor: 0 };
+  const text =
+    `📈 <b>ACCOUNT &amp; CHALLENGE PROGRESS</b>\n` +
+    `━━━━━━━━━━━━━━━━━━\n` +
+    `• <b>Mode:</b> <code>${p6.execution_mode === "LIVE_CTRADER" ? "Live Broker" : "Paper Auto"}</code> (${String(p6.challenge || "1step").toUpperCase()} / ${p6.pace || "standard"})\n` +
+    `• <b>Stage / Status:</b> <code>${a.stage || "STEP_1"}</code> · <b>${a.status || "ACTIVE"}</b>\n` +
+    `• <b>Live Balance:</b> <code>$${Number(a.live_equity_usd || a.equity_usd || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</code> (Start: <code>$${Number(a.init_usd || 0).toFixed(0)}</code>)\n` +
+    `• <b>Total PnL:</b> <code>${Number(a.total_pnl_pct || 0) >= 0 ? "+" : ""}${Number(a.total_pnl_pct || 0).toFixed(2)}%</code> | <b>Max DD:</b> <code>${Number(a.max_dd_pct || 0).toFixed(2)}%</code>\n` +
+    `━━━━━━━━━━━━━━━━━━\n` +
+    `• <b>Closed Trades:</b> <code>${st.n_closed}</code> (${st.wins}W / ${st.losses}L · WR <code>${Number(st.win_rate_pct).toFixed(1)}%</code>)\n` +
+    `• <b>Net Realized:</b> <code>${Number(st.net_pnl_usd) >= 0 ? "+" : ""}$${Number(st.net_pnl_usd).toFixed(2)}</code> | <b>PF:</b> <code>${Number(st.profit_factor).toFixed(2)}</code>`;
+  await sendTelegramMessage(chatId, text, _prop6Keyboard(), env);
+}
+
+async function sendProp6RulesMessage(chatId, env = null) {
+  const text =
+    `📘 <b>Simple Strategy Rules</b>\n` +
+    `━━━━━━━━━━━━━━━━━━\n` +
+    `<b>1. 2-Day Stock Dip Buyer</b> (<code>US500, NAS100, GER40, JPN225</code>)\n` +
+    `• Buy sharp 2-day dips when the index is above its 200-day average.\n` +
+    `• Sell when it bounces back above its 5-day average (or hits Hard SL).\n\n` +
+    `<b>2. Gold Ride-the-Wave</b> (<code>XAUUSD</code>)\n` +
+    `• Hold <code>0.30x</code> long only when Gold is above its 200-day average.\n\n` +
+    `<b>3. Bitcoin Ride-the-Wave</b> (<code>BTCUSD</code>)\n` +
+    `• Hold long only when Bitcoin closes above its 50-day average.\n` +
+    `• Size shrinks automatically when volatility spikes (max <code>0.25x–0.30x</code>).\n\n` +
+    `<b>4. Safety Caps (Always On)</b>\n` +
+    `• Hard SL capped at <code>&lt;= 1.50%</code> risk per trade.\n` +
+    `• Auto scale-down if combined open risk exceeds <code>4.0%</code>.\n` +
+    `• <code>-5%</code> daily guard · <code>-6%</code> (1-Step) / <code>-10%</code> (2-Step) max DD.\n` +
+    `• Live broker orders stay <b>OFF</b> (paper auto-tracking) until explicitly enabled.`;
+  await sendTelegramMessage(chatId, text, _prop6Keyboard(), env);
 }

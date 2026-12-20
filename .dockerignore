@@ -11,5 +11,12 @@ __pycache__
 archives/
 *.db
 *.sqlite
+*.sqlite3
+*.exe
 *.mp4
 *.png
+trade_records.json
+market_scanner_state.json
+live_equity_cache.json
+discovered_accounts.json
+.market_scanner.lock

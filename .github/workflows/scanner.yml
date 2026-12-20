@@ -49,7 +49,9 @@ jobs:
         id: cache-restore
         uses: actions/cache@v4
         with:
-          path: market_scanner_state.json
+          path: |
+            market_scanner_state.json
+            data/prop6_state.json
           key: market-state-${{ github.run_id }}
           restore-keys: |
             market-state-
@@ -124,16 +126,27 @@ jobs:
           REQUIRE_STATIC_PROXY: ${{ secrets.REQUIRE_STATIC_PROXY || 'true' }}
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
           WORKER_ADMIN_SECRET: ${{ secrets.WORKER_ADMIN_SECRET }}
+          CLOUDFLARE_WORKER_URL: ${{ secrets.CLOUDFLARE_WORKER_URL || 'https://tradingview-telegram-relay.siddiqsiddiq00012.workers.dev' }}
           TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET || '' }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          STRATEGY_MODE: ${{ secrets.STRATEGY_MODE || 'prop6' }}
+          PROP6_CHALLENGE: ${{ secrets.PROP6_CHALLENGE || '1step' }}
+          PROP6_PACE: ${{ secrets.PROP6_PACE || 'standard' }}
+          PROP6_EXCLUDE_SYMBOLS: ${{ secrets.PROP6_EXCLUDE_SYMBOLS || '' }}
+          PROP6_DAILY_BRIEF_HOUR_UTC: ${{ secrets.PROP6_DAILY_BRIEF_HOUR_UTC || '0' }}
         run: |
-          echo "=== [1/2] Scanning Forex Markets (4 Active Institutional Pairs) ==="
-          python market_scanner.py
-          if [ "${{ secrets.ENABLE_GOLD_TRADING || 'false' }}" = "true" ]; then
-            echo "=== [2/2] Scanning Gold Satellite Engine (XAUUSD) ==="
-            python satellite/market_scanner_gold.py
+          if [ "${STRATEGY_MODE}" = "prop6" ]; then
+            echo "=== [PROP6] Running The Prop-Firm All-Rounder (US500, NAS100, GER40, JPN225, XAUUSD, BTCUSD) ==="
+            python prop6_scanner.py
           else
-            echo "=== [2/2] Gold Satellite Engine de-whitelisted (ENABLE_GOLD_TRADING=false). Skipping Gold scan. ==="
+            echo "=== [LEGACY 1/2] Scanning Forex Markets (v3.3.0 CCRS) ==="
+            python market_scanner.py
+            if [ "${{ secrets.ENABLE_GOLD_TRADING || 'false' }}" = "true" ]; then
+              echo "=== [LEGACY 2/2] Scanning Gold Satellite Engine (XAUUSD) ==="
+              python satellite/market_scanner_gold.py
+            else
+              echo "=== [LEGACY 2/2] Gold Satellite Engine de-whitelisted (ENABLE_GOLD_TRADING=false). Skipping Gold scan. ==="
+            fi
           fi
 
       - name: Commit & Push Updated Journals
@@ -154,5 +167,7 @@ jobs:
         uses: actions/cache@v4
         if: always()
         with:
-          path: market_scanner_state.json
+          path: |
+            market_scanner_state.json
+            data/prop6_state.json
           key: market-state-${{ github.run_id }}

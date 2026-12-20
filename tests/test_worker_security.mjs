@@ -968,6 +968,103 @@ try {
       globalThis.fetch = origFetchCmds;
     }
   }
+  // ── PROP6 Edge Worker Sync Auth & Telegram Command Tests ─────────────────
+  {
+    const p6Kv = makeMockKV({});
+    const p6Env = {
+      WORKER_ADMIN_SECRET: "adm-sec-p6",
+      TELEGRAM_WEBHOOK_SECRET: "tg-sec-p6",
+      TELEGRAM_BOT_TOKEN: "123:abc",
+      TELEGRAM_CHAT_ID: "8142877259",
+      TELEGRAM_OWNER_ID: "8142877259",
+      TRADE_LEDGER: p6Kv,
+    };
+    const unauthGet = await worker.fetch(new Request("https://worker.example.com/export_prop6"), p6Env);
+    assert.strictEqual(unauthGet.status, 401, "/export_prop6 must fail closed without Bearer token");
+
+    const unauthPost = await worker.fetch(
+      new Request("https://worker.example.com/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ event: "sync_prop6", prop6_state: { as_of_date: "2026-12-18" } }),
+      }),
+      p6Env
+    );
+    assert.strictEqual(unauthPost.status, 401, "sync_prop6 must fail closed without Bearer token");
+
+    const sampleP6 = {
+      version: "4.0.0-prop6",
+      as_of_date: "2026-12-18",
+      execution_mode: "PAPER_AUTO",
+      challenge: "1step",
+      pace: "standard",
+      signals: {
+        US500: { rsi2: 92.5, dist_trend_pct: -0.6, state: "FLAT" },
+        NAS100: { rsi2: 94.7, dist_trend_pct: -1.2, state: "FLAT" },
+        GER40: { rsi2: 79.4, dist_trend_pct: 1.6, state: "FLAT" },
+        JPN225: { rsi2: 90.2, dist_trend_pct: -3.4, state: "FLAT" },
+        XAUUSD: { dist_trend_pct: -15.1, state: "FLAT" },
+        BTCUSD: { close: 45703, sma_trend: 60820, vol30_ann_pct: 83, state: "FLAT" },
+      },
+      primary_plan_key: "PROP_2500",
+      plans: {
+        PROP_2500: {
+          account_usd: 2500, challenge: "1step", pace: "standard",
+          guard_status: "OK_WITHIN_GUARD", total_open_risk_usd: 0, total_open_risk_pct: 0,
+          daily_guard_usd: 125, total_dd_limit_usd: 150,
+          positions: [{ cfd_name: "US500", active: false, notional_usd: 0, target_wt_pct: 0, hard_sl: 697.07, risk_usd: 0 }],
+        },
+      },
+      account: { init_usd: 2500, equity_usd: 2500, live_equity_usd: 2500, stage: "STEP_1", status: "ACTIVE", total_pnl_pct: 0, max_dd_pct: 0 },
+      active_trades: {},
+      closed_trades: [],
+      stats: { n_closed: 0, wins: 0, losses: 0, win_rate_pct: 0, net_pnl_usd: 0, profit_factor: 0 },
+    };
+
+    const syncRes = await worker.fetch(
+      new Request("https://worker.example.com/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer adm-sec-p6" },
+        body: JSON.stringify({ event: "sync_prop6", prop6_state: sampleP6 }),
+      }),
+      p6Env
+    );
+    assert.strictEqual(syncRes.status, 200, "Authorized sync_prop6 should succeed");
+
+    const expRes = await worker.fetch(
+      new Request("https://worker.example.com/export_prop6", { headers: { Authorization: "Bearer adm-sec-p6" } }),
+      p6Env
+    );
+    assert.strictEqual(expRes.status, 200);
+    const expJson = await expRes.json();
+    assert.strictEqual(expJson.prop6_state.as_of_date, "2026-12-18");
+
+    const p6Msgs = [];
+    const origFetchP6 = globalThis.fetch;
+    globalThis.fetch = async (url, opts = {}) => {
+      if (String(url).includes("sendMessage") && opts.body) p6Msgs.push(JSON.parse(opts.body));
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+    try {
+      for (const cmd of ["/signals", "/plan 2500", "/positions", "/equity", "/rules"]) {
+        await worker.fetch(
+          new Request("https://worker.example.com/", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "tg-sec-p6" },
+            body: JSON.stringify({ update_id: 950 + p6Msgs.length, message: { chat: { id: 8142877259, type: "private" }, from: { id: 8142877259 }, text: cmd } }),
+          }),
+          p6Env
+        );
+      }
+      assert.ok(p6Msgs.some((m) => m.text && m.text.includes("LIVE SIGNALS") && m.text.includes("BTCUSD")));
+      assert.ok(p6Msgs.some((m) => m.text && m.text.includes("TRADE SIZING PLAN — $2,500")));
+      assert.ok(p6Msgs.some((m) => m.text && m.text.includes("OPEN POSITIONS (0)")));
+      assert.ok(p6Msgs.some((m) => m.text && m.text.includes("ACCOUNT &amp; CHALLENGE PROGRESS")));
+      assert.ok(p6Msgs.some((m) => m.text && m.text.includes("Simple Strategy Rules")));
+    } finally {
+      globalThis.fetch = origFetchP6;
+    }
+  }
   console.log("WORKER_SECURITY_CHECKS_OK");
 } finally {
   globalThis.fetch = origFetch;

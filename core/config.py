@@ -8,11 +8,11 @@ Single Source of Truth across:
 - Telegram Signal Alerting and Edge Relay (cloudflare_worker.js)
 
 Enforces:
-1. Canonical Institutional Forex Universe (6 standard pairs only, zero Gold/crypto).
-2. Institutional Cross-Currency Relative Strength (CCRS) Factor Engine (v3.0.0).
-3. 1H Execution with Dynamic Volatility-Anchored ATR Stops (20.0 to 25.0 pips, 30.0 to 37.5 pips TP).
-4. Pure Binary 1:1.50 Target Geometry (1.50 R:R).
-5. Risk Budget: 1.0% per trade on a reference $5,000 equity account ($50.00 max risk).
+1. Canonical Institutional Forex Universe (4 active pairs: EURUSD, USDCAD, USDCHF, AUDUSD; zero Gold/crypto).
+2. Institutional Cross-Currency Relative Strength (CCRS) Factor Engine (v3.3.0+).
+3. 15M Precision Execution anchored to 1H CCRS Macro Flow during Clean-3 Hours ([7, 15, 16] UTC; Mon [7]; Fri blocked).
+4. Canonical 22.0-pip SL, 1:1.59 base / 1:1.75 expanded TP (|D| >= 2.50σ), and Option A Bar-Close BE (+2.0p @ +28.0p close).
+5. Risk Budget: SafeBoost 4-tier dynamic sizing + Option B Quality-Gated Recovery (A+ CLEAR TREND).
 6. Conservative Lot Sizing: Quote-to-USD conversion, lot flooring, zero-budget breaching.
 7. Realistic Institutional Transaction Costs (Spread + Commission + Slippage).
 """
@@ -592,7 +592,7 @@ def resolve_effective_risk_pct(
 
 # High-Quality ICT Liquidity Sweep Secondary Sleeve (Additive / Isolated from CCRS)
 # 4.7-year backtest (Core 4 + 06:00-16:00 UTC + SL >= 15p): 900 trades (3.7/wk), 47.9% WR, 1.25 PF, +122.1R, 19.0R MaxDD
-ENABLE_ICT_QUALITY_SLEEVE: bool = os.getenv("ENABLE_ICT_QUALITY_SLEEVE", "true").lower() in ("true", "1", "yes")
+ENABLE_ICT_QUALITY_SLEEVE: bool = os.getenv("ENABLE_ICT_QUALITY_SLEEVE", "false").lower() in ("true", "1", "yes")
 ICT_QUALITY_ALLOWED_PAIRS: List[str] = ["EURUSD", "USDCAD", "USDCHF", "AUDUSD"]
 ICT_QUALITY_MIN_SL_PIPS: float = env_float("ICT_QUALITY_MIN_SL_PIPS", 15.0)
 ICT_QUALITY_SESSION_START_UTC: int = env_int("ICT_QUALITY_SESSION_START_UTC", 6)

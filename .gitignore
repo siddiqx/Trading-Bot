@@ -59,6 +59,7 @@ marketing_drafts/*.json
 
 # State files
 market_scanner_state.json
+.market_scanner.lock
 trade_records.json
 live_equity_cache.json
 discovered_accounts.json

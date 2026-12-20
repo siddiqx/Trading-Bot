@@ -53,7 +53,7 @@ Prop firm challenge phases require passing profit targets (typically 8%–10% in
 | **$200,000** | **0.50%** | 0.25% | **$1,000.00** | **$2,000.00 (1.00%)** | **4.00% ($8,000 buffer)** |
 
 > [!TIP]
-> **Golden Rule for Prop Firms:** Keep `RISK_PCT=0.50` on all evaluation challenges. At 0.50% risk with our $1:1.50$ Risk-to-Reward ratio, each winning trade yields $+0.75\%$ account growth, while 2 consecutive stop-outs cost only $-1.00\%$, guaranteeing you will **never** trigger a daily drawdown violation.
+> **Golden Rule for Prop Firms:** Use the production default `RISK_MODE=safeboost` (`1.50% → 0.75% @ -3.5% → 0.40% @ -5.0% → 0.15% @ -6.5%` Eval; `0.75% → 0.50% @ -2.5% → 0.25% @ -5.0% → 0.15% @ -7.0%` Funded) with Option B Quality-Gated Recovery (`APLUS_RECOVERY_ENABLED=true`) and `1:1.59` / `1:1.75` R:R, paired with the `-2.00R` / 2-loss daily circuit breaker (`-2.5%` bot daily halt vs `5.0%` firm limit).
 
 ---
 
