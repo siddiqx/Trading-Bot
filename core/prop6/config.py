@@ -89,13 +89,30 @@ PROP6_INSTRUMENTS: Dict[str, dict] = {
         "yf_symbol": "BTC-USD",
         "cfd_name": "BTCUSD",
         "aliases": ("BTCUSD", "BTCUSDT", "BITCOIN", "BTC-USD"),
-        "kind": "btc_vol40",
+        "kind": "crypto_vol40",
         "rt_cost_bps": 10.0,
+        "swap_ann_pct": 10.0,
+    },
+    "ETHUSD": {
+        "yf_symbol": "ETH-USD",
+        "cfd_name": "ETHUSD",
+        "aliases": ("ETHUSD", "ETHUSDT", "ETHEREUM", "ETH-USD"),
+        "kind": "crypto_vol40",
+        "rt_cost_bps": 10.0,
+        "swap_ann_pct": 10.0,
+    },
+    "SOLUSD": {
+        "yf_symbol": "SOL-USD",
+        "cfd_name": "SOLUSD",
+        "aliases": ("SOLUSD", "SOLUSDT", "SOLANA", "SOL-USD"),
+        "kind": "crypto_vol40",
+        "rt_cost_bps": 12.0,
         "swap_ann_pct": 10.0,
     },
 }
 
 INDEX_KEYS: Tuple[str, ...] = ("US500", "NAS100", "GER40", "JPN225")
+CRYPTO_KEYS: Tuple[str, ...] = ("BTCUSD", "ETHUSD", "SOLUSD")
 
 PACE_CONFIGS: Dict[str, Dict[str, float]] = {
     "standard": {"idx_gross": 1.50, "gld_wt": 0.30, "btc_max": 0.25},

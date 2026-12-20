@@ -3314,8 +3314,8 @@ async function sendMenuMessage(chatId, env) {
   const text =
     `📡 <b>TRADING TERMINAL</b>\n` +
     `━━━━━━━━━━━━━━━━━━\n` +
-    `Markets: <b>US500, NAS100, GER40, JPN225, XAUUSD, BTCUSD</b>\n\n` +
-    `1. /signals ── Live buy / wait status for all 6 markets\n` +
+    `Markets: <b>US500, NAS100, GER40, JPN225, XAUUSD, BTCUSD, ETHUSD, SOLUSD</b>\n\n` +
+    `1. /signals ── Live buy / wait status for all 8 markets\n` +
     `2. /plan ── Trade sizes, stop-loss &amp; daily risk limit\n` +
     `3. /positions ── Open trades &amp; live profit/loss\n` +
     `4. /equity ── Balance, challenge progress &amp; stats\n` +
@@ -3683,9 +3683,12 @@ async function sendProp6SignalsMessage(chatId, env = null) {
     const g = s.XAUUSD;
     lines.push(`${g.state === "LONG" ? "🟢" : "⚪"} <b>XAUUSD</b> (Gold): Trend <code>${Number(g.dist_trend_pct) >= 0 ? "+" : ""}${Number(g.dist_trend_pct).toFixed(1)}%</code> → <b>${g.state === "LONG" ? "HOLD" : "WAIT"}</b>`);
   }
-  if (s.BTCUSD) {
-    const b = s.BTCUSD;
-    lines.push(`${b.state === "LONG" ? "🟢" : "⚪"} <b>BTCUSD</b> (Bitcoin): <code>$${Number(b.close).toLocaleString("en-US", { maximumFractionDigits: 0 })}</code> vs avg <code>$${Number(b.sma_trend).toLocaleString("en-US", { maximumFractionDigits: 0 })}</code> (vol <code>${Number(b.vol30_ann_pct).toFixed(0)}%</code>) → <b>${b.state === "LONG" ? "HOLD" : "CASH"}</b>`);
+  for (const [ckey, label] of [["BTCUSD", "Bitcoin"], ["ETHUSD", "Ethereum"], ["SOLUSD", "Solana"]]) {
+    if (s[ckey]) {
+      const b = s[ckey];
+      const decimals = Number(b.close) < 500 ? 2 : 0;
+      lines.push(`${b.state === "LONG" ? "🟢" : "⚪"} <b>${ckey}</b> (${label}): <code>$${Number(b.close).toLocaleString("en-US", { maximumFractionDigits: decimals })}</code> vs avg <code>$${Number(b.sma_trend).toLocaleString("en-US", { maximumFractionDigits: decimals })}</code> (vol <code>${Number(b.vol30_ann_pct).toFixed(0)}%</code>) → <b>${b.state === "LONG" ? "HOLD" : "CASH"}</b>`);
+    }
   }
   lines.push(`━━━━━━━━━━━━━━━━━━\n💡 <i>Tap Sizing below for exact $2.5k / $5k / $10k amounts &amp; stop-losses.</i>`);
   await sendTelegramMessage(chatId, lines.join("\n"), _prop6Keyboard(), env);
@@ -3749,7 +3752,7 @@ async function sendProp6PositionsMessage(chatId, env = null) {
   const active = p6.active_trades || {};
   const entries = Object.values(active);
   if (entries.length === 0) {
-    await sendTelegramMessage(chatId, `💼 <b>OPEN POSITIONS (0)</b>\n━━━━━━━━━━━━━━━━━━\nAll 6 markets are currently <b>FLAT / CASH</b> (no open trades).\n📅 Last scan: <code>${p6.as_of_date || "?"}</code>`, _prop6Keyboard(), env);
+    await sendTelegramMessage(chatId, `💼 <b>OPEN POSITIONS (0)</b>\n━━━━━━━━━━━━━━━━━━\nAll 8 markets are currently <b>FLAT / CASH</b> (no open trades).\n📅 Last scan: <code>${p6.as_of_date || "?"}</code>`, _prop6Keyboard(), env);
     return;
   }
   const lines = [`💼 <b>OPEN POSITIONS (${entries.length})</b>`, `━━━━━━━━━━━━━━━━━━`];
@@ -3797,9 +3800,9 @@ async function sendProp6RulesMessage(chatId, env = null) {
     `• Sell when it bounces back above its 5-day average (or hits Hard SL).\n\n` +
     `<b>2. Gold Ride-the-Wave</b> (<code>XAUUSD</code>)\n` +
     `• Hold <code>0.30x</code> long only when Gold is above its 200-day average.\n\n` +
-    `<b>3. Bitcoin Ride-the-Wave</b> (<code>BTCUSD</code>)\n` +
-    `• Hold long only when Bitcoin closes above its 50-day average.\n` +
-    `• Size shrinks automatically when volatility spikes (max <code>0.25x–0.30x</code>).\n\n` +
+    `<b>3. Crypto Ride-the-Wave</b> (<code>BTCUSD, ETHUSD, SOLUSD</code>)\n` +
+    `• Hold long only when daily UTC close is above its 50-day average.\n` +
+    `• Splits <code>0.25x–0.30x</code> evenly &amp; shrinks when volatility spikes.\n\n` +
     `<b>4. Safety Caps (Always On)</b>\n` +
     `• Hard SL capped at <code>&lt;= 1.50%</code> risk per trade.\n` +
     `• Auto scale-down if combined open risk exceeds <code>4.0%</code>.\n` +

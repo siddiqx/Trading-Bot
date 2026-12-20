@@ -52,6 +52,10 @@ def _make_data_map(trigger_indices: tuple[str, ...] = ("US500", "NAS100"), btc_u
     b_curve = np.linspace(60000.0, 90000.0 if btc_up else 40000.0, n)
     b_curve = b_curve * (1.0 + 0.005 * np.sin(np.arange(n) * 0.4))
     dm["BTCUSD"] = _synthetic_df(b_curve)
+    e_curve = np.linspace(2500.0, 4000.0 if btc_up else 1500.0, n)
+    dm["ETHUSD"] = _synthetic_df(e_curve * (1.0 + 0.005 * np.cos(np.arange(n) * 0.3)))
+    s_curve = np.linspace(120.0, 220.0 if btc_up else 70.0, n)
+    dm["SOLUSD"] = _synthetic_df(s_curve * (1.0 + 0.006 * np.sin(np.arange(n) * 0.5)))
     dm["IRX"] = _synthetic_df(np.full(n, 4.25))
     return dm
 
@@ -156,14 +160,15 @@ def test_paper_auto_execution_entry_hard_sl_exit_and_journals(tmp_path: Path):
         "low": [sl_px * 0.99], "close": [sl_px * 1.005], "adj_close": [sl_px * 1.005],
     })
     dm2["US500"] = pd.concat([dm2["US500"], new_row], ignore_index=True)
-    dm2["BTCUSD"] = pd.concat([
-        dm2["BTCUSD"],
-        pd.DataFrame({
-            "date": [next_dt], "open": [dm2["BTCUSD"]["close"].iloc[-1]],
-            "high": [dm2["BTCUSD"]["close"].iloc[-1]], "low": [dm2["BTCUSD"]["close"].iloc[-1]],
-            "close": [dm2["BTCUSD"]["close"].iloc[-1]], "adj_close": [dm2["BTCUSD"]["close"].iloc[-1]],
-        }),
-    ], ignore_index=True)
+    for ck in ("BTCUSD", "ETHUSD", "SOLUSD"):
+        dm2[ck] = pd.concat([
+            dm2[ck],
+            pd.DataFrame({
+                "date": [next_dt], "open": [dm2[ck]["close"].iloc[-1]],
+                "high": [dm2[ck]["close"].iloc[-1]], "low": [dm2[ck]["close"].iloc[-1]],
+                "close": [dm2[ck]["close"].iloc[-1]], "adj_close": [dm2[ck]["close"].iloc[-1]],
+            }),
+        ], ignore_index=True)
     snap2 = evaluate_prop6_signals(dm2, cfg)
     evs2 = run_paper_auto_execution(snap2, dm2, state, cfg)
     assert any(e["type"] == "HARD_SL_EXIT" and e["trade"]["symbol"] == "US500" for e in evs2)
@@ -189,7 +194,7 @@ def test_paper_auto_execution_entry_hard_sl_exit_and_journals(tmp_path: Path):
 
 
 def test_all_prop6_instruments_have_valid_metadata():
-    assert set(PROP6_INSTRUMENTS.keys()) == {"US500", "NAS100", "GER40", "JPN225", "XAUUSD", "BTCUSD"}
+    assert set(PROP6_INSTRUMENTS.keys()) == {"US500", "NAS100", "GER40", "JPN225", "XAUUSD", "BTCUSD", "ETHUSD", "SOLUSD"}
     for key, meta in PROP6_INSTRUMENTS.items():
         assert meta["yf_symbol"] and meta["cfd_name"] and meta["aliases"]
         assert meta["rt_cost_bps"] > 0 and meta["swap_ann_pct"] >= 0

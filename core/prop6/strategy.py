@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-from core.prop6.config import DEFAULT_ACCOUNT_SIZES, INDEX_KEYS, PROP6_INSTRUMENTS, Prop6Config
+from core.prop6.config import CRYPTO_KEYS, DEFAULT_ACCOUNT_SIZES, INDEX_KEYS, PROP6_INSTRUMENTS, Prop6Config
 
 
 def fetch_yf_daily_completed(symbol: str, days_back: int = 420, timeout: int = 20, retries: int = 2) -> pd.DataFrame:
@@ -224,16 +224,18 @@ def build_account_plan(
             )
         )
 
-    if "BTCUSD" not in excl and "BTCUSD" in signals:
-        sig = signals["BTCUSD"]
-        df = data_map["BTCUSD"]
-        btc_wt = min(pace_p["btc_max"], pace_p["btc_max"] * sig["vol_scalar"])
+    active_crypto_keys = [k for k in CRYPTO_KEYS if k not in excl and k in signals]
+    per_crypto_max = pace_p["btc_max"] / max(1, len(active_crypto_keys))
+    for key in active_crypto_keys:
+        sig = signals[key]
+        df = data_map[key]
+        c_wt = min(per_crypto_max, per_crypto_max * sig["vol_scalar"])
         positions.append(
             _size_single_position(
-                key="BTCUSD",
+                key=key,
                 price=float(df["close"].iloc[-1]),
                 atr14=compute_atr14(df),
-                base_weight=btc_wt,
+                base_weight=c_wt,
                 active=(sig["state"] == "LONG"),
                 account_usd=account_usd,
                 max_risk_per_pos_pct=cfg.max_risk_per_pos_pct,
@@ -331,27 +333,28 @@ def evaluate_prop6_signals(
         "state": "LONG" if g_close > g_sma else "FLAT",
     }
 
-    # Bitcoin Ride-the-Wave (BTCUSD > SMA50, VOL40 scaled)
-    bdf = data_map["BTCUSD"]
-    bs = bdf["close"].astype(float)
-    b_sma = float(bs.rolling(cfg.btc_trend_sma_len).mean().iloc[-1])
-    b_close = float(bs.iloc[-1])
-    b_vol30 = max(float(bs.pct_change().rolling(cfg.btc_vol_window, min_periods=15).std().iloc[-1] * np.sqrt(365.0)), 0.15)
-    b_above = b_close > b_sma
-    b_vol_scalar = min(1.0, cfg.btc_target_vol_ann / b_vol30) if b_above else 0.0
-    signals["BTCUSD"] = {
-        "symbol": "BTCUSD",
-        "cfd_name": "BTCUSD",
-        "kind": "btc_vol40",
-        "date": str(pd.Timestamp(bdf["date"].iloc[-1]).date()),
-        "close": round(b_close, 2),
-        "raw_close": round(b_close, 2),
-        "sma_trend": round(b_sma, 2),
-        "dist_trend_pct": round((b_close / b_sma - 1.0) * 100.0, 2),
-        "vol30_ann_pct": round(b_vol30 * 100.0, 1),
-        "vol_scalar": round(b_vol_scalar, 4),
-        "state": "LONG" if b_above else "FLAT",
-    }
+    # Crypto Ride-the-Wave (BTCUSD, ETHUSD, SOLUSD > SMA50, VOL40 scaled)
+    for key in CRYPTO_KEYS:
+        cdf = data_map[key]
+        cs = cdf["close"].astype(float)
+        c_sma = float(cs.rolling(cfg.btc_trend_sma_len).mean().iloc[-1])
+        c_close = float(cs.iloc[-1])
+        c_vol30 = max(float(cs.pct_change().rolling(cfg.btc_vol_window, min_periods=15).std().iloc[-1] * np.sqrt(365.0)), 0.15)
+        c_above = c_close > c_sma
+        c_vol_scalar = min(1.0, cfg.btc_target_vol_ann / c_vol30) if c_above else 0.0
+        signals[key] = {
+            "symbol": key,
+            "cfd_name": PROP6_INSTRUMENTS[key]["cfd_name"],
+            "kind": "crypto_vol40",
+            "date": str(pd.Timestamp(cdf["date"].iloc[-1]).date()),
+            "close": round(c_close, 2),
+            "raw_close": round(c_close, 2),
+            "sma_trend": round(c_sma, 2),
+            "dist_trend_pct": round((c_close / c_sma - 1.0) * 100.0, 2),
+            "vol30_ann_pct": round(c_vol30 * 100.0, 1),
+            "vol_scalar": round(c_vol_scalar, 4),
+            "state": "LONG" if c_above else "FLAT",
+        }
 
     tbill_pct = 0.0
     if "IRX" in data_map and not data_map["IRX"].empty:

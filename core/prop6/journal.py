@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List
 
-from core.prop6.config import Prop6Config
+from core.prop6.config import CRYPTO_KEYS, Prop6Config
 
 logger = logging.getLogger("prop6.journal")
 
@@ -168,8 +168,10 @@ def format_telegram_brief(snapshot: Dict[str, Any], state: Dict[str, Any]) -> st
         lines.append(f"{icon} <b>{key}</b>: RSI(2)=<code>{s['rsi2']:.1f}</code> | Trend: <code>{s['dist_trend_pct']:+.1f}%</code> → <b>{s['state']}</b>")
     xg = sigs["XAUUSD"]
     lines.append(f"{'🟢' if xg['state']=='LONG' else '⚪'} <b>XAUUSD</b>: vs SMA200 <code>{xg['dist_trend_pct']:+.1f}%</code> → <b>{xg['state']}</b>")
-    bt = sigs["BTCUSD"]
-    lines.append(f"{'🟢' if bt['state']=='LONG' else '⚪'} <b>BTCUSD</b>: <code>${bt['close']:,.0f}</code> vs SMA50 <code>${bt['sma_trend']:,.0f}</code> (vol <code>{bt['vol30_ann_pct']:.0f}%</code>) → <b>{bt['state']}</b>")
+    for ckey in CRYPTO_KEYS:
+        if ckey in sigs:
+            bt = sigs[ckey]
+            lines.append(f"{'🟢' if bt['state']=='LONG' else '⚪'} <b>{ckey}</b>: <code>${bt['close']:,.0f}</code> vs SMA50 <code>${bt['sma_trend']:,.0f}</code> (vol <code>{bt['vol30_ann_pct']:.0f}%</code>) → <b>{bt['state']}</b>")
     lines.extend([
         "━━━━━━━━━━━━━━━━━━",
         f"💼 <b>Account ${plan['account_usd']:,.0f}</b> | Stage: <code>{acct.get('stage','STEP_1')}</code> | Status: <code>{acct.get('status','ACTIVE')}</code>",
@@ -189,7 +191,7 @@ def format_event_alert(ev: Dict[str, Any], snapshot: Dict[str, Any]) -> str:
     if etype == "ENTRY":
         exit_plain = (
             "Price closes back below its 50-day average (bot alerts you)"
-            if tr.get("symbol") == "BTCUSD"
+            if tr.get("symbol") in CRYPTO_KEYS
             else (
                 "Price closes back below its 200-day average (bot alerts you)"
                 if tr.get("symbol") == "XAUUSD"
@@ -215,7 +217,7 @@ def format_event_alert(ev: Dict[str, Any], snapshot: Dict[str, Any]) -> str:
             if etype == "HARD_SL_EXIT"
             else (
                 "Daily close fell back below its 50-day average."
-                if tr.get("symbol") == "BTCUSD"
+                if tr.get("symbol") in CRYPTO_KEYS
                 else (
                     "Daily close fell back below its 200-day average."
                     if tr.get("symbol") == "XAUUSD"
