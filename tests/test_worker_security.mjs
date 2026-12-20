@@ -545,7 +545,7 @@ try {
           assert.ok(cmdMessages[0].text.includes("SafeBoost 4-Tier Risk"), "Expected SafeBoost 4-Tier in /strategy");
         }
       }
-      assert.ok(cmdMessages[cmdMessages.length - 1].text.includes("/update"));
+      assert.ok(cmdMessages[cmdMessages.length - 1].text.includes("/signals") && cmdMessages[cmdMessages.length - 1].text.includes("/plan"));
 
       // /radar ⚡ precision gate: only fire ⚡ when >90% entry probability (<=4m to close, all gates & 15M EMA20 rejection pass)
       const OrigDateRadar = globalThis.Date;

@@ -288,7 +288,13 @@ def execute_ctrader_prop6_sync(
         return run_paper_auto_execution(snapshot, data_map, state, cfg)
 
     events = run_paper_auto_execution(snapshot, data_map, state, cfg)
-    broker_map = cx.fetch_broker_symbol_map() or {}
+    if not events:
+        return events
+    try:
+        broker_map = cx.fetch_broker_symbol_map(account_ids[0]) or {}
+    except Exception as exc:
+        logger.warning("cTrader symbol discovery failed (%s); keeping PAPER_AUTO state only.", exc)
+        return events
     plan = snapshot["plans"][snapshot["primary_plan_key"]]
 
     for ev in events:

@@ -3298,36 +3298,25 @@ async function sendMenuMessage(chatId, env) {
     `📡 <b>TRADING TERMINAL</b>\n` +
     `━━━━━━━━━━━━━━━━━━\n` +
     `Markets: <b>US500, NAS100, GER40, JPN225, XAUUSD, BTCUSD</b>\n\n` +
-    `<b>COMMANDS</b>\n` +
-    `1. /signals ── Live buy/wait signals across all 6 markets\n` +
-    `2. /plan [2500|5000|10000] ── Exact sizing, stop-loss &amp; daily guard\n` +
-    `3. /positions ── Open trades &amp; live PnL\n` +
-    `4. /equity ── Challenge progress, drawdown &amp; stats\n` +
+    `1. /signals ── Live buy / wait status for all 6 markets\n` +
+    `2. /plan ── Trade sizes, stop-loss &amp; daily risk limit\n` +
+    `3. /positions ── Open trades &amp; live profit/loss\n` +
+    `4. /equity ── Balance, challenge progress &amp; stats\n` +
     `5. /rules ── Simple plain-English rules\n\n` +
-    `<b>SYSTEM &amp; LEGACY</b>\n` +
-    `6. /active ── Old FX trades${activeLabel}\n` +
-    `7. /radar ── Old FX radar\n` +
-    `8. /update [AMT] ── Update manual balance\n` +
-    `9. /status ── Engine health\n\n` +
     `Tap a button below:`;
 
   const keyboard = {
     inline_keyboard: [
       [
-        { text: "📡 Live Signals", callback_data: "cmd_prop6" },
-        { text: "📐 Trade Sizing", callback_data: "cmd_plan" }
+        { text: "📡 Signals", callback_data: "cmd_prop6" },
+        { text: "📐 Trade Plan", callback_data: "cmd_plan" }
       ],
       [
-        { text: `💼 Open Positions${p6Label}`, callback_data: "cmd_positions" },
-        { text: "📈 Account & Stats", callback_data: "cmd_equity" }
+        { text: `💼 Positions${p6Label}`, callback_data: "cmd_positions" },
+        { text: "📈 Equity & Stats", callback_data: "cmd_equity" }
       ],
       [
-        { text: "📘 Rules", callback_data: "cmd_rules" },
-        { text: "🟢 System Status", callback_data: "cmd_status" }
-      ],
-      [
-        { text: `⚡ Old FX Trades${activeLabel}`, callback_data: "cmd_active" },
-        { text: "📊 Old FX Radar", callback_data: "cmd_radar" }
+        { text: "📘 Rules", callback_data: "cmd_rules" }
       ]
     ]
   };
