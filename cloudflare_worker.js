@@ -1122,22 +1122,15 @@ export default {
       const kv = env && (env.TRADE_LEDGER || env.TRADES_KV || env.KV);
 
       if (url.pathname === "/test_radar" || url.searchParams.get("test") === "radar") {
-        const radarPreview = await Promise.all(
-          ASSETS.map(async (asset) => {
-            const data = await fetchAssetCandles(asset);
-            return {
-              name: asset.name,
-              symbol: asset.symbol,
-              ticker: asset.ticker,
-              price: data.price,
-              barsCount: data.closes.length,
-              lastClose: data.closes.length > 0 ? data.closes[data.closes.length - 1] : null,
-              highest: data.highs.length > 0 ? Math.max(...data.highs) : null,
-              lowest: data.lows.length > 0 ? Math.min(...data.lows) : null
-            };
-          })
-        );
-        return new Response(JSON.stringify({ status: "RADAR_TEST_OK", version: "3.3.0-institutional-production", radarPreview }, null, 2), {
+        const p6Preview = await getProp6State(env);
+        return new Response(JSON.stringify({
+          status: "PROP6_SIGNALS_TEST_OK",
+          version: "4.0.0-prop6-production",
+          active_strategy: "PROP6",
+          markets_count: p6Preview && p6Preview.signals ? Object.keys(p6Preview.signals).length : 0,
+          as_of_date: p6Preview ? (p6Preview.as_of_date || null) : null,
+          signals: p6Preview ? (p6Preview.signals || {}) : {}
+        }, null, 2), {
           status: 200,
           headers: { "Content-Type": "application/json" }
         });
@@ -1739,7 +1732,7 @@ async function handleTelegramUpdate(update, env) {
       cmd = "/cancel";
     }
 
-    if (cmd === "/prop6" || cmd === "/signals" || cmd === "/prop") {
+    if (cmd === "/prop6" || cmd === "/signals" || cmd === "/prop" || cmd === "/test" || cmd === "/test_signal") {
       await sendProp6SignalsMessage(chatId, env);
     } else if (cmd === "/plan" || cmd === "/size" || cmd === "/sizing") {
       await sendProp6PlanMessage(chatId, env, parts[1] || null);

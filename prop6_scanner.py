@@ -108,8 +108,11 @@ def main() -> int:
         cfg = replace(cfg, account_equity=args.account_size, initial_balance=args.account_size)
 
     if args.test:
-        ok = send_telegram_html("🧪 <b>PROP6 Test Alert:</b> Scanner connectivity verified (safe PAPER_AUTO default).", cfg)
-        logger.info("Telegram test alert sent=%s", ok)
+        data_map = fetch_all_prop6_data(days_back=420)
+        snapshot = evaluate_prop6_signals(data_map, cfg)
+        state = load_prop6_state()
+        ok = send_telegram_html(format_telegram_brief(snapshot, state), cfg)
+        logger.info("PROP6 live test brief sent=%s (8 markets, as_of=%s)", ok, snapshot["as_of_date"])
         return 0 if ok else 1
 
     if args.loop:
