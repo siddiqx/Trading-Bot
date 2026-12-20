@@ -1057,10 +1057,31 @@ try {
         );
       }
       assert.ok(p6Msgs.some((m) => m.text && m.text.includes("LIVE SIGNALS") && m.text.includes("BTCUSD")));
-      assert.ok(p6Msgs.some((m) => m.text && m.text.includes("TRADE SIZING PLAN — $2,500")));
+      assert.ok(p6Msgs.some((m) => m.text && m.text.includes("TRADE PLAN — $2,500")));
       assert.ok(p6Msgs.some((m) => m.text && m.text.includes("OPEN POSITIONS (0)")));
       assert.ok(p6Msgs.some((m) => m.text && m.text.includes("ACCOUNT &amp; CHALLENGE PROGRESS")));
       assert.ok(p6Msgs.some((m) => m.text && m.text.includes("Simple Strategy Rules")));
+
+      // Verify owner can update balance via /equity <amount> and /plan reflects it immediately
+      p6Msgs.length = 0;
+      await worker.fetch(
+        new Request("https://worker.example.com/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "tg-sec-p6" },
+          body: JSON.stringify({ update_id: 970, message: { chat: { id: 8142877259, type: "private" }, from: { id: 8142877259 }, text: "/equity 10500" } }),
+        }),
+        p6Env
+      );
+      await worker.fetch(
+        new Request("https://worker.example.com/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "tg-sec-p6" },
+          body: JSON.stringify({ update_id: 971, message: { chat: { id: 8142877259, type: "private" }, from: { id: 8142877259 }, text: "/plan" } }),
+        }),
+        p6Env
+      );
+      assert.ok(p6Msgs.some((m) => m.text && m.text.includes("ACCOUNT BALANCE UPDATED") && m.text.includes("$10,500.00")));
+      assert.ok(p6Msgs.some((m) => m.text && m.text.includes("TRADE PLAN — $10,500")));
     } finally {
       globalThis.fetch = origFetchP6;
     }

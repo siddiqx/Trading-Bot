@@ -210,13 +210,48 @@ def send_telegram_html(text: str, cfg: Prop6Config) -> bool:
         "parse_mode": "HTML",
         "disable_web_page_preview": True,
     }).encode("utf-8")
-    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "Mozilla/5.0 (compatible; PROP6-Scanner/4.0)",
+        },
+        method="POST",
+    )
     try:
         with urllib.request.urlopen(req, timeout=12) as resp:
             return 200 <= resp.status < 300
     except Exception as exc:
         logger.warning("Telegram send failed: %s", exc)
         return False
+
+
+def fetch_prop6_manual_equity(cfg: Prop6Config) -> float | None:
+    """Pull owner's latest Telegram-set balance from Cloudflare KV so sizing always stays in sync."""
+    if not cfg.worker_url or not cfg.worker_admin_secret:
+        return None
+    url = cfg.worker_url.rstrip("/") + "/export_prop6"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": f"Bearer {cfg.worker_admin_secret}",
+            "User-Agent": "Mozilla/5.0 (compatible; PROP6-Scanner/4.0)",
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            if resp.status == 200:
+                data = json.loads(resp.read().decode("utf-8"))
+                raw = data.get("prop6_equity_override")
+                if raw is not None:
+                    val = float(raw)
+                    if val > 0:
+                        return val
+    except Exception as exc:
+        logger.debug("fetch_prop6_manual_equity skipped: %s", exc)
+    return None
 
 
 def sync_prop6_to_cloudflare(snapshot: Dict[str, Any], state: Dict[str, Any], cfg: Prop6Config) -> bool:
@@ -251,6 +286,7 @@ def sync_prop6_to_cloudflare(snapshot: Dict[str, Any], state: Dict[str, Any], cf
         headers={
             "Content-Type": "application/json",
             "Authorization": f"Bearer {cfg.worker_admin_secret}",
+            "User-Agent": "Mozilla/5.0 (compatible; PROP6-Scanner/4.0)",
         },
         method="POST",
     )

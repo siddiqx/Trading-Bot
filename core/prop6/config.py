@@ -155,13 +155,19 @@ class Prop6Config:
         pace = env_str("PROP6_PACE", "standard").lower()
         if pace not in PACE_CONFIGS:
             pace = "standard"
-        init_bal = env_float("INITIAL_BALANCE", env_float("MANUAL_ACCOUNT_EQUITY", 2500.0))
-        acct_eq = env_float("ACCOUNT_EQUITY", init_bal)
+        # Default PROP6 prop account is $10,000 (override via PROP6_ACCOUNT_EQUITY or ACCOUNT_EQUITY).
+        # Avoid legacy INITIAL_BALANCE=5000 / ACCOUNT_EQUITY=10000 mismatches falsely triggering PASSED!
+        acct_eq = env_float("PROP6_ACCOUNT_EQUITY", env_float("ACCOUNT_EQUITY", 10000.0))
+        if acct_eq <= 0:
+            acct_eq = 10000.0
+        init_bal = env_float("PROP6_INITIAL_BALANCE", acct_eq)
+        if init_bal <= 0:
+            init_bal = acct_eq
         return cls(
             challenge=challenge,
             pace=pace,
-            account_equity=acct_eq if acct_eq > 0 else 2500.0,
-            initial_balance=init_bal if init_bal > 0 else 2500.0,
+            account_equity=acct_eq,
+            initial_balance=init_bal,
             excluded_symbols=excluded,
             max_risk_per_pos_pct=env_float("PROP6_MAX_RISK_PER_POS_PCT", 1.50),
             daily_soft_cap_pct=env_float("PROP6_DAILY_SOFT_CAP_PCT", 4.00),

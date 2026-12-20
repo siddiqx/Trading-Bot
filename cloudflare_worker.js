@@ -1078,9 +1078,11 @@ export default {
 
       if (url.pathname === "/export_prop6") {
         const prop6 = await getProp6State(env);
+        const eqOverride = await getProp6EquityOverride(env);
         return new Response(JSON.stringify({
           status: "OK",
           strategy: "PROP6",
+          prop6_equity_override: eqOverride,
           prop6_state: prop6
         }, null, 2), {
           status: 200,
@@ -1732,7 +1734,22 @@ async function handleTelegramUpdate(update, env) {
     } else if (cmd === "/plan" || cmd === "/size" || cmd === "/sizing") {
       await sendProp6PlanMessage(chatId, env, parts[1] || null);
     } else if (cmd === "/equity" || cmd === "/pnl") {
-      await sendProp6EquityMessage(chatId, env);
+      const rawEqArg = parts[1] ? parts[1].replace(/[$,]/g, "").trim() : "";
+      if (rawEqArg) {
+        if (!isAuthorizedOperator(chatId, senderUserId, env)) {
+          await sendTelegramMessage(chatId, "⛔ <b>Access Denied:</b> Only the bot owner can change the account balance.", null, env);
+          return new Response("OK", { status: 200 });
+        }
+        const parsed = parseFloat(rawEqArg);
+        if (!Number.isFinite(parsed) || parsed < 100 || parsed > 10000000) {
+          await sendTelegramMessage(chatId, "⚠️ Invalid balance. Example: <code>/equity 10000</code> or <code>/equity 10450.50</code>", _prop6Keyboard(), env);
+          return new Response("OK", { status: 200 });
+        }
+        const saved = await setProp6EquityOverride(parsed, env);
+        await sendProp6EquityUpdatedMessage(chatId, saved, env);
+      } else {
+        await sendProp6EquityMessage(chatId, env);
+      }
     } else if (cmd === "/positions") {
       await sendProp6PositionsMessage(chatId, env);
     } else if (cmd === "/rules") {
@@ -3564,6 +3581,53 @@ async function sendTelegramMessage(chatId, text, replyMarkup = null, env = null)
 // PROP6 ('The Prop-Firm All-Rounder' v4.0) State & Telegram Command Handlers
 // ============================================================================
 let STORED_PROP6_STATE = null;
+let STORED_PROP6_EQUITY = 10000.0;
+
+async function getProp6EquityOverride(env = null) {
+  const kv = resolveKv(env);
+  if (kv) {
+    try {
+      const raw = await kv.get("prop6_equity_override");
+      if (raw !== null) {
+        const val = parseFloat(raw);
+        if (Number.isFinite(val) && val >= 100) {
+          STORED_PROP6_EQUITY = Math.round(val * 100) / 100;
+          return STORED_PROP6_EQUITY;
+        }
+      }
+    } catch (e) {}
+  }
+  return STORED_PROP6_EQUITY;
+}
+
+async function setProp6EquityOverride(amount, env = null) {
+  const rounded = Math.round(amount * 100) / 100;
+  STORED_PROP6_EQUITY = rounded;
+  STORED_MANUAL_EQUITY = rounded;
+  const kv = resolveKv(env);
+  if (kv) {
+    try {
+      await kv.put("prop6_equity_override", String(rounded));
+      await kv.put("manual_account_equity", String(rounded));
+      await kv.put("manual_account_updated_at", new Date().toISOString());
+    } catch (e) {}
+  }
+  return rounded;
+}
+
+async function sendProp6EquityUpdatedMessage(chatId, savedEq, env = null) {
+  const dailyLim = savedEq * 0.05;
+  const maxPosRisk = savedEq * 0.015;
+  const text =
+    `✅ <b>ACCOUNT BALANCE UPDATED</b>\n` +
+    `━━━━━━━━━━━━━━━━━━\n` +
+    `• <b>New Balance:</b> <code>$${savedEq.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</code>\n` +
+    `• <b>Max Risk / Trade (1.5%):</b> <code>$${maxPosRisk.toFixed(2)}</code>\n` +
+    `• <b>Daily Guard (5.0%):</b> <code>-$${dailyLim.toFixed(2)}</code>\n` +
+    `━━━━━━━━━━━━━━━━━━\n` +
+    `💡 <i>Tap Plan below to see instant sizing for this balance.</i>`;
+  await sendTelegramMessage(chatId, text, _prop6Keyboard(), env);
+}
 
 async function getProp6State(env = null) {
   const kv = resolveKv(env);
@@ -3630,42 +3694,62 @@ async function sendProp6SignalsMessage(chatId, env = null) {
 async function sendProp6PlanMessage(chatId, env = null, sizeArg = null) {
   const p6 = await getProp6State(env);
   if (!p6 || !p6.plans) {
-    await sendTelegramMessage(chatId, "ℹ️ <b>Trade Sizing Unavailable.</b> Waiting for first cloud scan sync.", _prop6Keyboard(), env);
+    await sendTelegramMessage(chatId, "ℹ️ <b>Trade Plan Syncing...</b>\nThe cloud scanner is updating live market prices. Try again in a moment.", _prop6Keyboard(), env);
     return;
   }
+  const savedEq = await getProp6EquityOverride(env);
   const cleanSize = sizeArg ? String(sizeArg).replace(/[$,]/g, "").trim() : "";
-  const reqKey = cleanSize ? `PROP_${Math.round(parseFloat(cleanSize) || 0)}` : "";
-  const planKey = (reqKey && p6.plans[reqKey]) ? reqKey : (p6.primary_plan_key || Object.keys(p6.plans)[0]);
-  const plan = p6.plans[planKey];
-  if (!plan) {
-    await sendTelegramMessage(chatId, "⚠️ No matching plan found. Try <code>/plan 2500</code>, <code>/plan 5000</code>, or <code>/plan 10000</code>.", _prop6Keyboard(), env);
+  const argEq = cleanSize ? parseFloat(cleanSize) : NaN;
+  const targetEq = (Number.isFinite(argEq) && argEq >= 100 && argEq <= 10000000)
+    ? Math.round(argEq * 100) / 100
+    : (savedEq || 10000.0);
+
+  // Pick exact stored plan if available, otherwise dynamically scale from PROP_10000 (or first plan)
+  const exactKey = `PROP_${Math.round(targetEq)}`;
+  const basePlan = p6.plans[exactKey] || p6.plans.PROP_10000 || p6.plans[p6.primary_plan_key] || Object.values(p6.plans)[0];
+  if (!basePlan) {
+    await sendTelegramMessage(chatId, "⚠️ No plan available yet. Try again after the next scan.", _prop6Keyboard(), env);
     return;
   }
+  const scale = targetEq / Number(basePlan.account_usd || 10000.0);
+  const totalRiskUsd = Number(basePlan.total_open_risk_usd || 0) * scale;
+  const dailyGuardUsd = targetEq * 0.05;
+  const maxDdPct = String(basePlan.challenge || "1step") === "2step" ? 0.10 : 0.06;
+  const maxDdUsd = targetEq * maxDdPct;
+  const maxPerTrade = targetEq * 0.015;
+  const activePositions = (basePlan.positions || []).filter((p) => p.active);
+
   const lines = [
-    `📐 <b>TRADE SIZING PLAN — $${Number(plan.account_usd).toLocaleString("en-US")}</b>`,
-    `Mode: <code>${String(plan.challenge || "1step").toUpperCase()} / ${plan.pace || "standard"}</code>`,
-    `Guard: <b>${plan.guard_status}</b> | Open Risk: <code>$${Number(plan.total_open_risk_usd).toFixed(2)}</code> (<code>${Number(plan.total_open_risk_pct).toFixed(2)}%</code>)`,
-    `Daily Limit: <code>-$${Number(plan.daily_guard_usd).toFixed(0)}</code> | Max DD: <code>-$${Number(plan.total_dd_limit_usd).toFixed(0)}</code>`,
+    `📐 <b>TRADE PLAN — $${targetEq.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}</b>`,
+    `Mode: <code>${String(basePlan.challenge || "1step").toUpperCase()} / ${basePlan.pace || "standard"}</code> | Max Risk/Trade: <code>$${maxPerTrade.toFixed(2)}</code>`,
+    `Daily Guard: <code>-$${dailyGuardUsd.toFixed(0)}</code> (-5%) | Max DD: <code>-$${maxDdUsd.toFixed(0)}</code> (-${Math.round(maxDdPct * 100)}%)`,
+    `Open Risk: <code>$${totalRiskUsd.toFixed(2)}</code> (<code>${Number(basePlan.total_open_risk_pct || 0).toFixed(2)}%</code>) | Guard: <b>${basePlan.guard_status || "OK_WITHIN_GUARD"}</b>`,
     `━━━━━━━━━━━━━━━━━━`
   ];
-  for (const p of (plan.positions || [])) {
-    const tag = p.active ? "🟢 BUY" : "⚪ WAIT";
-    lines.push(`${tag} <b>${p.cfd_name}</b>: Size <code>$${Number(p.notional_usd).toFixed(0)}</code> (${Number(p.target_wt_pct).toFixed(1)}%) | SL <code>${Number(p.hard_sl).toFixed(2)}</code> | Risk <code>$${Number(p.risk_usd).toFixed(2)}</code>`);
+  if (activePositions.length === 0) {
+    lines.push(`⚪ <b>No BUY signals active right now.</b>`);
+    lines.push(`Keep <b>$${targetEq.toLocaleString("en-US", { maximumFractionDigits: 0 })}</b> safe in cash — when a setup fires, your exact size &amp; stop-loss appear here automatically.`);
+  } else {
+    for (const p of activePositions) {
+      const sz = Number(p.notional_usd || 0) * scale;
+      const rk = Number(p.risk_usd || 0) * scale;
+      lines.push(`🟢 <b>${p.cfd_name}</b>: Size <code>$${sz.toFixed(0)}</code> (${Number(p.target_wt_pct).toFixed(1)}%) | SL <code>${Number(p.hard_sl).toFixed(2)}</code> | Risk <code>$${rk.toFixed(2)}</code>`);
+    }
   }
-  lines.push(`━━━━━━━━━━━━━━━━━━\n<i>Tip: /plan 2500 · /plan 5000 · /plan 10000</i>`);
+  lines.push(`━━━━━━━━━━━━━━━━━━\n<i>Change balance: <code>/equity 10500</code> · Preview: <code>/plan 5000</code></i>`);
   await sendTelegramMessage(chatId, lines.join("\n"), _prop6Keyboard(), env);
 }
 
 async function sendProp6PositionsMessage(chatId, env = null) {
   const p6 = await getProp6State(env);
   if (!p6) {
-    await sendActiveMessage(chatId, env);
+    await sendTelegramMessage(chatId, `💼 <b>OPEN POSITIONS (0)</b>\n━━━━━━━━━━━━━━━━━━\nNo active positions yet. Live data is syncing from the cloud scanner.`, _prop6Keyboard(), env);
     return;
   }
   const active = p6.active_trades || {};
   const entries = Object.values(active);
   if (entries.length === 0) {
-    await sendTelegramMessage(chatId, `💼 <b>OPEN POSITIONS (0)</b>\n━━━━━━━━━━━━━━━━━━\nAll 6 markets are currently <b>FLAT / CASH</b> (waiting for a valid setup).\n📅 As of: <code>${p6.as_of_date || "?"}</code>`, _prop6Keyboard(), env);
+    await sendTelegramMessage(chatId, `💼 <b>OPEN POSITIONS (0)</b>\n━━━━━━━━━━━━━━━━━━\nAll 6 markets are currently <b>FLAT / CASH</b> (no open trades).\n📅 Last scan: <code>${p6.as_of_date || "?"}</code>`, _prop6Keyboard(), env);
     return;
   }
   const lines = [`💼 <b>OPEN POSITIONS (${entries.length})</b>`, `━━━━━━━━━━━━━━━━━━`];
@@ -3678,8 +3762,14 @@ async function sendProp6PositionsMessage(chatId, env = null) {
 
 async function sendProp6EquityMessage(chatId, env = null) {
   const p6 = await getProp6State(env);
+  const savedEq = await getProp6EquityOverride(env);
   if (!p6 || !p6.account) {
-    await sendTelegramMessage(chatId, "ℹ️ <b>Account Tracker Empty.</b> Waiting for first cloud scan sync.", _prop6Keyboard(), env);
+    await sendTelegramMessage(
+      chatId,
+      `📈 <b>ACCOUNT &amp; CHALLENGE PROGRESS</b>\n━━━━━━━━━━━━━━━━━━\n• <b>Tracked Balance:</b> <code>$${savedEq.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</code>\n• <b>Status:</b> Waiting for first scan sync.\n\n<i>Update balance anytime: <code>/equity 10500</code></i>`,
+      _prop6Keyboard(),
+      env
+    );
     return;
   }
   const a = p6.account;
@@ -3689,11 +3779,12 @@ async function sendProp6EquityMessage(chatId, env = null) {
     `━━━━━━━━━━━━━━━━━━\n` +
     `• <b>Mode:</b> <code>${p6.execution_mode === "LIVE_CTRADER" ? "Live Broker" : "Paper Auto"}</code> (${String(p6.challenge || "1step").toUpperCase()} / ${p6.pace || "standard"})\n` +
     `• <b>Stage / Status:</b> <code>${a.stage || "STEP_1"}</code> · <b>${a.status || "ACTIVE"}</b>\n` +
-    `• <b>Live Balance:</b> <code>$${Number(a.live_equity_usd || a.equity_usd || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</code> (Start: <code>$${Number(a.init_usd || 0).toFixed(0)}</code>)\n` +
+    `• <b>Live Balance:</b> <code>$${savedEq.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</code> (Start: <code>$${Number(a.init_usd || savedEq).toFixed(0)}</code>)\n` +
     `• <b>Total PnL:</b> <code>${Number(a.total_pnl_pct || 0) >= 0 ? "+" : ""}${Number(a.total_pnl_pct || 0).toFixed(2)}%</code> | <b>Max DD:</b> <code>${Number(a.max_dd_pct || 0).toFixed(2)}%</code>\n` +
     `━━━━━━━━━━━━━━━━━━\n` +
     `• <b>Closed Trades:</b> <code>${st.n_closed}</code> (${st.wins}W / ${st.losses}L · WR <code>${Number(st.win_rate_pct).toFixed(1)}%</code>)\n` +
-    `• <b>Net Realized:</b> <code>${Number(st.net_pnl_usd) >= 0 ? "+" : ""}$${Number(st.net_pnl_usd).toFixed(2)}</code> | <b>PF:</b> <code>${Number(st.profit_factor).toFixed(2)}</code>`;
+    `• <b>Net Realized:</b> <code>${Number(st.net_pnl_usd) >= 0 ? "+" : ""}$${Number(st.net_pnl_usd).toFixed(2)}</code> | <b>PF:</b> <code>${Number(st.profit_factor).toFixed(2)}</code>\n\n` +
+    `<i>Change balance anytime: <code>/equity 10500</code></i>`;
   await sendTelegramMessage(chatId, text, _prop6Keyboard(), env);
 }
 

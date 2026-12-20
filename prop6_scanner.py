@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from core.prop6.config import Prop6Config
 from core.prop6.executor import execute_ctrader_prop6_sync
 from core.prop6.journal import (
+    fetch_prop6_manual_equity,
     format_event_alert,
     format_telegram_brief,
     load_prop6_state,
@@ -36,15 +37,29 @@ logger = logging.getLogger("prop6_scanner")
 
 def run_scan_cycle(cfg: Prop6Config, dry_run: bool = False, force_brief: bool = False) -> dict:
     with prop6_file_lock():
+        if not dry_run:
+            override_eq = fetch_prop6_manual_equity(cfg)
+            if override_eq is not None and override_eq > 0:
+                cfg = replace(cfg, account_equity=override_eq, initial_balance=override_eq)
         logger.info(
-            "Running PROP6 scan | challenge=%s pace=%s exec=%s excluded=%s",
-            cfg.challenge, cfg.pace,
+            "Running PROP6 scan | challenge=%s pace=%s eq=%.2f exec=%s excluded=%s",
+            cfg.challenge, cfg.pace, cfg.account_equity,
             "LIVE_CTRADER" if cfg.enable_ctrader_execution else "PAPER_AUTO",
             sorted(cfg.excluded_symbols),
         )
         data_map = fetch_all_prop6_data(days_back=420)
         snapshot = evaluate_prop6_signals(data_map, cfg)
         state = load_prop6_state()
+        # Self-heal legacy bug where mismatched INITIAL_BALANCE=5000 vs $10,000 falsely marked account FUNDED with 0 closed trades
+        acct = state.get("account")
+        if isinstance(acct, dict) and acct.get("status") == "PASSED" and len(state.get("closed_trades", [])) == 0 and not state.get("active_trades"):
+            acct["init_usd"] = cfg.account_equity
+            acct["equity_usd"] = cfg.account_equity
+            acct["live_equity_usd"] = cfg.account_equity
+            acct["peak_usd"] = cfg.account_equity
+            acct["stage"] = "STEP_1"
+            acct["status"] = "ACTIVE"
+            acct["max_dd_pct"] = 0.0
         events = execute_ctrader_prop6_sync(snapshot, data_map, state, cfg)
 
         brief_html = format_telegram_brief(snapshot, state)
