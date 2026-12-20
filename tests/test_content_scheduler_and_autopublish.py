@@ -460,7 +460,7 @@ def test_curriculum_concept_playlists_use_high_engagement_pairs_only():
     bot_topics = [t for t in CURRICULUM_TOPICS if t["playlist"] == PLAYLIST_BOT_JOURNAL]
 
     assert concept_topics and bot_topics
-    assert {t["pair"] for t in concept_topics}.issubset({"XAUUSD", "USDJPY", "EURUSD"})
+    assert {t["pair"] for t in concept_topics}.issubset({"XAUUSD", "EURUSD", "GBPUSD", "USDCAD", "USDJPY"})
     assert {t["pair"] for t in bot_topics}.issubset({"EURUSD", "USDCAD", "USDCHF", "AUDUSD"})
 
 
