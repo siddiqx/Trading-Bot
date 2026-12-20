@@ -1583,23 +1583,15 @@ async function handleTelegramUpdate(update, env) {
       body: JSON.stringify({ callback_query_id: cb.id })
     });
 
-    if (action === "cmd_prop6") await sendProp6SignalsMessage(chatId, env);
-    else if (action === "cmd_plan") await sendProp6PlanMessage(chatId, env);
-    else if (action === "cmd_positions") await sendProp6PositionsMessage(chatId, env);
-    else if (action === "cmd_equity") await sendProp6EquityMessage(chatId, env);
-    else if (action === "cmd_rules") await sendProp6RulesMessage(chatId, env);
-    else if (action === "cmd_radar") {
-      triggerGitHubScanner(env).catch(() => {});
-      await sendRadarMessage(chatId, env);
+    if (action === "cmd_prop6" || action === "cmd_radar" || action === "cmd_prices" || action === "cmd_gold") {
+      if (action === "cmd_radar") triggerGitHubScanner(env).catch(() => {});
+      await sendProp6SignalsMessage(chatId, env);
     }
-    else if (action === "cmd_active") await sendActiveMessage(chatId, env);
-    else if (action === "cmd_prices") await sendPricesMessage(chatId, env);
-    else if (action === "cmd_gold") await sendRadarMessage(chatId, env);
-    else if (action === "cmd_history") await sendHistoryMessage(chatId, "ALL", "recent", env, 1);
-    else if (action === "cmd_performance") await sendPerformanceMessage(chatId, "ALL", env);
-    else if (action === "cmd_patterns") await sendPatternsMessage(chatId, env);
+    else if (action === "cmd_plan") await sendProp6PlanMessage(chatId, env);
+    else if (action === "cmd_positions" || action === "cmd_active") await sendProp6PositionsMessage(chatId, env);
+    else if (action === "cmd_equity" || action === "cmd_history" || action === "cmd_performance" || action === "cmd_patterns") await sendProp6EquityMessage(chatId, env);
+    else if (action === "cmd_rules" || action === "cmd_strategy") await sendProp6RulesMessage(chatId, env);
     else if (action === "cmd_status") await sendStatusMessage(chatId, env);
-    else if (action === "cmd_strategy") await sendStrategyMessage(chatId, env);
     else if (action === "cmd_menu") await sendMenuMessage(chatId, env);
     else if (action.startsWith("hist_page_")) {
       const segs = action.split("_"); // hist_page_<PAIR>_<RANGE>_<PAGE>
@@ -1732,11 +1724,19 @@ async function handleTelegramUpdate(update, env) {
       cmd = "/cancel";
     }
 
-    if (cmd === "/prop6" || cmd === "/signals" || cmd === "/prop" || cmd === "/test" || cmd === "/test_signal") {
+    if (
+      cmd === "/prop6" || cmd === "/signals" || cmd === "/prop" || cmd === "/test" || cmd === "/test_signal" ||
+      cmd === "/radar" || cmd === "/tracking" || cmd === "/prices" || cmd === "/quotes" ||
+      cmd === "/gold" || cmd === "/xauusd"
+    ) {
+      if (cmd === "/radar" || cmd === "/tracking") triggerGitHubScanner(env).catch(() => {});
+      await sendProp6SignalsMessage(chatId, env);
+    } else if (cmd === "/check" || cmd === "/scan" || cmd === "/refresh") {
+      triggerGitHubScanner(env).catch(() => {});
       await sendProp6SignalsMessage(chatId, env);
     } else if (cmd === "/plan" || cmd === "/size" || cmd === "/sizing") {
       await sendProp6PlanMessage(chatId, env, parts[1] || null);
-    } else if (cmd === "/equity" || cmd === "/pnl") {
+    } else if (cmd === "/equity" || cmd === "/pnl" || cmd === "/update" || cmd === "/balance") {
       const rawEqArg = parts[1] ? parts[1].replace(/[$,]/g, "").trim() : "";
       if (rawEqArg) {
         if (!isAuthorizedOperator(chatId, senderUserId, env)) {
@@ -1745,7 +1745,7 @@ async function handleTelegramUpdate(update, env) {
         }
         const parsed = parseFloat(rawEqArg);
         if (!Number.isFinite(parsed) || parsed < 100 || parsed > 10000000) {
-          await sendTelegramMessage(chatId, "⚠️ Invalid balance. Example: <code>/equity 10000</code> or <code>/equity 10450.50</code>", _prop6Keyboard(), env);
+          await sendTelegramMessage(chatId, "⚠️ <b>Invalid Balance.</b> Example: <code>/equity 10000</code> or <code>/equity 10450.50</code>", _prop6Keyboard(), env);
           return new Response("OK", { status: 200 });
         }
         const saved = await setProp6EquityOverride(parsed, env);
@@ -1753,114 +1753,17 @@ async function handleTelegramUpdate(update, env) {
       } else {
         await sendProp6EquityMessage(chatId, env);
       }
-    } else if (cmd === "/positions") {
+    } else if (cmd === "/positions" || cmd === "/active" || cmd === "/open" || cmd === "/trades") {
       await sendProp6PositionsMessage(chatId, env);
-    } else if (cmd === "/rules") {
+    } else if (cmd === "/rules" || cmd === "/strategy") {
       await sendProp6RulesMessage(chatId, env);
-    } else if (cmd === "/active" || cmd === "/open" || cmd === "/trades") {
-      await sendActiveMessage(chatId, env);
-    } else if (cmd === "/check" || cmd === "/scan" || cmd === "/refresh") {
-      await sendTelegramMessage(chatId, "⚡ <i>Executing instant real-time quote check & cloud scan dispatch...</i>", null, env);
-      await runActiveTradeChecks(env);
-      await sendActiveMessage(chatId, env);
-    } else if (cmd === "/radar" || cmd === "/tracking") {
-      triggerGitHubScanner(env).catch(() => {});
-      await sendRadarMessage(chatId, env);
-    } else if (cmd === "/prices" || cmd === "/quotes") {
-      await sendPricesMessage(chatId, env);
-    } else if (cmd === "/gold" || cmd === "/xauusd") {
-      await sendRadarMessage(chatId, env);
-    } else if (cmd === "/history") {
-      let filterPair = "ALL";
-      let filterRange = "recent";
-      const validRanges = ["today", "1d", "7d", "30d", "all", "recent"];
-
-      for (let i = 1; i < parts.length; i++) {
-        const val = parts[i].toLowerCase();
-        if (validRanges.includes(val)) {
-          filterRange = val;
-        } else {
-          filterPair = parts[i].toUpperCase().replace("/", "");
-        }
-      }
-      await sendHistoryMessage(chatId, filterPair, filterRange, env, 1);
-    } else if (cmd === "/performance" || cmd === "/stats") {
-      const filterPair = parts[1] ? parts[1].toUpperCase().replace("/", "") : "ALL";
-      await sendPerformanceMessage(chatId, filterPair, env);
-    } else if (cmd === "/patterns" || cmd === "/pattern" || cmd === "/journal" || cmd === "/journals") {
-      await sendPatternsMessage(chatId, env);
+    } else if (
+      cmd === "/history" || cmd === "/performance" || cmd === "/stats" ||
+      cmd === "/patterns" || cmd === "/pattern" || cmd === "/journal" || cmd === "/journals"
+    ) {
+      await sendProp6EquityMessage(chatId, env);
     } else if (cmd === "/status") {
       await sendStatusMessage(chatId, env);
-    } else if (cmd === "/update" || cmd === "/balance") {
-      if (!isAuthorizedOperator(chatId, senderUserId, env)) {
-        await sendTelegramMessage(chatId, "⛔ <b>Access Denied:</b> This administrative command is restricted to the bot owner.", null, env);
-        return new Response("OK", { status: 200 });
-      }
-      const kvBal = resolveKv(env);
-      const rawArg = parts[1] ? parts[1].replace(/[$,]/g, "").trim() : "";
-      if (!rawArg) {
-        let curEq = STORED_MANUAL_EQUITY;
-        if (kvBal) {
-          try {
-            const rawStored = await kvBal.get("manual_account_equity");
-            if (rawStored !== null) {
-              const p = parseFloat(rawStored);
-              if (Number.isFinite(p) && p > 0) curEq = p;
-            }
-          } catch (e) {}
-        }
-        const envFallback = parseFloat((env && env.MANUAL_ACCOUNT_EQUITY) || "2500");
-        const displayEq = (curEq && curEq > 0) ? curEq : (Number.isFinite(envFallback) ? envFallback : 2500);
-        await sendTelegramMessage(
-          chatId,
-          `💰 <b>MANUAL ACCOUNT BALANCE</b>\n` +
-          `━━━━━━━━━━━━━━━━━━\n` +
-          `• <b>Current Tracked Balance:</b> <code>$${displayEq.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</code>\n` +
-          `• <b>Usage:</b> <code>/update 2650</code> or <code>/update 2750.50</code>\n` +
-          `• <i>Updates preferred lot sizing in future signal alerts immediately.</i>`,
-          null,
-          env
-        );
-        return new Response("OK", { status: 200 });
-      }
-      const newEq = parseFloat(rawArg);
-      if (!Number.isFinite(newEq) || newEq <= 0 || newEq > 10000000) {
-        await sendTelegramMessage(
-          chatId,
-          `⚠️ <b>Invalid Balance:</b> <code>${parts[1]}</code>\nUse a positive USD amount like <code>/update 2650</code>.`,
-          null,
-          env
-        );
-        return new Response("OK", { status: 200 });
-      }
-      const roundedEq = Math.round(newEq * 100) / 100;
-      STORED_MANUAL_EQUITY = roundedEq;
-      if (kvBal) {
-        try {
-          await kvBal.put("manual_account_equity", String(roundedEq));
-          await kvBal.put("manual_account_updated_at", new Date().toISOString());
-        } catch (e) {}
-      }
-      const propCtx = resolveSafeBoostPropContext(roundedEq, env);
-      const recoveryNote = propCtx.optionBActive
-        ? `\n• <b>Option B Recovery (DD ${propCtx.ddPct.toFixed(2)}%):</b> 🔥 <b>A+ CLEAR TREND ONLY</b> <i>(Non-A+ standby)</i>\n` +
-          `• <b>A+ Budget (${propCtx.aplusRiskPct.toFixed(2)}% · ${propCtx.aplusTier}):</b> <code>$${propCtx.aplusBudget.toFixed(2)} USD</code> (<b>${propCtx.aplusLots.toFixed(2)} Lots</b>)`
-        : "";
-      await sendTelegramMessage(
-        chatId,
-        `✅ <b>MANUAL BALANCE UPDATED</b>\n` +
-        `━━━━━━━━━━━━━━━━━━\n` +
-        `• <b>New Live Balance:</b> <b>$${roundedEq.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>\n` +
-        `• <b>Risk Budget (${propCtx.riskPct.toFixed(2)}%${propCtx.tierLabel}):</b> <code>$${propCtx.budget.toFixed(2)} USD</code>\n` +
-        `• <b>Est. EUR/USD Size (22p SL):</b> <b>${propCtx.lots.toFixed(2)} Lots</b>${recoveryNote}\n` +
-        `━━━━━━━━━━━━━━━━━━\n` +
-        `🔄 <i>Next scanner cycle will size all manual lot alerts to this balance.</i>`,
-        null,
-        env
-      );
-      return new Response("OK", { status: 200 });
-    } else if (cmd === "/strategy") {
-      await sendStrategyMessage(chatId, env);
     } else if (cmd === "/clear" || cmd === "/clean" || cmd === "/reset") {
       if (!isAuthorizedOperator(chatId, senderUserId, env)) {
         await sendTelegramMessage(chatId, "⛔ <b>Access Denied:</b> This administrative command is restricted to the bot owner.", null, env);

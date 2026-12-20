@@ -488,15 +488,17 @@ try {
       const rUnauthUpd = await sendTgCmd("/update 9999", 999999);
       assert.equal(rUnauthUpd.status, 200);
       assert.equal(await kvCmds.get("manual_account_equity"), null);
+      assert.equal(await kvCmds.get("prop6_equity_override"), null);
 
-      // Owner /update 2650 persists to KV & replies with updated balance + 0.06 lots estimate
+      // Owner /update 2650 routes to PROP6 equity override, persists to KV & replies cleanly
       cmdMessages.length = 0;
       const rUpd = await sendTgCmd("/update 2650");
       assert.equal(rUpd.status, 200);
+      assert.equal(await kvCmds.get("prop6_equity_override"), "2650");
       assert.equal(await kvCmds.get("manual_account_equity"), "2650");
-      assert.ok(cmdMessages.some((m) => m.text.includes("$2,650.00") && m.text.includes("0.06 Lots")));
+      assert.ok(cmdMessages.some((m) => m.text.includes("$2,650.00")));
 
-      // Owner /update with no args shows current balance
+      // Owner /update with no args shows current PROP6 equity
       cmdMessages.length = 0;
       await sendTgCmd("/update");
       assert.ok(cmdMessages.some((m) => m.text.includes("$2,650.00")));
@@ -504,25 +506,17 @@ try {
       // Owner /update with invalid arg rejects cleanly without overwriting KV
       cmdMessages.length = 0;
       await sendTgCmd("/update -50");
-      assert.equal(await kvCmds.get("manual_account_equity"), "2650");
+      assert.equal(await kvCmds.get("prop6_equity_override"), "2650");
       assert.ok(cmdMessages.some((m) => m.text.includes("Invalid Balance")));
 
-      // SafeBoost dynamic /update check when MANUAL_RISK_PCT is unset ($4,700 -> -6.0% DD on $5,000 -> 0.40% EVAL_DEFENSE -> 0.08 Lots)
-      const sbEnv = { ...cmdEnv };
-      delete sbEnv.MANUAL_RISK_PCT;
+      // Owner /update 4700 updates PROP6 equity override cleanly (no legacy EVAL_DEFENSE text)
       cmdMessages.length = 0;
-      const rSbUpd = await worker.fetch(
-        new Request("https://worker.example.com/", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "tg-sec" },
-          body: JSON.stringify({ update_id: 99, message: { chat: { id: 8142877259, type: "private" }, from: { id: 8142877259 }, text: "/update 4700" } }),
-        }),
-        sbEnv
-      );
+      const rSbUpd = await sendTgCmd("/update 4700");
       assert.equal(rSbUpd.status, 200);
-      assert.ok(cmdMessages.some((m) => m.text.includes("$4,700.00") && m.text.includes("0.40% · EVAL_DEFENSE") && m.text.includes("0.08 Lots")), `Expected SafeBoost 0.40% EVAL_DEFENSE reply, got: ${JSON.stringify(cmdMessages)}`);
+      assert.equal(await kvCmds.get("prop6_equity_override"), "4700");
+      assert.ok(cmdMessages.some((m) => m.text.includes("$4,700.00") && !m.text.includes("EVAL_DEFENSE")));
 
-      // /export_trades exposes manual_account_equity (now 4700 -> restore 2650 via /update 2650 for consistency)
+      // /export_trades exposes manual_account_equity (restore 2650 via /update 2650 for consistency)
       await sendTgCmd("/update 2650");
       const rExpBal = await worker.fetch(
         new Request("https://worker.example.com/export_trades", { headers: { Authorization: "Bearer adm-sec" } }),
@@ -532,129 +526,29 @@ try {
       const expBalJson = await rExpBal.json();
       assert.equal(expBalJson.manual_account_equity, 2650);
 
-      // Smoke check every Telegram menu command responds cleanly
-      for (const c of ["/active", "/radar", "/prices", "/history", "/performance", "/patterns", "/strategy", "/status", "/close", "/cancel", "/menu"]) {
+      // Smoke check EVERY legacy + active Telegram command routes cleanly to PROP6 v4.0.0 (zero legacy v3.3.0 text)
+      for (const c of ["/active", "/radar", "/prices", "/gold", "/history", "/performance", "/patterns", "/strategy", "/status", "/close", "/cancel", "/test", "/test_signal", "/menu"]) {
         cmdMessages.length = 0;
         const rc = await sendTgCmd(c);
         assert.equal(rc.status, 200, `Command ${c} failed`);
         assert.ok(cmdMessages.length >= 1, `Command ${c} sent no reply`);
+        const reply = cmdMessages[0].text || "";
+        assert.ok(!reply.includes("MARKET RADAR"), `Legacy MARKET RADAR leaked on ${c}`);
+        assert.ok(!reply.includes("Bar-Close Break-Even"), `Legacy Option A BE leaked on ${c}`);
+        assert.ok(!reply.includes("STRATEGY PERFORMANCE (v3.3.0)"), `Legacy v3.3.0 perf leaked on ${c}`);
         if (c === "/strategy") {
-          assert.ok(cmdMessages[0].text.includes("Bar-Close Break-Even"), "Expected Option A Bar-Close BE section in /strategy");
-          assert.ok(cmdMessages[0].text.includes("+28.0p") && cmdMessages[0].text.includes("+2.0p"), "Expected +28.0p trigger and +2.0p lock in /strategy");
-          assert.ok(cmdMessages[0].text.includes("07, 15–16 UTC"), "Expected Clean-3 Hours in /strategy");
-          assert.ok(cmdMessages[0].text.includes("SafeBoost 4-Tier Risk"), "Expected SafeBoost 4-Tier in /strategy");
+          assert.ok(reply.includes("Simple Strategy Rules") && reply.includes("BTCUSD, ETHUSD, SOLUSD"), `Expected PROP6 Simple Strategy Rules on /strategy, got: ${reply}`);
         }
       }
       assert.ok(cmdMessages[cmdMessages.length - 1].text.includes("/signals") && cmdMessages[cmdMessages.length - 1].text.includes("/plan"));
 
-      // /radar ⚡ precision gate: only fire ⚡ when >90% entry probability (<=4m to close, all gates & 15M EMA20 rejection pass)
-      const OrigDateRadar = globalThis.Date;
-      const setMockTime = (isoStr) => {
-        const ts = Date.parse(isoStr);
-        globalThis.Date = class extends OrigDateRadar {
-          constructor(...a) { super(a.length ? a[0] : ts); }
-          static now() { return ts; }
-        };
-      };
-      const tvMockCandles = {
-        EURUSD: [1.0800, 1.0802, 1.0775, 1.0778, 42, 1.0790, 1.0820, 22], // SHORT rejection above EMA20? No, close 1.0778 < ema20 1.0790 & high 1.0802 >= 1.0790*0.9997
-        USDCHF: [0.8502, 0.8520, 0.8498, 0.8518, 58, 0.8505, 0.8490, 24], // LONG: low 0.8498 <= 0.8505*1.0003, close 0.8518 > open 0.8502 (+16p > 1p, +13p? wait distPastEma = 13p > 6p!)
-      };
-      // Adjust USDCHF so distPastEma is 3.0 pips (<= 6.0p) and body is 2.0 pips (>= 1.0p)
-      tvMockCandles.USDCHF = [0.8506, 0.8512, 0.8502, 0.8508, 58, 0.8505, 0.8490, 24];
-      const kvRadar = makeMockKV({
-        active_trades: JSON.stringify({
-          USDCAD_15M: { trade_id: "CAD_OPEN", pair: "USDCAD", direction: "LONG", entry: 1.4466, stop_loss: 1.4444, take_profit: 1.4504, status: "OPEN", pip: 0.0001, digits: 5 },
-        }),
-        completed_trades: JSON.stringify([]),
-      });
-      globalThis.fetch = async (url, opts = {}) => {
-        const u = String(url);
-        if (u.includes("scanner.tradingview.com") && opts.body) {
-          const req = JSON.parse(opts.body);
-          const tk = (req.symbols?.tickers?.[0] || "").replace("FX_IDC:", "");
-          const row = tvMockCandles[tk] || [1.0, 1.0, 1.0, 1.0, 50, 1.005, 1.01, 18];
-          return new Response(JSON.stringify({ data: [{ d: row }] }), { status: 200 });
-        }
-        if (u.includes("query1.finance.yahoo.com") || u.includes("query2.finance.yahoo.com")) {
-          return new Response(JSON.stringify({ chart: { result: [{ indicators: { quote: [{ close: Array(25).fill(1.0), high: Array(25).fill(1.0), low: Array(25).fill(1.0) }] } }] } }), { status: 200 });
-        }
-        if (u.includes("sendMessage") && opts.body) {
-          cmdMessages.push(JSON.parse(opts.body));
-          return new Response(JSON.stringify({ ok: true }), { status: 200 });
-        }
-        return new Response(JSON.stringify({ ok: true }), { status: 200 });
-      };
-      try {
-        const radarEnv = { ...cmdEnv, TRADE_LEDGER: kvRadar };
-        // 1. Even with active USDCAD LONG + final 2 mins (15:13 UTC), EURUSD SHORT & USDCHF LONG are blocked by USD Slot Full -> NO ⚡ in status lines
-        setMockTime("2026-12-16T15:13:00Z"); // Wednesday 15:13 UTC
-        await kvRadar.put("ccrs_radar", JSON.stringify({
-          guard: "NORMAL",
-          updated_epoch: Math.floor(Date.parse("2026-12-16T15:10:00Z") / 1000),
-          pairs: {
-            EURUSD: { d: -2.4, threshold: 1.75, corr_blocked: true, htf_ok: true, cooldown: false },
-            USDCHF: { d: 2.3, threshold: 1.75, corr_blocked: false, htf_ok: true, cooldown: false },
-            AUDUSD: { d: -1.1, threshold: 1.75 },
-          },
-        }));
+      // /radar & /gold & /prices alias directly to PROP6 signals (never legacy v3.3.0 FX radar)
+      for (const legacySigCmd of ["/radar", "/prices", "/gold"]) {
         cmdMessages.length = 0;
-        const sendRadar = (uid) => worker.fetch(
-          new Request("https://worker.example.com/", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "tg-sec" },
-            body: JSON.stringify({ update_id: uid, message: { chat: { id: 8142877259, type: "private" }, from: { id: 8142877259 }, text: "/radar" } }),
-          }),
-          radarEnv
-        );
-        await sendRadar(2);
-        const rTextBlocked = cmdMessages.find((m) => m.text && m.text.includes("MARKET RADAR")).text;
-        assert.ok(rTextBlocked.includes("Blocked</b> · USD Slot Full"), `Expected USD Slot Full guard, got:\n${rTextBlocked}`);
-        assert.ok(!rTextBlocked.includes("Imminent"), `Must NOT show ⚡ Imminent when USD Slot Full:\n${rTextBlocked}`);
-
-        // 2. Remove active USDCAD LONG: now USDCHF at 15:13 UTC (2m left, HTF OK, live EMA20 rejection) MUST show ⚡ Imminent Buy,
-        //    whereas at 15:05 UTC (10m left) MUST show Setup Forming (no ⚡ Imminent), and at 11:13/12:13/10:13 UTC MUST show Off-Hours!
-        await kvRadar.put("active_trades", JSON.stringify({}));
-        await kvRadar.put("ccrs_radar", JSON.stringify({
-          guard: "NORMAL",
-          updated_epoch: Math.floor(Date.parse("2026-12-16T15:10:00Z") / 1000),
-          pairs: {
-            EURUSD: { d: -2.4, threshold: 1.75, corr_blocked: false, htf_ok: false, cooldown: false },
-            USDCHF: { d: 2.3, threshold: 1.75, corr_blocked: false, htf_ok: true, cooldown: false },
-            USDCAD: { d: 1.1, threshold: 1.75 },
-            AUDUSD: { d: -1.1, threshold: 1.75 },
-          },
-        }));
-        cmdMessages.length = 0;
-        await sendRadar(3);
-        const rTextImminent = cmdMessages.find((m) => m.text && m.text.includes("MARKET RADAR")).text;
-        assert.ok(rTextImminent.includes("⚡ <b>Imminent Buy</b>"), `Expected ⚡ Imminent Buy when all >90% gates pass:\n${rTextImminent}`);
-        assert.ok(rTextImminent.includes("Filtered</b> (100% · HTF/ADX Conflict)"), `Expected HTF conflict filter on EURUSD:\n${rTextImminent}`);
-
-        // Early in candle (15:05 UTC -> 10m left): Setup Forming, NO ⚡ Imminent
-        setMockTime("2026-12-16T15:05:00Z");
-        cmdMessages.length = 0;
-        await sendRadar(4);
-        const rTextEarly = cmdMessages.find((m) => m.text && m.text.includes("MARKET RADAR")).text;
-        assert.ok(rTextEarly.includes("Setup Forming"), `Expected Setup Forming when 10m remain:\n${rTextEarly}`);
-        assert.ok(!rTextEarly.includes("Imminent"), `Must NOT show ⚡ Imminent with 10m left:\n${rTextEarly}`);
-
-        // Blocked Clean-3 Hours exclusions (08, 10, 11, 12, 13 UTC): Off-Hours, NO ⚡ Imminent
-        for (const blockedTs of ["2026-12-16T08:13:00Z", "2026-12-16T11:13:00Z", "2026-12-16T12:13:00Z", "2026-12-16T13:13:00Z", "2026-12-16T10:13:00Z"]) {
-          setMockTime(blockedTs);
-          await kvRadar.put("ccrs_radar", JSON.stringify({
-            guard: "NORMAL",
-            updated_epoch: Math.floor((Date.parse(blockedTs) - 180000) / 1000),
-            pairs: { USDCHF: { d: 2.3, threshold: 1.75, corr_blocked: false, htf_ok: true, cooldown: false } },
-          }));
-          cmdMessages.length = 0;
-          await sendRadar(5);
-          const rTextOff = cmdMessages.find((m) => m.text && m.text.includes("MARKET RADAR")).text;
-          assert.ok(rTextOff.includes("Off-Hours"), `Expected Off-Hours at ${blockedTs}:\n${rTextOff}`);
-          assert.ok(!rTextOff.includes("Imminent"), `Must NOT show ⚡ Imminent at ${blockedTs}:\n${rTextOff}`);
-        }
-      } finally {
-        globalThis.Date = OrigDateRadar;
+        const rl = await sendTgCmd(legacySigCmd);
+        assert.equal(rl.status, 200);
+        const txt = cmdMessages[0].text || "";
+        assert.ok(!txt.includes("MARKET RADAR") && !txt.includes("EURUSD/"), `Unexpected legacy response for ${legacySigCmd}`);
       }
 
       // Option A Bar-Close BE Watchdog Exit: be_active=true + stop_loss=entry+2.0p resolves as BREAK_EVEN (+0.09R)
@@ -859,15 +753,12 @@ try {
             }),
             optBEnv
           );
-          const updText = optBMsgs.find((m) => m.text && m.text.includes("MANUAL BALANCE UPDATED")).text;
-          assert.ok(updText.includes("Option B Recovery (DD -4.80%)"), `Expected Option B note, got:\n${updText}`);
-          assert.ok(updText.includes("A+ CLEAR TREND ONLY"), `Expected A+ badge, got:\n${updText}`);
-          assert.ok(updText.includes("1.50% · EVAL_APLUS_RECOVERY"), `Expected EVAL_APLUS_RECOVERY, got:\n${updText}`);
-          const stratText = optBMsgs.find((m) => m.text && (m.text.includes("SAFEBOOST") || m.text.includes("SafeBoost 4-Tier Risk"))).text;
-          assert.ok(stratText.includes("Option B Recovery"), `Expected Option B in /strategy, got:\n${stratText}`);
-          assert.ok(stratText.includes("-2.50%"), `Expected aligned daily cap in /strategy, got:\n${stratText}`);
+          const updText = optBMsgs.find((m) => m.text && m.text.includes("$2,380.00")).text;
+          assert.ok(!updText.includes("EVAL_APLUS_RECOVERY"), `Legacy Option B leaked on /update:\n${updText}`);
+          const stratText = optBMsgs.find((m) => m.text && m.text.includes("Simple Strategy Rules")).text;
+          assert.ok(!stratText.includes("Option B Recovery"), `Legacy Option B leaked on /strategy:\n${stratText}`);
 
-          // Verify /status & /radar alignment with Option B recovery state (manual balance $2,380 -> DD -4.80%)
+          // Verify /status reports active v4.0.0-prop6 & archived legacy FX
           await worker.fetch(
             new Request("https://worker.example.com/", {
               method: "POST",
@@ -881,6 +772,8 @@ try {
           assert.ok(statusMsg.includes("BTCUSD, ETHUSD, SOLUSD"), `Expected 8-market universe in /status, got:\n${statusMsg}`);
           assert.ok(statusMsg.includes("ARCHIVED"), `Expected archived legacy note in /status, got:\n${statusMsg}`);
 
+          // Verify /performance and /radar route to PROP6 (zero legacy v3.3.0 responses)
+          optBMsgs.length = 0;
           await worker.fetch(
             new Request("https://worker.example.com/", {
               method: "POST",
@@ -889,74 +782,18 @@ try {
             }),
             optBEnv
           );
-          const perfMsg = optBMsgs.find((m) => m.text && m.text.includes("STRATEGY PERFORMANCE")).text;
-          assert.ok(perfMsg.includes("1:1.59 R:R Base") && perfMsg.includes("Option B Recovery"), `Expected aligned /performance metrics, got:\n${perfMsg}`);
+          assert.ok(!optBMsgs[0].text.includes("STRATEGY PERFORMANCE (v3.3.0)"), `Legacy perf leaked:\n${optBMsgs[0].text}`);
 
-          // Verify /radar shows Standby during 15:00 UTC and Armed (A+ Only) / Imminent A+ during 16:00 UTC under Option B DD
-          const optBRadarKv = makeMockKV({
-            manual_account_equity: "2380",
-            ccrs_radar: JSON.stringify({
-              guard: "NORMAL",
-              updated_epoch: Math.floor(Date.parse("2026-12-16T15:10:00Z") / 1000),
-              pairs: { USDCHF: { d: 2.3, threshold: 1.75, corr_blocked: false, htf_ok: true, cooldown: false } },
+          optBMsgs.length = 0;
+          await worker.fetch(
+            new Request("https://worker.example.com/", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "tg-sec" },
+              body: JSON.stringify({ update_id: 904, message: { chat: { id: 8142877259, type: "private" }, from: { id: 8142877259 }, text: "/radar" } }),
             }),
-          });
-          const optBRadarEnv = { ...optBEnv, TRADE_LEDGER: optBRadarKv };
-          const origFetchOptBRadar = globalThis.fetch;
-          globalThis.fetch = async (url, opts = {}) => {
-            const u = String(url);
-            if (u.includes("scanner.tradingview.com")) {
-              return new Response(JSON.stringify({ data: [{ d: [0.8506, 0.8512, 0.8502, 0.8508, 58, 0.8505, 0.8490, 24] }] }), { status: 200 });
-            }
-            if (u.includes("query1.finance.yahoo.com") || u.includes("query2.finance.yahoo.com")) {
-              return new Response(JSON.stringify({ chart: { result: [{ indicators: { quote: [{ close: Array(25).fill(0.8508), high: Array(25).fill(0.8512), low: Array(25).fill(0.8502) }] } }] } }), { status: 200 });
-            }
-            if (u.includes("sendMessage") && opts.body) {
-              optBMsgs.push(JSON.parse(opts.body));
-            }
-            return new Response(JSON.stringify({ ok: true }), { status: 200 });
-          };
-          const OrigDateOptBRadar = globalThis.Date;
-          let radTs = Date.parse("2026-12-16T15:13:00Z"); // 15:00 UTC bar (Non-A+ hour)
-          globalThis.Date = class extends OrigDateOptBRadar {
-            constructor(...a) { super(a.length ? a[0] : radTs); }
-            static now() { return radTs; }
-          };
-          try {
-            optBMsgs.length = 0;
-            await worker.fetch(
-              new Request("https://worker.example.com/", {
-                method: "POST",
-                headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "tg-sec" },
-                body: JSON.stringify({ update_id: 904, message: { chat: { id: 8142877259, type: "private" }, from: { id: 8142877259 }, text: "/radar" } }),
-              }),
-              optBRadarEnv
-            );
-            const r15 = optBMsgs.find((m) => m.text && m.text.includes("MARKET RADAR")).text;
-            assert.ok(r15.includes("Standby</b>") && r15.includes("Option B A+ Only: 07/16 UTC"), `Expected 15:00 UTC Option B Standby, got:\n${r15}`);
-            assert.ok(r15.includes("Option B Recovery:</b> Eval DD <code>-4.80%</code>"), `Expected Option B banner in /radar, got:\n${r15}`);
-
-            radTs = Date.parse("2026-12-16T16:13:00Z"); // 16:00 UTC bar (A+ hour!)
-            await optBRadarKv.put("ccrs_radar", JSON.stringify({
-              guard: "NORMAL",
-              updated_epoch: Math.floor(Date.parse("2026-12-16T16:10:00Z") / 1000),
-              pairs: { USDCHF: { d: 2.3, threshold: 1.75, corr_blocked: false, htf_ok: true, cooldown: false } },
-            }));
-            optBMsgs.length = 0;
-            await worker.fetch(
-              new Request("https://worker.example.com/", {
-                method: "POST",
-                headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "tg-sec" },
-                body: JSON.stringify({ update_id: 905, message: { chat: { id: 8142877259, type: "private" }, from: { id: 8142877259 }, text: "/radar" } }),
-              }),
-              optBRadarEnv
-            );
-            const r16 = optBMsgs.find((m) => m.text && m.text.includes("MARKET RADAR")).text;
-            assert.ok(r16.includes("Imminent A+ Buy"), `Expected Imminent A+ Buy at 16:13 UTC, got:\n${r16}`);
-          } finally {
-            globalThis.Date = OrigDateOptBRadar;
-            globalThis.fetch = origFetchOptBRadar;
-          }
+            optBEnv
+          );
+          assert.ok(!optBMsgs[0].text.includes("MARKET RADAR"), `Legacy radar leaked:\n${optBMsgs[0].text}`);
         } finally {
           globalThis.fetch = origFetchOptB;
         }
