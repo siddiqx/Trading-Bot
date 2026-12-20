@@ -49,6 +49,7 @@ Production serverless trading system, risk-capped position sizer, forward paper-
 
 ## 3. Production Architecture & Documentation
 
+- **Independent Audit Dossier (Start Here for External Review / Claude):** [`docs/CLAUDE_AUDIT_BRIEF.md`](docs/CLAUDE_AUDIT_BRIEF.md)
 - **Full System Architecture & Tech Stack Report:** [`docs/SYSTEM_ARCHITECTURE.md`](docs/SYSTEM_ARCHITECTURE.md)
 - **Active Strategy Specification:** [`docs/PROP6_STRATEGY_SPEC.md`](docs/PROP6_STRATEGY_SPEC.md)
 - **Legacy Research & Validation Archive:** `research/` (read-only evidence reports: `validation_20261219/`, `multi_asset_edge_20261219/`, `crypto_edge_20261220/`, `fx_carry_20261220/`, `v330_rescue_20261220/`)
