@@ -1144,13 +1144,23 @@ export default {
       }
 
       const ledger = await getLedger(env);
+      const p6Health = await getProp6State(env);
+      const p6Eq = await getProp6EquityOverride(env);
       return new Response(JSON.stringify({
         status: "OK",
-        version: "3.3.0-institutional-production",
+        version: "4.0.0-prop6-production",
+        active_strategy: "PROP6",
+        markets_count: 8,
         timestamp: new Date().toISOString(),
         kv_bound: !!kv,
         github_token_configured: !!(env && (env.GH_TOKEN || env.GITHUB_TOKEN || env.GITHUB_PAT)),
         cron_trigger: "2,17,32,47 * * * *",
+        prop6_as_of_date: p6Health ? (p6Health.as_of_date || null) : null,
+        prop6_execution_mode: p6Health ? (p6Health.execution_mode || "PAPER_AUTO") : "PAPER_AUTO",
+        prop6_stage: (p6Health && p6Health.account) ? (p6Health.account.stage || "STEP_1") : "STEP_1",
+        prop6_status: (p6Health && p6Health.account) ? (p6Health.account.status || "ACTIVE") : "ACTIVE",
+        prop6_equity_usd: p6Eq,
+        prop6_active_count: p6Health ? Object.keys(p6Health.active_trades || {}).length : 0,
         active_count: Object.keys(ledger.active || {}).length,
         completed_count: (ledger.completed || []).length
       }, null, 2), {
@@ -3115,77 +3125,38 @@ async function sendPricesMessage(chatId, env = null) {
  */
 async function sendStatusMessage(chatId, env) {
   const utcNow = new Date().toISOString().replace("T", " ").substring(0, 16) + " UTC";
-  const { active } = await getLedger(env);
-  const activeCount = Object.keys(active).length;
-  const trackedEq = (await readTrackedManualEquity(env)) || 2500.0;
-  const propCtx = resolveSafeBoostPropContext(trackedEq, env);
-  const riskStatusLine = propCtx.optionBActive
-    ? `🔥 Option B A+ (${propCtx.aplusRiskPct.toFixed(2)}% ${propCtx.aplusTier} · Non-A+ Standby | DD ${propCtx.ddPct.toFixed(2)}%)`
-    : `$${trackedEq.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · ${propCtx.riskPct.toFixed(2)}% ${propCtx.tierName} ($${propCtx.budget.toFixed(2)})`;
-  const marketRegime = isMarketOpen() 
-    ? "🟢 OPEN (Interbank Liquidity Active)" 
-    : "🟡 CLOSED (Weekend Session Hold · Opens Sun 21:00 UTC)";
+  const p6 = await getProp6State(env);
+  const savedEq = await getProp6EquityOverride(env);
+  const p6ActiveCount = p6 ? Object.keys(p6.active_trades || {}).length : 0;
+  const p6Mode = p6 ? (p6.execution_mode === "LIVE_CTRADER" ? "Live Broker" : "Paper Auto") : "Paper Auto";
+  const p6Stage = (p6 && p6.account) ? `${p6.account.stage || "STEP_1"} / ${p6.account.status || "ACTIVE"}` : "STEP_1 / ACTIVE";
+  const p6Date = p6 ? (p6.as_of_date || "pending") : "pending";
+  const kvOk = !!resolveKv(env);
+  const ghOk = !!(env && (env.GH_TOKEN || env.GITHUB_TOKEN || env.GITHUB_PAT));
+  const marketRegime = isMarketOpen()
+    ? "🟢 OPEN (Stocks/Gold Open · Crypto 24/7)"
+    : "🟡 WEEKEND (Crypto 24/7 Active)";
 
-  const text = 
-    `⚡ <b>SYSTEM OPERATIONAL STATUS</b>
-` +
-    `━━━━━━━━━━━━━━━━━━
+  const text =
+    `⚡ <b>SYSTEM OPERATIONAL STATUS</b>\n` +
+    `━━━━━━━━━━━━━━━━━━\n` +
+    `<b>🟢 INFRASTRUCTURE</b>\n` +
+    `• <b>Engine:</b> <code>ONLINE (v4.0.0-prop6)</code>\n` +
+    `• <b>Edge Worker:</b> <code>Cloudflare Global KV (${kvOk ? "Bound" : "Missing"})</code>\n` +
+    `• <b>Cloud Cron:</b> <code>GitHub Actions (${ghOk ? "Token OK" : "Missing"})</code>\n` +
+    `• <b>Last Bar Synced:</b> <code>${p6Date}</code>\n` +
+    `• <b>Markets:</b> <code>${marketRegime}</code>\n\n` +
+    `<b>📊 ACTIVE STRATEGY (8 MARKETS)</b>\n` +
+    `• <b>Universe:</b> <code>US500, NAS100, GER40, JPN225, XAUUSD, BTCUSD, ETHUSD, SOLUSD</code>\n` +
+    `• <b>Execution Mode:</b> <code>${p6Mode}</code>\n` +
+    `• <b>Account:</b> <code>$${savedEq.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</code> (<code>${p6Stage}</code>)\n` +
+    `• <b>Open Positions:</b> <code>${p6ActiveCount}</code>\n` +
+    `• <b>Risk Caps:</b> <code>&lt;= 1.50%/trade · 4.0% soft · -5.0% daily</code>\n` +
+    `• <b>Legacy v3.3.0 FX:</b> <code>ARCHIVED (Inactive)</code>\n` +
+    `━━━━━━━━━━━━━━━━━━\n` +
+    `🕒 <code>${utcNow}</code>`;
 
-` +
-    `<b>🟢 INFRASTRUCTURE & HEALTH</b>
-` +
-    `• <b>Engine Core:</b> <code>ONLINE (v3.3.0 Institutional)</code>
-` +
-    `• <b>Cloud Edge:</b> <code>Cloudflare Global Worker</code>
-` +
-    `• <b>Market Scanner:</b> <code>15M Automated Cycle (GitHub Actions 24/7)</code>
-` +
-    `• <b>Price Feed:</b> <code>Live Interbank Quotes</code>
-` +
-    `• <b>Market Status:</b> <code>${marketRegime}</code>
-
-` +
-    `<b>📊 PORTFOLIO & RISK STATE</b>
-` +
-    `• <b>Active Positions:</b> <code>${activeCount} / 3 Max Concurrent Slots</code>
-` +
-    `• <b>Risk Mode:</b> <code>SafeBoost 4-Tier + Option B Quality-Gated Recovery</code>
-` +
-    `• <b>Active Budget:</b> <code>${riskStatusLine}</code>
-` +
-    `• <b>Daily Circuit Breaker:</b> <code>2-Loss / -2.00R Lockout (-2.50% Bot Cap)</code>
-` +
-    `• <b>Economic News Filter:</b> <code>ACTIVE (30m High-Impact &amp; 45m PMI)</code>
-` +
-    `• <b>Monitored Universe:</b> <code>4 Institutional Forex Pairs (EURUSD, USDCAD, USDCHF, AUDUSD)</code>
-
-` +
-    `<b>🛡 EXECUTION ENGINE</b>
-` +
-    `• <b>Strategy:</b> <code>Dual-Timeframe CCRS (15M Execution / 1H Macro · Clean-3 07, 15, 16 UTC)</code>
-` +
-    `• <b>Break-Even Lock:</b> <code>Option A Bar-Close BE (+2.0p SL @ ≥ +28.0p 15M Close)</code>
-` +
-    `• <b>Target Geometry:</b> <code>1:1.59 R:R Base (1:1.75 on |D| ≥ 2.50σ)</code>
-` +
-    `━━━━━━━━━━━━━━━━━━
-` +
-    `🕒 <code>${utcNow}</code> · <i>Real-time Engine Diagnostics</i>`;
-
-  const keyboard = {
-    inline_keyboard: [
-      [
-        { text: "⚡ Active Trades", callback_data: "cmd_active" },
-        { text: "📡 Market Radar", callback_data: "cmd_radar" }
-      ],
-      [
-        { text: "📈 Performance", callback_data: "cmd_performance" },
-        { text: "« Main Menu", callback_data: "cmd_menu" }
-      ]
-    ]
-  };
-
-  await sendTelegramMessage(chatId, text, keyboard, env);
+  await sendTelegramMessage(chatId, text, _prop6Keyboard(), env);
 }
 
 /**

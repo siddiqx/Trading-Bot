@@ -210,8 +210,13 @@ def format_event_alert(ev: Dict[str, Any], snapshot: Dict[str, Any]) -> str:
             f"• <b>When to Exit:</b> {exit_plain}"
         )
     if etype in ("EXIT", "HARD_SL_EXIT"):
-        emoji = "🛑" if etype == "HARD_SL_EXIT" else "🔴"
-        title = "EXIT SIGNAL (STOP-LOSS HIT)" if etype == "HARD_SL_EXIT" else "EXIT SIGNAL — CLOSE TRADE NOW"
+        pnl = float(tr.get("net_pnl_usd", 0.0))
+        if etype == "HARD_SL_EXIT":
+            emoji, title = "🛑", "EXIT SIGNAL (STOP-LOSS HIT)"
+        elif pnl > 0:
+            emoji, title = "✅", "EXIT SIGNAL — PROFIT LOCKED"
+        else:
+            emoji, title = "🔴", "EXIT SIGNAL — CLOSE TRADE NOW"
         reason_plain = (
             "Price dropped to your Hard Stop-Loss."
             if etype == "HARD_SL_EXIT"

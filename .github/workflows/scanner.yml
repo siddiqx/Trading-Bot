@@ -136,16 +136,14 @@ jobs:
           PROP6_DAILY_BRIEF_HOUR_UTC: ${{ secrets.PROP6_DAILY_BRIEF_HOUR_UTC || '0' }}
         run: |
           if [ "${STRATEGY_MODE}" = "prop6" ]; then
-            echo "=== [PROP6] Running The Prop-Firm All-Rounder (US500, NAS100, GER40, JPN225, XAUUSD, BTCUSD) ==="
+            echo "=== [ACTIVE] Running PROP6 v4.0.0 (8 Markets: US500, NAS100, GER40, JPN225, XAUUSD, BTCUSD, ETHUSD, SOLUSD) ==="
             python prop6_scanner.py
+            python -c "import json; d=json.load(open('data/prop6_state.json')); s=d['last_snapshot']['signals']; assert len(s)==8, f'Expected 8 markets, got {len(s)}'; print('STATE_VERIFY_OK:', d['last_snapshot']['as_of_date'], sorted(s.keys()))"
           else
-            echo "=== [LEGACY 1/2] Scanning Forex Markets (v3.3.0 CCRS) ==="
+            echo "=== [ARCHIVED ROLLBACK] Running Legacy v3.3.0 CCRS Forex Scanner ==="
             python market_scanner.py
             if [ "${{ secrets.ENABLE_GOLD_TRADING || 'false' }}" = "true" ]; then
-              echo "=== [LEGACY 2/2] Scanning Gold Satellite Engine (XAUUSD) ==="
               python satellite/market_scanner_gold.py
-            else
-              echo "=== [LEGACY 2/2] Gold Satellite Engine de-whitelisted (ENABLE_GOLD_TRADING=false). Skipping Gold scan. ==="
             fi
           fi
 

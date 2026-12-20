@@ -877,9 +877,9 @@ try {
             optBEnv
           );
           const statusMsg = optBMsgs.find((m) => m.text && m.text.includes("SYSTEM OPERATIONAL STATUS")).text;
-          assert.ok(statusMsg.includes("Option B A+ (1.50% EVAL_APLUS_RECOVERY"), `Expected Option B A+ in /status, got:\n${statusMsg}`);
-          assert.ok(statusMsg.includes("Option A Bar-Close BE"), `Expected Option A BE in /status, got:\n${statusMsg}`);
-          assert.ok(statusMsg.includes("1:1.59 R:R Base"), `Expected 1:1.59 R:R in /status, got:\n${statusMsg}`);
+          assert.ok(statusMsg.includes("ONLINE (v4.0.0-prop6)"), `Expected v4.0.0-prop6 in /status, got:\n${statusMsg}`);
+          assert.ok(statusMsg.includes("BTCUSD, ETHUSD, SOLUSD"), `Expected 8-market universe in /status, got:\n${statusMsg}`);
+          assert.ok(statusMsg.includes("ARCHIVED"), `Expected archived legacy note in /status, got:\n${statusMsg}`);
 
           await worker.fetch(
             new Request("https://worker.example.com/", {
