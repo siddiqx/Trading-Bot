@@ -1,2 +1,3 @@
 date,equity_usd,live_equity_usd,stage,status,max_dd_pct,open_count,closed_count
 2026-12-18,10000.0,10000.0,FUNDED,PASSED,0.0,0,0
+2026-12-19,10000.0,10000.0,STEP_1,ACTIVE,0.0,0,0
