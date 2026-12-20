@@ -485,6 +485,7 @@ def get_next_unposted_topic_for_playlist(
     playlist_title: str,
     posted_topic_keys: List[str],
     day_seed: int = 0,
+    avoid_pairs: Optional[List[str]] = None,
 ) -> Optional[Dict[str, Any]]:
     """
     Picks the next unposted topic in `playlist_title`:
@@ -512,6 +513,12 @@ def get_next_unposted_topic_for_playlist(
         if str(t.get("topic_key", "")).rsplit("_", 1)[0] not in posted_concepts
     ]
     pool = fresh_concepts or unposted
+
+    avoid_set = {str(p).upper() for p in (avoid_pairs or []) if p}
+    if avoid_set:
+        non_repeat_pair = [t for t in pool if str(t.get("pair", "")).upper() not in avoid_set]
+        if non_repeat_pair:
+            pool = non_repeat_pair
 
     idx = day_seed % len(pool)
     return dict(pool[idx])

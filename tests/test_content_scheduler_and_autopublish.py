@@ -590,10 +590,10 @@ def test_weekend_slot_publishes_instagram_5k_journal_when_enabled(db_session, mo
     assert res_later["weekend_instagram_journal"]["reason"] == "cooldown_20h_spacing"
 
 
-def test_youtube_scheduler_excludes_low_performing_traps_and_avoids_concept_repeats(db_session, monkeypatch):
+def test_youtube_scheduler_excludes_low_performing_quiz_and_avoids_pair_repeats(db_session, monkeypatch):
     from core.marketing.content_curriculum import (
+        PLAYLIST_QUIZ,
         PLAYLIST_STRATEGIES,
-        PLAYLIST_TRAPS,
         get_next_unposted_topic_for_playlist,
         get_topics_for_playlist,
     )
@@ -609,20 +609,34 @@ def test_youtube_scheduler_excludes_low_performing_traps_and_avoids_concept_repe
         dt_am = datetime(2026, 12, day, 12, 15, tzinfo=timezone.utc)
         res_am = run_automated_content_schedule(now_utc=dt_am, session=db_session, slot="morning")
         for item in res_am["daily_published"]:
-            assert item["playlist"] != PLAYLIST_TRAPS
+            assert item["playlist"] != PLAYLIST_QUIZ
 
         dt_pm = datetime(2026, 12, day, 22, 15, tzinfo=timezone.utc)
         res_pm = run_automated_content_schedule(now_utc=dt_pm, session=db_session, slot="evening")
         if res_pm["education_published"]:
-            assert res_pm["education_published"]["playlist"] != PLAYLIST_TRAPS
+            assert res_pm["education_published"]["playlist"] != PLAYLIST_QUIZ
 
     strat_topics = get_topics_for_playlist(PLAYLIST_STRATEGIES)
     first = strat_topics[0]
     first_concept = first["topic_key"].rsplit("_", 1)[0]
-    # Pick next topic with the first topic posted; should not pick another pair of the exact same concept
+    # Pick next topic with the first topic posted; should not pick another pair of the exact same concept or repeat pair
     for seed in range(len(strat_topics)):
-        nxt = get_next_unposted_topic_for_playlist(PLAYLIST_STRATEGIES, [first["topic_key"]], day_seed=seed)
+        nxt = get_next_unposted_topic_for_playlist(
+            PLAYLIST_STRATEGIES, [first["topic_key"]], day_seed=seed, avoid_pairs=[first["pair"]]
+        )
         assert nxt["topic_key"].rsplit("_", 1)[0] != first_concept
+        assert nxt["pair"] != first["pair"]
+
+    # YouTube descriptions omit external Telegram links when include_link=False
+    yt_no_link = format_premium_reel_caption(
+        pair="EURUSD",
+        methodology="ict",
+        headline="Why 90% Lose Breakout Trades Above Highs",
+        bullets=["Avoid chasing the first breakout candle above obvious resistance."],
+        is_educational=True,
+        include_link=False,
+    )
+    assert "t.me/" not in yt_no_link
 
 
 

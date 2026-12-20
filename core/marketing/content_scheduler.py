@@ -292,10 +292,30 @@ def _get_posted_topic_keys(session: Optional[Session] = None) -> List[str]:
         return [r[0] for r in rows if r and r[0]]
 
 
+def _get_recent_youtube_pairs(
+    limit: int = 1,
+    session: Optional[Session] = None,
+) -> List[str]:
+    """Returns pairs from the most recent YouTube Shorts uploads to avoid back-to-back pair fatigue."""
+    from app.database.models import ContentPublicationLogModel
+    from core.persistence import _session_scope
+
+    with _session_scope(session) as db:
+        rows = (
+            db.query(ContentPublicationLogModel.pair)
+            .filter(ContentPublicationLogModel.platform.contains("youtube"))
+            .order_by(ContentPublicationLogModel.id.desc())
+            .limit(max(1, limit))
+            .all()
+        )
+        return [str(r[0]).upper() for r in rows if r and r[0]]
+
+
 def pick_structured_slot_topic(
     playlist_title: str,
     now_utc: Optional[datetime] = None,
     session: Optional[Session] = None,
+    avoid_pairs: Optional[List[str]] = None,
 ) -> Optional[Dict[str, Any]]:
     """Selects the next unposted topic for `playlist_title` from the 212-topic curriculum."""
     from core.marketing.content_curriculum import get_next_unposted_topic_for_playlist
@@ -306,6 +326,7 @@ def pick_structured_slot_topic(
         playlist_title=playlist_title,
         posted_topic_keys=posted,
         day_seed=ref.timetuple().tm_yday,
+        avoid_pairs=avoid_pairs,
     )
 
 
@@ -422,10 +443,10 @@ def run_automated_content_schedule(
     pair_a, pair_b = rotated_pool[0], rotated_pool[1] if len(rotated_pool) > 1 else rotated_pool[0]
 
     # Balanced daily YouTube playlist rotation focused on proven high-retention formats
-    # ($5K journal reserved exclusively for Instagram; negative-framing traps excluded)
-    action_playlists = [PLAYLIST_STRATEGIES, PLAYLIST_QUIZ, PLAYLIST_HOW_TO]
+    # ($5K journal reserved exclusively for Instagram; low-engagement Quiz excluded, Trap breakdowns active)
+    action_playlists = [PLAYLIST_STRATEGIES, PLAYLIST_TRAPS, PLAYLIST_HOW_TO]
     edu_playlists = [PLAYLIST_ICT_COURSE, PLAYLIST_HOW_TO, PLAYLIST_STRATEGIES]
-    yt_format_choices = [m for m in VIRAL_FORMAT_MODES if m != "challenge_diary"] or ["strategy_blueprint"]
+    yt_format_choices = [m for m in VIRAL_FORMAT_MODES if m not in ("challenge_diary", "chart_quiz")] or ["strategy_blueprint"]
 
     run_daily = slot_norm in ("all", "morning")
     run_edu = include_education and slot_norm in ("all", "evening", "weekend")
@@ -446,12 +467,13 @@ def run_automated_content_schedule(
                 logger.info("Skipping %s slot for %s: both YouTube (8h) and Instagram (20h) cooldowns active.", slot_norm, pair)
                 continue
             target_playlist = action_playlists[(ref.timetuple().tm_yday + slot_idx) % len(action_playlists)]
-            topic = pick_structured_slot_topic(target_playlist, now_utc=ref, session=session)
+            recent_yt_pairs = _get_recent_youtube_pairs(limit=1, session=session)
+            topic = pick_structured_slot_topic(
+                target_playlist, now_utc=ref, session=session, avoid_pairs=recent_yt_pairs
+            )
             topic_pair = pair if slot_norm == "all" else (topic or {}).get("pair", pair)
             topic_meth = methodology if slot_norm == "all" else (topic or {}).get("methodology", methodology)
-            fmt_mode = "chart_quiz" if target_playlist == PLAYLIST_QUIZ else yt_format_choices[
-                (ref.timetuple().tm_yday + slot_idx) % len(yt_format_choices)
-            ]
+            fmt_mode = yt_format_choices[(ref.timetuple().tm_yday + slot_idx) % len(yt_format_choices)]
             v_bytes, short_meta = generate_trading_short_video(
                 pair=topic_pair,
                 timeframe="15M",
@@ -470,6 +492,7 @@ def run_automated_content_schedule(
                 headline=hook_title,
                 bullets=[core_note],
                 is_educational=False,
+                include_link=False,
             )
             if dry_run:
                 yt_res = {"ok": False, "skipped": True, "reason": "dry_run"}
@@ -482,7 +505,7 @@ def run_automated_content_schedule(
                     title=yt_title,
                     description=caption,
                     playlist_title=target_playlist,
-                    first_comment=build_unique_youtube_first_comment(topic_pair, topic_meth, is_educational=False),
+                    first_comment=None,
                     thumbnail_bytes=(short_meta or {}).get("thumbnail_bytes"),
                 )
             if dry_run:
@@ -600,6 +623,7 @@ def run_automated_content_schedule(
                     headline=headline,
                     bullets=bullets,
                     is_educational=True,
+                    include_link=False,
                 )
                 yt_allowed = can_publish_to_platform(
                     "youtube_shorts", min_hours=YOUTUBE_MIN_SPACING_HOURS, now_utc=ref, session=session
@@ -615,7 +639,7 @@ def run_automated_content_schedule(
                         title=yt_title,
                         description=caption,
                         playlist_title=target_edu_playlist,
-                        first_comment=build_unique_youtube_first_comment(pair, methodology, is_educational=True),
+                        first_comment=None,
                         thumbnail_bytes=(edu_meta or {}).get("thumbnail_bytes"),
                     )
                 # Never post generic educational/course videos to Instagram (IG stays pure $5K Account Journal)

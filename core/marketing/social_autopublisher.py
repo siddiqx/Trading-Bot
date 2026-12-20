@@ -31,6 +31,7 @@ def format_premium_reel_caption(
     bullets: List[str],
     is_educational: bool = False,
     channel_url: str = "https://t.me/ccrs_forex_signals",
+    include_link: bool = True,
 ) -> str:
     """
     Formats a concise, human, balanced description for YouTube Shorts & Reels.
@@ -90,7 +91,8 @@ def format_premium_reel_caption(
     blocks = [opener]
     if summary_line:
         blocks.append(summary_line)
-    blocks.append(footer)
+    if include_link and channel_url:
+        blocks.append(footer)
     blocks.append(tags)
     return "\n\n".join(blocks)
 
