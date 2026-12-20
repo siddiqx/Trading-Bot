@@ -185,7 +185,7 @@ def test_paper_auto_execution_entry_hard_sl_exit_and_journals(tmp_path: Path):
     brief = format_telegram_brief(snap2, loaded)
     assert "Daily Signals Brief" in brief and "BTCUSD" in brief
     alert = format_event_alert(evs2[0], snap2)
-    assert "HARD_SL_EXIT" in alert
+    assert "EXIT SIGNAL (STOP-LOSS HIT)" in alert and "Close your" in alert
 
 
 def test_all_prop6_instruments_have_valid_metadata():

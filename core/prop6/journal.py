@@ -183,21 +183,57 @@ def format_telegram_brief(snapshot: Dict[str, Any], state: Dict[str, Any]) -> st
 def format_event_alert(ev: Dict[str, Any], snapshot: Dict[str, Any]) -> str:
     etype = ev["type"]
     tr = ev.get("trade", {})
+    plan = snapshot.get("plans", {}).get(snapshot.get("primary_plan_key", ""), {})
+    acct_usd = float(plan.get("account_usd", 10000.0))
+    mode_lbl = "Live Broker" if tr.get("mode") == "LIVE_CTRADER" else "Paper Auto"
     if etype == "ENTRY":
+        exit_plain = (
+            "Price closes back below its 50-day average (bot alerts you)"
+            if tr.get("symbol") == "BTCUSD"
+            else (
+                "Price closes back below its 200-day average (bot alerts you)"
+                if tr.get("symbol") == "XAUUSD"
+                else "Price closes back above its 5-day average (bot alerts you)"
+            )
+        )
         return (
-            f"🟢 <b>PROP6 ENTRY — {tr['cfd_name']}</b> <i>({tr['mode']})</i>\n"
-            f"• Price: <code>{tr['entry_price']:,.2f}</code> | Hard SL: <code>{tr['hard_sl']:,.2f}</code> (<code>-{tr['sl_pct']:.1f}%</code>)\n"
-            f"• Size: <code>${tr['notional_usd']:,.2f}</code> (<code>{tr['target_wt_pct']:.1f}%</code>) | Risk: <code>${tr['risk_usd']:,.2f}</code> (<code>{tr['risk_pct']:.2f}%</code>)\n"
-            f"• Exit Rule: {tr['exit_rule']}"
+            f"🟢 <b>BUY SIGNAL — {tr['cfd_name']}</b> <i>({mode_lbl})</i>\n"
+            f"━━━━━━━━━━━━━━━━━━\n"
+            f"• <b>Account Balance:</b> <code>${acct_usd:,.0f}</code>\n"
+            f"• <b>How Much to Buy:</b> <code>${tr['notional_usd']:,.2f}</code> (<code>{tr['target_wt_pct']:.1f}%</code> of account)\n"
+            f"• <b>Entry Price:</b> <code>{tr['entry_price']:,.2f}</code>\n"
+            f"• <b>Stop-Loss (SL):</b> <code>{tr['hard_sl']:,.2f}</code> (<code>-{tr['sl_pct']:.1f}%</code> price drop)\n"
+            f"• <b>Worst Loss if SL Hits:</b> <code>${tr['risk_usd']:,.2f}</code> (<code>{tr['risk_pct']:.2f}%</code> of account)\n"
+            f"• <b>Take-Profit (TP):</b> None — let winners run\n"
+            f"• <b>When to Exit:</b> {exit_plain}"
         )
     if etype in ("EXIT", "HARD_SL_EXIT"):
-        emoji = "🛑" if etype == "HARD_SL_EXIT" else "🏁"
-        return (
-            f"{emoji} <b>PROP6 {etype} — {tr['cfd_name']}</b>\n"
-            f"• Entry: <code>{tr['entry_price']:,.2f}</code> → Exit: <code>{tr['exit_price']:,.2f}</code> (<code>{tr['return_pct']:+.2f}%</code>)\n"
-            f"• Net PnL (after spread & swap): <code>${tr['net_pnl_usd']:+.2f}</code>"
+        emoji = "🛑" if etype == "HARD_SL_EXIT" else "🔴"
+        title = "EXIT SIGNAL (STOP-LOSS HIT)" if etype == "HARD_SL_EXIT" else "EXIT SIGNAL — CLOSE TRADE NOW"
+        reason_plain = (
+            "Price dropped to your Hard Stop-Loss."
+            if etype == "HARD_SL_EXIT"
+            else (
+                "Daily close fell back below its 50-day average."
+                if tr.get("symbol") == "BTCUSD"
+                else (
+                    "Daily close fell back below its 200-day average."
+                    if tr.get("symbol") == "XAUUSD"
+                    else "Price bounced back above its 5-day average."
+                )
+            )
         )
-    return f"⚠️ <b>PROP6 ALERT:</b> <code>{etype}</code>"
+        pnl = float(tr.get("net_pnl_usd", 0.0))
+        return (
+            f"{emoji} <b>{title} — {tr['cfd_name']}</b>\n"
+            f"━━━━━━━━━━━━━━━━━━\n"
+            f"• <b>Action:</b> Close your <code>{tr['cfd_name']}</code> BUY position now\n"
+            f"• <b>Why Exit:</b> {reason_plain}\n"
+            f"• <b>Entry Price:</b> <code>{tr['entry_price']:,.2f}</code>\n"
+            f"• <b>Exit Price:</b> <code>{tr['exit_price']:,.2f}</code> (<code>{tr['return_pct']:+.2f}%</code> move)\n"
+            f"• <b>Profit / Loss (after fees &amp; swap):</b> <b>{'+' if pnl >= 0 else ''}${pnl:,.2f}</b>"
+        )
+    return f"⚠️ <b>ACCOUNT ALERT:</b> <code>{etype}</code>"
 
 
 def send_telegram_html(text: str, cfg: Prop6Config) -> bool:
