@@ -1,1 +1,24 @@
-{}
+{
+  "ETHUSD": {
+    "trade_id": "PROP6-ETHUSD-2026-12-31-c31818",
+    "symbol": "ETHUSD",
+    "cfd_name": "ETHUSD",
+    "direction": "LONG",
+    "mode": "PAPER_AUTO",
+    "entry_date": "2026-12-31",
+    "entry_time_utc": "2027-01-01T07:18:35.263321+00:00",
+    "entry_price": 1597.6094,
+    "current_price": 1597.6094,
+    "hard_sl": 1595.25,
+    "sl_pct": 0.5,
+    "target_wt_pct": 4.31,
+    "notional_usd": 430.92,
+    "risk_usd": 2.15,
+    "risk_pct": 0.02,
+    "exit_rule": "Daily UTC Close < SMA(50) (1,595.25) OR Hard SL",
+    "swap_usd": 0.0,
+    "unrealized_pnl_usd": 0.0,
+    "unrealized_pct": 0.0,
+    "status": "OPEN"
+  }
+}
